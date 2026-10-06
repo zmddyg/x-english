@@ -1,0 +1,48 @@
+# Working on X English
+
+This is a personal iPhone Safari userscript for learning English on X. The source
+and installation artifact is `x-english.user.js`; keep it self-contained, without
+requiring a backend or build step just to install it.
+
+## Start here
+
+- Read `docs/dots-handoff.md` and `docs/architecture.md`.
+- `npm ci`, then `npm run dev` opens a mock-only frontend playground on port 4173.
+- The playground loads the real script. Its toolbar and GM mock never ship in
+  the installed userscript. Do not use real API keys there.
+
+## Preserve product behavior
+
+- Keep original X text intact. Use Range offsets and native highlights; do not
+  copy the paragraph into another word-picking panel.
+- Keep word cards on the document scrolling plane, preserving placement. Never
+  animate `top`, `left`, `bottom`, or marker coordinates to follow scrolling.
+- The word card has no pointer triangle. Keep its source highlight and spacing.
+- Springs belong to floating surfaces. Repeated word queries use a small content
+  transition; disclosure heights do not overshoot. Respect reduced motion.
+- Article picking survives paragraphs, scrolling and temporarily hidden cards
+  until explicitly closed or the article changes.
+- UI-only actions do not call AI. Preserve contextual caching, in-flight request
+  sharing, budgets and manual retries. Do not add prefetching/provider fallback.
+- Render model output as text, not HTML. Never commit real credentials, personal
+  reading data, full test traces or local configuration.
+- Check 320 px, light/dark, shortened Safari viewports and accessibility modes.
+
+## Validation and delivery
+
+Install engines once: `npx playwright install --with-deps webkit chromium`.
+
+- Run `npm run check` for syntax, versions and documentation links.
+- For frontend edits, run `npm run test:ui`; add relevant touch/article/quota/cache
+  specs when behavior changes. Run the full suite for broad changes.
+- Reproduce bugs with meaningful regression tests, not assertions that merely
+  repeat arbitrary CSS values.
+- Generate review examples with `npm run preview` or `npm run preview:glass`.
+  Keep outputs in ignored `artifacts/`; curate selected examples into docs/assets.
+- State actual test limits: desktop WebKit and mocks do not establish iPhone
+  frame rate, native selection behavior or real model quality.
+- Keep userscript metadata/runtime, package/lock and test GM versions aligned.
+  UI changes should not bump cache/schema revisions or clear stored results.
+
+Avoid unrelated mass formatting and framework rewrites. Update handoff and
+architecture docs when entry points or development commands change.

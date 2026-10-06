@@ -1,0 +1,49 @@
+<style>
+  body { background:#fff; }
+  body > header { position:sticky; top:0; z-index:2; background:rgba(255,255,255,.96); font-size:19px; }
+  #article-read { padding:18px 16px 100px; background:#fff; color:#0f1419; }
+  #article-read .article-author { display:flex; gap:10px; align-items:center; font-size:15px; line-height:1.25; margin-bottom:18px; }
+  #article-read .avatar { width:38px; height:38px; border-radius:50%; background:linear-gradient(145deg,#c6dec4,#e6c7a2); }
+  #article-read .cover { height:145px; background:radial-gradient(ellipse at 63% 50%,#35557a,transparent 35%),linear-gradient(160deg,#102536,#27344a 45%,#163637); border:1px solid #5b6878; display:flex; align-items:center; justify-content:center; color:#b0e3e8; font:15px/1.5 monospace; letter-spacing:3px; text-align:center; }
+  #article-title { font-size:30px; line-height:1.17; margin:28px 0 20px; letter-spacing:-.7px; }
+  #article-read .article-stats { font-size:14px; color:#657786; border-bottom:1px solid #eff3f4; padding-bottom:18px; margin-bottom:20px; }
+  #article-body { font-size:18px; line-height:1.65; }
+  #article-body [data-block="true"], #article-body > p, #article-body > blockquote, #article-body > ul { margin:0 0 26px; }
+  #article-body h2 { font-size:21px; line-height:1.45; margin:26px 0; }
+  #article-body .public-DraftStyleDefault-block { margin:0; }
+  #article-body pre { padding:14px; background:#f3f5f7; font-size:13px; overflow:auto; }
+  #article-body blockquote { margin-left:0; padding-left:16px; border-left:3px solid #d1d9e0; }
+  #article-body [data-testid="tweet"] { padding:14px; min-height:0; border:1px solid #d8e1e8; border-radius:12px; font-size:15px; }
+  #comment { min-height:180px; }
+  #article-after { height:800px; padding:30px 16px; color:#657786; }
+  @media (prefers-color-scheme:dark) {
+    body,#article-read { background:#000; color:#e7e9ea; }
+    body > header { background:rgba(0,0,0,.96); }
+    #article-body pre { background:#15171b; }
+    #article-body [data-testid="tweet"] { background:#08090b; }
+  }
+</style>
+<section id="article-read" data-testid="twitterArticleReadView">
+  <div class="article-author" data-testid="User-Name" lang="en" dir="auto"><span class="avatar" aria-hidden="true"></span><span><strong>Andrej Karpathy</strong><br>@karpathy</span></div>
+  <div class="cover" aria-label="Article cover illustration">2025<br>LLM YEAR IN REVIEW</div>
+  <h1 id="article-title" data-testid="twitter-article-title">2025 LLM Year in Review</h1>
+  <div class="article-stats" role="group" aria-label="Article actions"><span>368　 ↻ 3,387　 ♡ 1.5万　▥ 300万</span></div>
+  <div id="article-body" data-testid="twitterArticleRichTextView">
+    <div data-contents="true">
+      <div data-block="true" data-offset-key="intro-0-0"><div class="public-DraftStyleDefault-block" id="p-intro" data-offset-key="intro-0-0"><span data-offset-key="intro-0-0"><span data-text="true">2025 has been a strong and eventful year of progress in LLMs. The following is a list of personally notable and mildly surprising paradigm changes — things that altered the landscape and stood out to me conceptually.</span></span></div></div>
+      <h2 data-block="true" id="p-heading">1. Reinforcement Learning from Verifiable Rewards (RLVR)</h2>
+      <div data-block="true" data-offset-key="contrition-0-0"><div class="public-DraftStyleDefault-block" id="p-contrition" data-offset-key="contrition-0-0"><span data-text="true">His apology sounded less like <span>con</span><span>trition</span> than a sop to his critics.</span></div></div>
+      <div data-block="true" data-offset-key="inchoate-0-0"><div class="public-DraftStyleDefault-block" id="p-inchoate" data-offset-key="inchoate-0-0"><span data-text="true">An inchoate idea gradually became a workable method. We should distinguish a useful abstraction from a catchy label, and read the <a href="/reference">reference</a> before drawing a conclusion.</span></div></div>
+      <div data-block="true" data-offset-key="repeat-0-0"><div class="public-DraftStyleDefault-block" id="p-repeat" data-offset-key="repeat-0-0"><span data-text="true">The bank approved the loan, then we rested on the river bank.</span></div></div>
+      <pre id="article-code" data-block="true"><code>const technicalToken = model.evaluate(rewardSignal);</code></pre>
+      <div data-block="true"><div class="public-DraftStyleDefault-block" id="p-inline-code">The command <code>opaqueFunction</code> needs a short explanation, but the prose remains readable.</div></div>
+      <div data-block="true" id="article-embed"><article data-testid="tweet" id="embedded-tweet"><div data-testid="User-Name">EmbeddedAuthor</div><div data-testid="tweetText" lang="en">This embedded tweet says extraneousToken and is outside the article prose.</div></article></div>
+      <div data-block="true" id="article-card"><div data-testid="card.wrapper" role="link" tabindex="0"><div lang="en" dir="auto">PromotionalCard text is not the author’s paragraph.</div></div></div>
+      <h2 data-block="true">2. What changed in practice</h2>
+      <div data-block="true" data-offset-key="obdurate-0-0"><div class="public-DraftStyleDefault-block" id="p-obdurate" data-offset-key="obdurate-0-0"><span data-text="true">An obdurate reviewer would not revise the verdict despite the new evidence. The team returned to the experiment and checked the result rather than simply choosing a more impressive description.</span></div></div>
+      <div data-block="true" data-offset-key="epilogue-0-0"><div class="public-DraftStyleDefault-block" id="p-epilogue" data-offset-key="epilogue-0-0"><span data-text="true">This final paragraph provides enough space to read at the bottom of the article. A compelling explanation should make a difficult idea easier to use without pretending that every uncertainty has disappeared.</span></div></div>
+    </div>
+  </div>
+</section>
+<article data-testid="tweet" id="comment"><div data-testid="User-Name">A reader · <a href="/reader/status/4002"><time>1h</time></a></div><div data-testid="tweetText" lang="en">A thoughtful article gives us plenty to discuss afterwards.</div></article>
+<div id="article-after">End of article</div>

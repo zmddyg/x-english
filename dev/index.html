@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X English · 本地设计预览</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #e8e6f1; background: #17151e; }
+    body { margin: 0; padding: 24px; }
+    main { max-width: 1080px; margin: auto; display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 28px; align-items: start; }
+    aside { position: sticky; top: 24px; }
+    h1 { font-size: 23px; letter-spacing: -.5px; margin: 0 0 12px; }
+    p { font-size: 14px; line-height: 1.65; color: #bcb6cc; }
+    label { display: grid; gap: 6px; font-size: 13px; margin: 17px 0; color: #cfc9dc; }
+    select, button, a { color: #f1eff8; border-radius: 10px; border: 1px solid #51465f; background: #292432; min-height: 44px; font: inherit; padding: 10px 12px; }
+    select { width: 100%; }
+    button { cursor: pointer; }
+    button:hover { background: #3a3047; }
+    button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #bfa9fb; outline-offset: 3px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .check { display: flex; flex-direction: row; align-items: center; min-height: 32px; }
+    .check input { width: 18px; height: 18px; accent-color: #bba6ef; }
+    .frame-wrap { width: 100%; display: flex; justify-content: center; min-width: 0; }
+    iframe { width: 390px; max-width: 100%; height: 844px; max-height: calc(100dvh - 48px); min-height: 540px; border: 1px solid #534b61; border-radius: 20px; background: #fff; box-shadow: 0 20px 70px #0004; }
+    a { display: inline-flex; align-items: center; text-decoration: none; font-size: 13px; }
+    #status { min-height: 44px; font-variant-numeric: tabular-nums; }
+    .fine { font-size: 12px; }
+    @media(max-width: 680px) { body { padding: 16px; } main { grid-template-columns: 1fr; gap: 20px; } aside { position: static; } .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; } label { margin: 8px 0; } iframe { max-height: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <aside>
+      <h1>X English · 设计预览</h1>
+      <p>运行项目里的真实脚本，使用固定示例和模拟响应。不需要 X 登录或 API Key，不会请求模型服务。</p>
+      <div class="controls">
+        <label>场景<select id="scene">
+          <option value="word">单词卡 · contrition</option>
+          <option value="phrase">短语卡 · a sop to his critics</option>
+          <option value="timeline">信息流 · 自动标记</option>
+          <option value="article">文章 · 自由选词</option>
+          <option value="article-word">文章词卡 · paradigm</option>
+          <option value="home">控制界面</option>
+          <option value="settings">设置界面</option>
+          <option value="loading">等待响应</option>
+          <option value="error">请求额度错误</option>
+          <option value="unknown">无法确定词义</option>
+        </select></label>
+        <label>外观<select id="theme"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select></label>
+        <label>视口宽度<select id="width"><option value="390">390 px</option><option value="320">320 px</option><option value="430">430 px</option></select></label>
+        <label>动画<select id="motion"><option value="system">跟随系统</option><option value="reduce">减少动态效果（模拟）</option></select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="auto-reload" checked>脚本保存后自动刷新</label>
+      <div class="row"><button id="restart">重开当前场景</button><button id="resolve" hidden>完成等待</button></div>
+      <p id="status" role="status" aria-live="polite">正在准备预览…</p>
+      <a id="standalone" target="_blank" rel="noopener">单独打开预览</a>
+      <p class="fine">可以继续点词、选词组、展开中文或例句。每次重开场景会清除模拟缓存与设置。右侧为网页视口，不模拟 Safari 地址栏、系统选词菜单或真机 GPU 性能。此工具栏仅用于开发。</p>
+    </aside>
+    <section class="frame-wrap" aria-label="手机预览"><iframe id="preview" title="X English 交互预览"></iframe></section>
+  </main>
+  <script src="/dev/playground.js"></script>
+</body>
+</html>

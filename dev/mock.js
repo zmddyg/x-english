@@ -1,0 +1,130 @@
+(() => {
+  'use strict';
+  const query = new URLSearchParams(location.search);
+  const scene = query.get('scene') || 'word';
+  const theme = ['light', 'dark'].includes(query.get('theme')) ? query.get('theme') : 'system';
+  const reduced = query.get('motion') === 'reduce';
+  const version = document.querySelector('meta[name="xenglish-preview-version"]').content;
+  const config = {
+    endpoint: 'https://preview.invalid/v1/chat/completions', model: 'local-fixture', apiKey: 'preview-only-not-a-real-key',
+    automatic: scene === 'timeline', selectionProfile: 'balanced', autoPace: 'standard', autoDailyLimit: 100,
+    showPhonetic: true, showPartOfSpeech: true, serviceProfiles: {},
+  };
+  const store = { 'xenglish.config.v1': config };
+  const requests = [];
+  const waiting = new Set();
+  let notice = '';
+  function report(next) {
+    if (next !== undefined) notice = next;
+    const state = { type: 'xenglish-preview-status', version, requests: requests.length, pending: waiting.size, notice };
+    if (parent !== window) parent.postMessage(state, location.origin);
+    document.documentElement.dataset.previewRequests = String(requests.length);
+  }
+
+  // Keep forced preview preferences outside the production script. CSSOM and
+  // matchMedia use the same values; real OS accessibility still needs device QA.
+  const nativeMatchMedia = window.matchMedia.bind(window);
+  const preferences = new Map();
+  if (theme !== 'system') {
+    preferences.set('(prefers-color-scheme: dark)', theme === 'dark');
+    preferences.set('(prefers-color-scheme: light)', theme === 'light');
+  }
+  if (reduced) preferences.set('(prefers-reduced-motion: reduce)', true);
+  const normalized = value => value.replace(/:\s*/g, ': ').trim();
+  window.matchMedia = media => {
+    const key = normalized(media);
+    if (!preferences.has(key)) return nativeMatchMedia(media);
+    const result = new EventTarget();
+    Object.defineProperties(result, { matches: { value: preferences.get(key) }, media: { value: media } });
+    result.onchange = null;
+    result.addListener = listener => result.addEventListener('change', listener);
+    result.removeListener = listener => result.removeEventListener('change', listener);
+    return result;
+  };
+  function applyMediaOverrides() {
+    const walk = rules => {
+      for (const rule of rules) {
+        if (rule.media && preferences.has(normalized(rule.media.mediaText))) {
+          rule.media.mediaText = preferences.get(normalized(rule.media.mediaText)) ? 'all' : 'not all';
+        }
+        if (rule.cssRules) walk(rule.cssRules);
+      }
+    };
+    const sheets = [...document.styleSheets, ...[...(document.getElementById('xenglish-root')?.shadowRoot.querySelectorAll('style') || [])].map(style => style.sheet)];
+    for (const sheet of sheets) if (sheet) walk(sheet.cssRules);
+    if (theme !== 'system') document.documentElement.style.colorScheme = theme;
+  }
+
+  const lexicon = {
+    contrition: { definition: 'Sincere regret for something wrong you have done.', chinese: '悔意', phonetic: '/kənˈtrɪʃən/', partOfSpeech: 'noun', example: 'Her quiet admission showed more contrition than his elaborate apology.', exampleChinese: '她平静的认错比他精心措辞的道歉更显真诚悔意。' },
+    'a sop to his critics': { definition: 'A small concession intended to appease the people criticizing him.', chinese: '安抚批评者的让步', phonetic: '', partOfSpeech: 'noun_phrase', example: 'The refund was a sop to his critics, not a change in policy.', exampleChinese: '退款是为安抚批评者而作的让步，并不意味着政策改变。' },
+    paradigm: { definition: 'A basic model of ideas and methods that guides how people approach a subject.', chinese: '范式', chineseNote: '这里指研究所用的基本思路和方法。', phonetic: '/ˈpærədaɪm/', partOfSpeech: 'noun', example: 'The discovery challenged the prevailing paradigm in biology.', exampleChinese: '这项发现挑战了生物学中占主导地位的研究范式。' },
+    inchoate: { definition: 'Only partly formed, with its shape or purpose still unclear.', chinese: '尚未成形的', phonetic: '/ɪnˈkoʊət/', partOfSpeech: 'adjective', example: 'The proposal grew out of an inchoate feeling that the old system was failing.', exampleChinese: '这个提案源于一种尚不清晰的感觉：旧制度正在失效。' },
+    obdurate: { definition: 'Stubbornly refusing to change an opinion or decision.', chinese: '顽固的', phonetic: '/ˈɑbdərət/', partOfSpeech: 'adjective', example: 'The committee remained obdurate despite the new evidence.', exampleChinese: '尽管有了新证据，委员会依然固执己见。' },
+  };
+  function contentFor(input) {
+    const entry = lexicon[input.term];
+    if (input.task === 'select') return { items: Object.entries(lexicon).filter(([term]) => input.tweet?.includes(term)).slice(0, input.selection?.maxItems || 4).map(([term, data]) => ({ term, sense: data.definition, kind: term.includes(' ') ? 'phrase' : 'rare', scope: 'general', confidence: .97, value: 3, reason: term === 'paradigm' ? '描述研究中的基本思路和方法。' : '可用于不同语境的表达；此处为固定预览数据。' })) };
+    if (input.task === 'define') {
+      if (scene === 'unknown' || !entry) return { certainty: 'unknown' };
+      return { certainty: 'clear', sense: entry.definition, chineseNote: '', ...entry };
+    }
+    if (input.task === 'example') return entry ? { example: entry.example, chinese: entry.exampleChinese } : { example: 'This is a local preview sentence.', chinese: '这是一条本地预览例句。' };
+    if (input.task === 'gloss') {
+      const chinese = { sincere: '真诚的', regret: '悔意', wrongdoing: '不当行为', concession: '让步', appease: '安抚', prevailing: '占主导地位的', elaborate: '精心安排的', admission: '承认', opinion: '观点', approach: '处理、研究', subject: '课题' }[input.term.toLowerCase()];
+      return chinese ? { certainty: 'clear', chinese } : { certainty: 'unknown' };
+    }
+    throw new Error(`Unsupported preview task: ${input.task}`);
+  }
+  function settle(request) {
+    if (request.settled) return;
+    request.settled = true;
+    waiting.delete(request);
+    const response = scene === 'error' ? {
+      status: 429, responseHeaders: 'retry-after: 60\r\n', responseText: JSON.stringify({ error: { message: 'Requests per day limit reached (RPD). Local preview only.' } }),
+    } : {
+      status: 200,
+      responseText: JSON.stringify({ choices: [{ message: { content: JSON.stringify(contentFor(request.input)) } }], usage: { prompt_tokens: 240, completion_tokens: 85, total_tokens: 325 } }),
+    };
+    request.options.onload?.(response);
+    request.resolve(response);
+    report();
+  }
+  window.GM = {
+    info: { script: { name: 'X English local preview', version } },
+    async getValue(key, fallback) { return Object.prototype.hasOwnProperty.call(store, key) ? structuredClone(store[key]) : fallback; },
+    async setValue(key, value) { store[key] = structuredClone(value); },
+    xmlHttpRequest(options) {
+      // This boundary has no fetch/XHR fallback, regardless of settings edits.
+      const payload = JSON.parse(options.data);
+      const input = JSON.parse(payload.messages.find(message => message.role === 'user').content);
+      const request = { options, input, settled: false, aborted: false };
+      requests.push(request);
+      const promise = new Promise((resolve, reject) => { request.resolve = resolve; request.reject = reject; });
+      promise.catch(() => {});
+      const timer = scene === 'loading' ? null : setTimeout(() => settle(request), 380);
+      promise.abort = () => {
+        if (request.settled) return;
+        request.settled = true; request.aborted = true; clearTimeout(timer); waiting.delete(request);
+        options.onabort?.(); request.reject(new Error('Preview request aborted')); report();
+      };
+      if (scene === 'loading') waiting.add(request);
+      report();
+      return promise;
+    },
+  };
+  window.__xenglishPreview = {
+    scene, theme, reduced, requests, report, applyMediaOverrides,
+    resolve() { for (const request of [...waiting]) settle(request); },
+  };
+  // Example links must never accidentally navigate a designer away from the scene.
+  document.addEventListener('click', event => { if (event.target.closest('a[href]')) event.preventDefault(); });
+  if (scene.startsWith('article')) {
+    document.querySelector('main').replaceChildren(document.getElementById('article-fixture').content.cloneNode(true));
+    document.querySelector('body > header').textContent = '←　文章 · 本地示例';
+  } else {
+    document.querySelector('body > header').textContent = 'For you · Local preview';
+  }
+  applyMediaOverrides();
+  report();
+})();

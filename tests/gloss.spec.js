@@ -1,0 +1,164 @@
+const { test, expect } = require('@playwright/test');
+const { DEFINITION, EXAMPLE, mount, dialog, selectText, requests, requestCount, close } = require('./helpers');
+
+const glossWord = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的简短中文提示`, exact: true });
+const help = page => dialog(page).locator('.gloss-help');
+const response = chinese => ({ certainty: 'clear', chinese });
+async function open(page, term = 'apology') {
+  await selectText(page, term);
+  await page.getByRole('button', { name: `查询选中的 ${term}`, exact: true }).tap();
+}
+async function respond(page, index, result) {
+  await page.evaluate(({ index, result }) => window.__gm.respond(index, result), { index, result });
+}
+async function ready(page) {
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+}
+
+test('definition words are quiet inline targets and only a deliberate tap requests one Chinese aid', async ({ page }) => {
+  await mount(page, { responses: { gloss: response('真诚的；发自内心的') } });
+  await open(page);
+  await ready(page);
+  await expect(help(page)).toBeHidden();
+  expect((await requests(page)).map(call => call.input.task)).toEqual(['define']);
+  const styles = await glossWord(page, 'Sincere').evaluate(word => {
+    const style = getComputedStyle(word);
+    const parent = getComputedStyle(word.parentElement);
+    return { font: style.fontSize, parentFont: parent.fontSize, line: style.lineHeight, parentLine: parent.lineHeight, background: style.backgroundColor, border: style.borderTopWidth, decoration: style.textDecorationLine, display: style.display };
+  });
+  expect(styles).toMatchObject({ font: styles.parentFont, line: styles.parentLine, background: 'rgba(0, 0, 0, 0)', border: '0px', decoration: 'none', display: 'inline' });
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page)).toContainText('真诚的；发自内心的');
+  await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
+  await ready(page);
+  await expect(help(page).locator('.gloss-word')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  const call = (await requests(page))[1].input;
+  expect(call).toEqual({ task: 'gloss', context: DEFINITION.definition, term: 'Sincere', start: 0, end: 7,
+    occurrence: { before: '', selected: 'Sincere', after: DEFINITION.definition.slice(7) } });
+  expect(call).not.toHaveProperty('tweet');
+});
+
+test('example and definition share exactly one aid slot and use their own sentence context', async ({ page }) => {
+  await mount(page, { responses: { gloss: response('精心安排的；复杂的') } });
+  await open(page);
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page)).toContainText('Sincere');
+  expect(await help(page).evaluate(node => node.previousElementSibling.className)).toBe('entry-definition');
+  await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap();
+  await expect(dialog(page).locator('.example-text')).toHaveText(EXAMPLE.example);
+  expect((await requests(page)).map(call => call.input.task)).toEqual(['define', 'gloss', 'example']);
+  await glossWord(page, 'elaborate').tap();
+  await expect(help(page)).toContainText('elaborate · 精心安排的；复杂的');
+  expect(await help(page).evaluate(node => node.previousElementSibling.className)).toBe('example-text');
+  await expect(help(page)).toHaveCount(1);
+  await expect(glossWord(page, 'Sincere')).toHaveAttribute('aria-pressed', 'false');
+  await expect(glossWord(page, 'elaborate')).toHaveAttribute('aria-pressed', 'true');
+  const call = (await requests(page)).at(-1).input;
+  expect(call.context).toBe(EXAMPLE.example);
+  expect(call.start).toBe(EXAMPLE.example.indexOf('elaborate'));
+  expect(call.occurrence.before + call.term + call.occurrence.after).toBe(EXAMPLE.example);
+  expect(call).not.toHaveProperty('tweet');
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page)).toContainText('Sincere');
+  expect(await help(page).evaluate(node => node.previousElementSibling.className)).toBe('entry-definition');
+  await expect(help(page)).toHaveCount(1);
+  expect(await requestCount(page)).toBe(4);
+});
+
+test('late answers cannot overwrite a newer tapped word, and completed taps reuse the cache', async ({ page }) => {
+  await mount(page, { autoRespond: false });
+  await open(page);
+  await expect.poll(() => requestCount(page)).toBe(1);
+  await respond(page, 0, DEFINITION);
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await glossWord(page, 'regret').tap();
+  await expect.poll(() => requestCount(page)).toBe(3);
+  await respond(page, 2, response('悔意'));
+  await expect(help(page)).toContainText('regret · 悔意');
+  await respond(page, 1, response('真诚的'));
+  await expect(help(page)).toContainText('regret · 悔意');
+  await expect(help(page)).not.toContainText('真诚的');
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page)).toContainText('Sincere · 真诚的');
+  expect(await requestCount(page)).toBe(3);
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page)).toContainText('Sincere · 真诚的');
+  expect(await requestCount(page)).toBe(3);
+});
+
+test('closing a pending aid keeps late results hidden and preserves the main definition', async ({ page }) => {
+  await mount(page, { autoRespond: false });
+  await open(page);
+  await expect.poll(() => requestCount(page)).toBe(1);
+  await respond(page, 0, DEFINITION);
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await expect.poll(() => requestCount(page)).toBe(2);
+  await dialog(page).getByRole('button', { name: '收起词内提示', exact: true }).tap();
+  await respond(page, 1, response('真诚的'));
+  await expect(help(page)).toBeHidden();
+  await expect(glossWord(page, 'Sincere')).toHaveAttribute('aria-pressed', 'false');
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page)).toContainText('真诚的');
+  expect(await requestCount(page)).toBe(2);
+});
+
+test('leaving the main word makes an old aid response unable to change the next card', async ({ page }) => {
+  await mount(page, { autoRespond: false });
+  await open(page);
+  await expect.poll(() => requestCount(page)).toBe(1);
+  await respond(page, 0, DEFINITION);
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await expect.poll(() => requestCount(page)).toBe(2);
+  await close(page);
+  await open(page, 'contrition');
+  await expect.poll(() => requestCount(page)).toBe(3);
+  await respond(page, 2, DEFINITION);
+  await ready(page);
+  await respond(page, 1, response('旧词的提示'));
+  await expect(help(page)).toBeHidden();
+  await expect(dialog(page).getByText('旧词的提示')).toHaveCount(0);
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+});
+
+test('failed aids retry only on request and uncertainty never displays an invented gloss', async ({ page }) => {
+  await mount(page, { autoRespond: false });
+  await open(page);
+  await expect.poll(() => requestCount(page)).toBe(1);
+  await respond(page, 0, DEFINITION);
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await expect.poll(() => requestCount(page)).toBe(2);
+  await page.evaluate(() => window.__gm.fail(1));
+  await expect(help(page)).toContainText('连接失败');
+  await ready(page);
+  expect(await requestCount(page)).toBe(2);
+  await help(page).getByRole('button', { name: '重试', exact: true }).tap();
+  await expect.poll(() => requestCount(page)).toBe(3);
+  await respond(page, 2, { certainty: 'unknown', chinese: '肯定是虚构的词义' });
+  await expect(help(page)).toContainText('仅凭这句话，暂时无法确定词义。');
+  await expect(help(page)).not.toContainText('肯定是虚构的词义');
+  await expect(help(page).getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
+  await expect(help(page).locator('.gloss-word')).toHaveCount(0);
+  expect(await requestCount(page)).toBe(3);
+});
+
+test('repeated definition words pass exact occurrence offsets and malformed English-only aids can be retried', async ({ page }) => {
+  const definition = 'To regret a remark without the deep regret of contrition.';
+  await mount(page, { responses: { define: { ...DEFINITION, definition }, gloss: { certainty: 'clear', chinese: 'remorse' } } });
+  await open(page);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(definition);
+  await glossWord(page, 'regret').last().tap();
+  await expect(help(page)).toContainText('这次结果缺少必要内容');
+  const call = (await requests(page)).at(-1).input;
+  expect(call.start).toBe(definition.lastIndexOf('regret'));
+  expect(call.end).toBe(call.start + 'regret'.length);
+  expect(call.occurrence.before).toBe('To regret a remark without the deep ');
+  await expect(help(page).getByRole('button', { name: '重试', exact: true })).toBeVisible();
+});
