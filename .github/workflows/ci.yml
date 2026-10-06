@@ -64,12 +64,18 @@ jobs:
       - name: Capture actual-script WebKit layouts and motion
         if: ${{ !cancelled() }}
         run: npm run preview:review && npm run preview
+      - name: Check out fixed comparison baseline
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: f0b880bda9f6c892613adf80e55fa02962150905
+          path: .glass-baseline
+          sparse-checkout: x-english.user.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Capture glass-edge comparison
         if: ${{ !cancelled() }}
-        run: |
-          git fetch --depth=1 origin f0b880bda9f6c892613adf80e55fa02962150905
-          git show f0b880bda9f6c892613adf80e55fa02962150905:x-english.user.js > /tmp/xenglish-glass-before.user.js
-          XENGLISH_GLASS_BASELINE=/tmp/xenglish-glass-before.user.js npm run preview:edge
+        run: XENGLISH_GLASS_BASELINE="$GITHUB_WORKSPACE/.glass-baseline/x-english.user.js" npm run preview:edge
       - name: Save visual review
         if: always()
         uses: actions/upload-artifact@v7.0.1
