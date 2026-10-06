@@ -1,6 +1,6 @@
 {
   "name": "x-english-userscript",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "private": true,
   "description": "Personal iPhone Safari userscript for studying English while reading X.",
   "scripts": {

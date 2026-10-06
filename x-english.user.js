@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.15.1
+// @version      0.15.2
 // @description  在 iPhone Safari 阅读 X 时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://x.com/*
 // @match        https://*.x.com/*
@@ -30,7 +30,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.15.1';
+  const VERSION = '0.15.2';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -401,6 +401,30 @@
     .button { appearance: none; -webkit-appearance: none; font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--control-button); color: var(--ink); cursor: pointer; touch-action: manipulation; }
     .quiet { border-color: transparent; padding: 10px; background: transparent; }
     .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    /* Soft button volume belongs only to the large control/settings sheet.
+       Keep glass, word-card actions, geometry, and touch targets unchanged. */
+    .overlay:not(.word-mode):not(.inline-mode) .button {
+      --button-light: rgb(255 255 255 / 44%); --button-shade: rgb(73 63 116 / 5%);
+      --button-edge: rgb(110 101 143 / 12%); --button-rim: rgb(255 255 255 / 62%);
+      --button-foot: rgb(59 48 94 / 8%);
+      background-image: linear-gradient(180deg, var(--button-light), transparent 48%, var(--button-shade));
+      border-color: var(--button-edge);
+      box-shadow: inset 0 1px 1px var(--button-rim), inset 0 -1px 2px var(--button-shade), 0 1px 2px var(--button-foot), 0 3px 7px rgb(59 48 94 / 3%);
+    }
+    .overlay:not(.word-mode):not(.inline-mode) .button.quiet { background-color: rgb(255 255 255 / 17%); --button-light: rgb(255 255 255 / 22%); --button-rim: rgb(255 255 255 / 40%); }
+    .overlay:not(.word-mode):not(.inline-mode) .button.primary { --button-light: rgb(255 255 255 / 10%); --button-shade: rgb(34 24 72 / 8%); --button-edge: rgb(66 55 113 / 14%); --button-rim: rgb(255 255 255 / 21%); }
+    .overlay:not(.word-mode):not(.inline-mode) .button:not(:disabled):active { box-shadow: inset 0 1px 3px var(--button-foot), inset 0 -1px 1px var(--button-rim); }
+    @media (prefers-color-scheme: dark) {
+      .overlay:not(.word-mode):not(.inline-mode) .button { --button-light: rgb(255 255 255 / 7%); --button-shade: rgb(0 0 0 / 7%); --button-edge: rgb(219 211 245 / 12%); --button-rim: rgb(239 232 255 / 13%); --button-foot: rgb(0 0 0 / 18%); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.quiet { background-color: rgb(255 255 255 / 4%); --button-light: rgb(255 255 255 / 5%); --button-rim: rgb(239 232 255 / 10%); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.primary { --button-light: rgb(255 255 255 / 14%); --button-shade: rgb(66 42 103 / 7%); --button-rim: rgb(255 255 255 / 32%); }
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+      .overlay:not(.word-mode):not(.inline-mode) .button { background-image: none; box-shadow: none; border-color: var(--muted); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.quiet { background-color: var(--paper); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.primary { border-color: var(--accent); }
+      .overlay:not(.word-mode):not(.inline-mode) .button:not(:disabled):active { box-shadow: none; }
+    }
     .button:disabled { opacity: .55; cursor: wait; }
     button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
     .source-label { color: var(--muted); font-size: 11px; letter-spacing: .08em; margin-bottom: 7px; }

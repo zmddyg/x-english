@@ -58,7 +58,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       store: readStore
     };
     window.GM = {
-      info: { script: { name: 'X English', version: '0.15.1' } },
+      info: { script: { name: 'X English', version: '0.15.2' } },
       async getValue(name, fallback) {
         const values = readStore();
         return Object.prototype.hasOwnProperty.call(values, name) ? values[name] : fallback;
