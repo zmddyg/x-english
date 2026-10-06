@@ -719,3 +719,39 @@ for (const colorScheme of ['light', 'dark']) {
     expect(readingOpacity(wordGlass)).toBeLessThan(readingOpacity(control));
   });
 }
+
+for (const reducedMotion of ['no-preference', 'reduce']) {
+  test(`large-sheet button material preserves pending save feedback and retry (${reducedMotion})`, async ({ page }) => {
+    await mountWithMotion(page, { reducedMotion });
+    await launcher(page).tap();
+    await openSettings(page);
+    const save = dialog(page).getByRole('button', { name: '保存并返回', exact: true });
+    await save.scrollIntoViewIfNeeded();
+    const idleGradient = await save.evaluate(node => getComputedStyle(node).backgroundImage);
+    await page.evaluate(() => {
+      const original = window.GM.setValue;
+      window.GM.setValue = async (key, value) => {
+        if (key !== 'xenglish.config.v1') return original(key, value);
+        await new Promise((resolve, reject) => { window.__rejectSave = reject; });
+      };
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await save.tap();
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveAttribute('aria-busy', 'true');
+      const busy = await save.evaluate(node => {
+        const style = getComputedStyle(node);
+        return { gradient: style.backgroundImage, animation: style.animationName };
+      });
+      expect(busy.gradient, 'The pending-save sheen must remain distinct from the resting material').not.toBe(idleGradient);
+      if (reducedMotion === 'reduce') expect(busy.animation).toBe('none');
+      else expect(busy.animation).not.toBe('none');
+      await page.evaluate(() => window.__rejectSave(new Error('simulated save failure')));
+      await expect(save).toBeEnabled();
+      await expect(save).toHaveAttribute('aria-busy', 'false');
+      await expect(dialog(page).getByRole('alert')).toContainText('保存失败');
+      expect(await save.evaluate(node => getComputedStyle(node).backgroundImage)).toBe(idleGradient);
+    }
+    expect(await requestCount(page)).toBe(0);
+  });
+}

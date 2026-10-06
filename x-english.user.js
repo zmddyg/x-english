@@ -407,10 +407,11 @@
       --button-light: rgb(255 255 255 / 44%); --button-shade: rgb(73 63 116 / 5%);
       --button-edge: rgb(110 101 143 / 12%); --button-rim: rgb(255 255 255 / 62%);
       --button-foot: rgb(59 48 94 / 8%);
-      background-image: linear-gradient(180deg, var(--button-light), transparent 48%, var(--button-shade));
       border-color: var(--button-edge);
       box-shadow: inset 0 1px 1px var(--button-rim), inset 0 -1px 2px var(--button-shade), 0 1px 2px var(--button-foot), 0 3px 7px rgb(59 48 94 / 3%);
     }
+    /* Low specificity lets the existing busy indicator keep its gradient. */
+    :where(.overlay:not(.word-mode):not(.inline-mode)) .button { background-image: linear-gradient(180deg, var(--button-light), transparent 48%, var(--button-shade)); }
     .overlay:not(.word-mode):not(.inline-mode) .button.quiet { background-color: rgb(255 255 255 / 17%); --button-light: rgb(255 255 255 / 22%); --button-rim: rgb(255 255 255 / 40%); }
     .overlay:not(.word-mode):not(.inline-mode) .button.primary { --button-light: rgb(255 255 255 / 10%); --button-shade: rgb(34 24 72 / 8%); --button-edge: rgb(66 55 113 / 14%); --button-rim: rgb(255 255 255 / 21%); }
     .overlay:not(.word-mode):not(.inline-mode) .button:not(:disabled):active { box-shadow: inset 0 1px 3px var(--button-foot), inset 0 -1px 1px var(--button-rim); }
