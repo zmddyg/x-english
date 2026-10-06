@@ -1,6 +1,6 @@
 {
   "name": "x-english-userscript",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "private": true,
   "description": "Personal iPhone Safari userscript for studying English while reading X.",
   "scripts": {
@@ -13,7 +13,8 @@
     "preview": "node tests/capture-spring.js",
     "preview:glass": "node tests/capture-glass.js",
     "preview:review": "node tests/capture-review.js",
-    "preview:edge": "node tests/capture-glass-edge.js"
+    "preview:edge": "node tests/capture-glass-edge.js",
+    "preview:iphone": "node tests/capture-iphone-glass.js"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"

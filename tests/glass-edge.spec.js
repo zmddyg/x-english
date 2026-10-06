@@ -1,6 +1,6 @@
 const { test, expect, chromium, devices } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, launcher, dialog, close, selectText, DEFINITION, requestCount, scrollPage } = require('./helpers');
+const { mount, launcher, dialog, close, selectText, DEFINITION, requestCount, scrollPage, trigger } = require('./helpers');
 const { readPNG, meanDifference, readableGlyphPixels } = require('./glass-edge-pixels');
 
 const settle = page => dialog(page).evaluate(async panel => {
@@ -228,4 +228,66 @@ test('reduced transparency makes glass opaque independently of contrast and pres
     await expect(dialog(page)).toBeHidden();
     expect(await requestCount(page)).toBe(1);
   } finally { await browser.close(); }
+});
+
+test('high-density word, home and picker edges stay visible without a masked inner plate', async () => {
+  test.setTimeout(40_000);
+  const browser = await chromium.launch(chromiumOptions(chromium));
+  try {
+    const context = await browser.newContext({ ...devices['iPhone 13'], deviceScaleFactor: 3, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await mount(page);
+    await openWord(page);
+    async function verifyEdge() {
+    await probeBackdrop(page, '#24385c');
+    const box = await dialog(page).boundingBox();
+    const edge = await dialog(page).evaluate(panel => {
+      const style = getComputedStyle(panel, '::before');
+      return { mask: style.maskImage || style.webkitMaskImage || 'none', background: style.backgroundImage };
+    });
+    expect(edge.mask, 'The phone edge must not combine two masked round contours').toBe('none');
+    expect(edge.background, 'The edge must not paint a second face over the card').toBe('none');
+    const visible = readPNG(await page.screenshot({ scale: 'device' }));
+    await dialog(page).evaluate(panel => {
+      const style = document.createElement('style');
+      style.id = 'glass-edge-hide-contour';
+      style.textContent = '.sheet::before { visibility: hidden !important; }';
+      panel.getRootNode().append(style);
+    });
+    const hidden = readPNG(await page.screenshot({ scale: 'device' }));
+    const scale = visible.width / 390;
+    const region = (x, y, width, height) => ({ x: x * scale, y: y * scale, width: width * scale, height: height * scale });
+    expect(meanDifference(visible, hidden, region(box.x + 30, box.y - 1, box.width - 60, 3)), 'The real edge still paints a subtle highlight').toBeGreaterThan(.1);
+    expect(meanDifference(visible, hidden, region(box.x + 30, box.y + 2, box.width - 60, box.height - 4)), 'There is no second inner band or face behind the text').toBeLessThan(.1);
+    await dialog(page).evaluate(panel => panel.getRootNode().getElementById('glass-edge-hide-contour').remove());
+    }
+    await verifyEdge();
+    await close(page);
+    await launcher(page).tap();
+    await verifyEdge();
+    await close(page);
+    await trigger(page).tap();
+    await verifyEdge();
+    expect(await requestCount(page)).toBe(1);
+    await context.close();
+  } finally { await browser.close(); }
+});
+
+test('runtime diagnostics identify this build and report glass and accessibility fallback without requests', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount(page);
+  await launcher(page).tap();
+  const version = require('../package.json').version;
+  const status = dialog(page).getByText(`运行状态 · v${version}`, { exact: true });
+  await status.tap();
+  await expect(dialog(page).locator('.diagnostics')).toContainText(`版本：${version}`);
+  await expect(dialog(page).locator('.diagnostics')).toContainText('材质设置：连续玻璃');
+  await expect(dialog(page).locator('.diagnostics')).toContainText('背景滤镜：blur(');
+  await close(page);
+  await page.emulateMedia({ contrast: 'more' });
+  await launcher(page).tap();
+  await dialog(page).getByText(`运行状态 · v${version}`, { exact: true }).tap();
+  await expect(dialog(page).locator('.diagnostics')).toContainText('材质设置：实色回退');
+  await expect(dialog(page).locator('.diagnostics')).toContainText('增强对比度：是');
+  expect(await requestCount(page)).toBe(0);
 });

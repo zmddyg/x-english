@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.15.0
+// @version      0.15.1
 // @description  在 iPhone Safari 阅读 X 时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://x.com/*
 // @match        https://*.x.com/*
@@ -30,7 +30,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.15.0';
+  const VERSION = '0.15.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -374,7 +374,7 @@
       --glass-panel: rgb(247 249 255 / 66%); --glass-word: rgb(249 251 255 / 58%);
       --glass-launcher: rgb(245 249 255 / 58%); --glass-border: rgb(113 119 146 / 9%);
       --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 8%), transparent 40%, rgb(132 148 213 / 2%));
-      --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(255 255 255 / 9%) 0deg, rgb(255 255 255 / 56%) 38deg, rgb(255 255 255 / 12%) 76deg, rgb(82 94 137 / 13%) 132deg, rgb(255 255 255 / 6%) 178deg, rgb(255 255 255 / 34%) 222deg, rgb(255 255 255 / 8%) 268deg, rgb(82 94 137 / 9%) 310deg, rgb(255 255 255 / 9%) 360deg);
+      --glass-edge-light: rgb(255 255 255 / 38%); --glass-edge-shade: rgb(89 103 145 / 13%);
       --launcher-paper: #f8f7fb; --launcher-ink: #3c3547; --launcher-line: #e3dfe9;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -579,7 +579,7 @@
         --glass-panel: rgb(27 30 43 / 72%); --glass-word: rgb(25 29 42 / 64%);
         --glass-launcher: rgb(29 34 50 / 64%); --glass-border: rgb(214 224 255 / 7%);
         --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 3%), transparent 40%, rgb(128 145 208 / 1%));
-        --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(217 229 255 / 2%) 0deg, rgb(229 241 255 / 28%) 38deg, rgb(217 229 255 / 5%) 76deg, rgb(0 0 0 / 18%) 132deg, rgb(217 229 255 / 2%) 178deg, rgb(224 231 255 / 18%) 222deg, rgb(217 229 255 / 3%) 268deg, rgb(0 0 0 / 14%) 310deg, rgb(217 229 255 / 2%) 360deg);
+        --glass-edge-light: rgb(222 234 255 / 22%); --glass-edge-shade: rgb(0 0 0 / 18%);
         --launcher-paper: #29272f; --launcher-ink: #eeebf4; --launcher-line: #45414d;
       }
       .overlay.word-mode, .overlay.inline-mode { --paper: #242434; --ink: #fbfaff; --muted: #f0edff; --line: #424057; --soft: #343047; --accent: #f2ebff; --glass-panel: rgb(37 36 43 / 95%); }
@@ -589,12 +589,12 @@
     @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
       .overlay:not([hidden]) .sheet {
         background-color: var(--glass-panel); background-image: var(--glass-sheen); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%);
+        -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
         box-shadow: 0 2px 6px rgb(29 35 58 / 5%), 0 18px 48px rgb(29 35 58 / 14%);
       }
       .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet {
         background-color: var(--glass-word); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(24px) saturate(145%); backdrop-filter: blur(24px) saturate(145%);
+        -webkit-backdrop-filter: blur(14px) saturate(145%); backdrop-filter: blur(14px) saturate(145%);
         box-shadow: 0 1px 3px rgb(29 35 58 / 5%), 0 10px 28px rgb(29 35 58 / 12%);
       }
       .launcher:not([hidden]), .article-menu:not([hidden]) {
@@ -608,18 +608,19 @@
         .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; }
       }
     }
-    /* A single continuous translucent material: no inset plate or double edge.
-       One backdrop softly mixes the page behind the whole surface. The narrow
-       directional highlight is paint-only and never follows the pointer. */
-    @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+    /* One continuous backdrop and one native hairline. Do not stack a mask,
+       inset shadow, or reading plate over the same rounded edge: their raster
+       boundaries can look like a thick double rim on high-density screens. */
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet,
       .launcher:not([hidden]), .article-menu:not([hidden]) { border-color: transparent; }
       .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before {
-        content: ''; position: absolute; inset: -1px; padding: 1px; border-radius: inherit;
-        background: var(--glass-contour); pointer-events: none; z-index: 2;
-        -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor; mask-composite: exclude;
+        content: ''; position: absolute; inset: 0; border-radius: inherit;
+        border: 1px solid var(--glass-edge-shade); border-top-color: var(--glass-edge-light); border-left-color: var(--glass-edge-light);
+        background: none; pointer-events: none; z-index: 2;
+      }
+      @media (min-resolution: 2dppx) {
+        .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before { border-width: .5px; }
       }
     }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -1232,7 +1233,11 @@
 
   function diagnosticText() {
     const available = typeof GM !== 'undefined' && ['getValue', 'setValue', 'xmlHttpRequest'].every(key => typeof GM[key] === 'function');
-    return `版本：${VERSION}\n页面：${location.hostname}${location.pathname}\n页面状态：${document.readyState}\n识别英文正文：${detectedCount}\n文章段落：${longformSources.length}\n扩展接口：${available ? '可用' : '不可用，请在 Userscripts 中运行'}\n读取设置：${configState}\n自动标记：${autoPauseReason || (config.automatic ? '已开启' : '已暂停')}`;
+    const surface = getComputedStyle(sheet);
+    const filter = surface.backdropFilter || surface.webkitBackdropFilter || 'none';
+    const transparency = matchMedia('(prefers-reduced-transparency: reduce)').matches;
+    const contrast = matchMedia('(prefers-contrast: more)').matches;
+    return `版本：${VERSION}\n材质设置：${filter === 'none' ? '实色回退' : '连续玻璃'} · ${surface.backgroundColor}\n背景滤镜：${filter}\n减少透明度：${transparency ? '是' : '否'} · 增强对比度：${contrast ? '是' : '否'}\n页面：${location.hostname}${location.pathname}\n页面状态：${document.readyState}\n识别英文正文：${detectedCount}\n文章段落：${longformSources.length}\n扩展接口：${available ? '可用' : '不可用，请在 Userscripts 中运行'}\n读取设置：${configState}\n自动标记：${autoPauseReason || (config.automatic ? '已开启' : '已暂停')}`;
   }
 
   function updateHomeStatus() {

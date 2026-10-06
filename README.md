@@ -11,7 +11,7 @@
 
 [历史浅色示意](docs/assets/word-light.png) · [历史动效示意](docs/assets/motion.mp4) · [预览来源](docs/assets/README.md)
 
-上方保留的是 0.13.0 视觉示例。0.15.0 的真实脚本审阅图与动效由 [本轮草稿 PR](https://github.com/zmddyg/x-english/pull/1) 的 CI 生成，见对应运行的 `visual-review` 附件。
+上方保留的是 0.13.0 视觉示例。0.15.1 的真实脚本审阅图与动效由 [本轮草稿 PR](https://github.com/zmddyg/x-english/pull/1) 的 CI 生成，见对应运行的 `visual-review` 附件。
 
 ## 安装到 iPhone
 
@@ -19,7 +19,7 @@
 2. 下载 [x-english.user.js](x-english.user.js)，放入该目录；更新时替换同名文件，不保留多个副本。
 3. 在 Safari 扩展设置中启用 Userscripts，允许访问 `x.com`。
 4. 用 Safari 打开 X，打开一次 Userscripts 弹窗，等列表加载完成，再刷新页面。
-5. 点「Aa 助读」（文章页点「⋯」），检查版本 **0.15.0**，在设置中填自己的 API 配置。
+5. 点「Aa 助读」（文章页点「⋯」），展开「运行状态」，检查版本 **0.15.1**，在设置中填自己的 API 配置。
 
 新安装默认提供智谱 `GLM-4.7-Flash` 配置；旧 Groq 或自定义配置继续保留。免费规则、限额及账户权限以服务商为准。脚本只用于网页版 X，不能作用于 X 原生 App。
 
