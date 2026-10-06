@@ -27,11 +27,11 @@
 | 词卡位置与可见性 | `positionWordPopup`、`wordAnchor` |
 | 首页、设置和焦点 | `showHome`、`showSettings`、`panelMode`、`restorePageScroll` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
-| 正文识别 | `readTweet`、`readArticleSources`、`refreshSource` |
+| 正文识别 | `platform`、`readTweet`、`readArticleSources`、`refreshSource` |
 | 原生与原文选词 | `readNativeLookup`、`selectableSpan`、`renderInlinePicker`、`currentTapHits` |
 | 触摸和滚动 | `readingPress`、`onMotion`、`touchstart` / `touchend` 监听 |
 | 模型提示与校验 | `TASK_PROMPTS`、`validateResult`、`model` |
-| 请求和限流 | `requestCompletion`、`decodeResponse`、`rateLimitMessage` |
+| 请求和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`rememberCooldown`、`decodeResponse` |
 | 语境缓存 | `cacheKey`、`canonicalCacheData`、`loadSavedCache`、`cachePut` |
 | 本机用量 | `ensureUsageDay`、`queueUsageWrite`、`recordRequestUsage` |
 
@@ -65,3 +65,15 @@
 软件版本与缓存 revision 分开。只改外观时不要清空缓存或改 key。扩展存储没有跨标签页原子事务，本机上限是省额辅助，不是服务商硬配额。
 
 产品行为见[使用说明](usage.md)，验证边界见[审计报告](audit-v0.14.0.md)。
+
+## 0.16.0 文章适配与请求队列
+
+`platform` 按精确 Spectrum 主机选择窄正文选择器；X 保留原有识别规则。Spectrum 段落输出同一个 source 结构，复用 Range、高亮、选词和词卡。正文重渲染仍必须经过 `refreshSource` 与节点身份校验。正文容器以外不做通用 `article p` 回退。
+
+Spectrum 的 `spectrumEnabled` 默认 false，首次启用提示发送目的地和段落范围；保存服务设置保留这个站点开关。宿主权限仍仅 X/Twitter 和 spectrum.ieee.org，没有全网匹配。
+
+`jobs` 保留语境键的在途合并；`requestQueue` 只串行调度新请求，实际发送时才记账。手动任务优先；连续三个手动请求后允许一个仍有效的自动任务，自动可见性/停留条件优先于公平性。排队任务带消费者有效性检查（设置、页面 URL、当前视图、正文节点/文本）；已经发送的旧请求不因关闭卡片而中断，成功结果照常缓存。设置变更仍取消旧传输。
+
+冷却按 endpoint 保存在当前标签页内存中；HTTP 429 或智谱 1302/1305 设置冷却，Retry-After 接受数字秒数和 HTTP 日期，最大 7 天，无有效值时 30 秒。不同端点不会继承旧服务的冷却；同端点改模型不会绕过冷却。不会调度自动重试，冷却后的请求仍由用户操作或显式恢复自动标记触发。缓存读取不受冷却影响。多标签页仍不具备跨进程原子队列；不把它当作服务商硬配额。
+
+Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成式光学 AI](https://spectrum.ieee.org/generative-optical-ai-nature-ucla)、[光学反向传播](https://spectrum.ieee.org/backpropagation-optical-ai)。测试 fixture 使用自编文字，仅保留所需结构；这不等于已验证水合后的网页、登录状态、iPhone Safari 或真实服务商请求。

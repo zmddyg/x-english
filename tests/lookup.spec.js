@@ -161,8 +161,11 @@ test('quick lookup switches words in one popup and ignores the previous delayed 
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
   await dialog(page).evaluate(el => { window.__lookupDialog = el; });
   await pick(page, 'contrition').tap();
-  await expect.poll(() => requestCount(page)).toBe(2);
+  expect(await requestCount(page)).toBe(1);
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+  await page.evaluate(() => window.__gm.respond(0));
+  await expect.poll(() => requestCount(page)).toBe(2);
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   const latest = { ...DEFINITION, definition: 'The latest word remains selected.' };
   await page.evaluate(value => window.__gm.respond(1, value), latest);
   await expect(dialog(page).getByText(latest.definition, { exact: true })).toBeVisible();

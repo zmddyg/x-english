@@ -15,9 +15,9 @@ const SELECTION = { items: [
 const DEFINITION = { certainty: 'clear', sense: 'genuine remorse for a wrongdoing', definition: 'Sincere regret for something wrong you have done.', chinese: '对过错的真诚悔意。' };
 const EXAMPLE = { example: 'Her quiet admission showed more contrition than his elaborate apology.', chinese: '她平静的认错比他精心措辞的道歉更显真诚悔意。' };
 
-async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, responses = {}, beforeInject = null } = {}) {
-  const fixture = fs.readFileSync(path.join(__dirname, 'fixture.html'), 'utf8');
-  await page.route('https://x.com/**', route => route.fulfill({ contentType: 'text/html', body: fixture }));
+async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, responses = {}, beforeInject = null, fixture: customFixture = null, url = 'https://x.com/home' } = {}) {
+  const fixture = customFixture || fs.readFileSync(path.join(__dirname, 'fixture.html'), 'utf8');
+  await page.route(`${new URL(url).origin}/**`, route => route.fulfill({ contentType: 'text/html', body: fixture }));
   await page.addInitScript(({ config, autoRespond, responses, defaults, key }) => {
     const localKey = '__xenglish_test_store';
     if (!localStorage.getItem(localKey)) localStorage.setItem(localKey, JSON.stringify(config ? { [key]: config } : {}));
@@ -58,7 +58,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       store: readStore
     };
     window.GM = {
-      info: { script: { name: 'X English', version: '0.15.2' } },
+      info: { script: { name: 'X English', version: '0.16.0' } },
       async getValue(name, fallback) {
         const values = readStore();
         return Object.prototype.hasOwnProperty.call(values, name) ? values[name] : fallback;
@@ -78,7 +78,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       }
     };
   }, { config, autoRespond, responses, defaults: { select: SELECTION, define: DEFINITION, example: EXAMPLE }, key: CONFIG_KEY });
-  await page.goto('https://x.com/home');
+  await page.goto(url);
   if (beforeInject) await beforeInject(page);
   await inject(page);
 }

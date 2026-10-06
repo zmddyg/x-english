@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.15.2
-// @description  在 iPhone Safari 阅读 X 时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
+// @version      0.16.0
+// @description  在 iPhone Safari 阅读 X 和 IEEE Spectrum 文章时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
+// @match        https://spectrum.ieee.org/*
 // @match        https://x.com/*
 // @match        https://*.x.com/*
 // @match        https://twitter.com/*
@@ -30,14 +31,14 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.15.2';
+  const VERSION = '0.16.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
     groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
     custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, spectrumEnabled: false, serviceProfiles: {} };
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
@@ -68,6 +69,17 @@
     balanced: { label: '适中', minimum: 2, description: '兼顾低频词、熟词新义和可复用的表达。' },
     explore: { label: '拓展', minimum: 1, description: '多留意自然搭配和表达细节，仍跳过基础直白用法。' },
   };
+  // Host-specific discovery is deliberately narrow. New sites require their own
+  // reviewed adapter and metadata permission; no generic whole-page fallback.
+  const SPECTRUM_BODY = '.current_post_content .article_post--body-and-tags article .body-description';
+  const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.rblad-ieee_in_content,.around-the-web,.article__comments,.post-author-list,.read_also_posts,aside,footer,header';
+  const platform = location.hostname === 'spectrum.ieee.org' ? {
+    id: 'spectrum', label: 'IEEE Spectrum 文章试用', bodySelector: SPECTRUM_BODY, viewSelector: null, tweetSelector: null,
+  } : {
+    id: 'x', label: 'X', bodySelector: '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], main .x-article-body',
+    viewSelector: '[data-testid="twitterArticleReadView"]', tweetSelector: '[data-testid="tweet"], article, [role="article"]',
+  };
+  const platformEnabled = () => platform.id !== 'spectrum' || config.spectrumEnabled;
   const ARTICLE = '[data-testid="tweet"], article, [role="article"]';
   const LONGFORM_BODY = '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], main .x-article-body';
   const LONGFORM_VIEW = '[data-testid="twitterArticleReadView"]';
@@ -90,6 +102,10 @@
   let revision = 0;
   let configEpoch = 0;
   const jobs = new Map();
+  const requestQueue = [];
+  const providerCooldowns = new Map();
+  let activeRequest = null;
+  let manualStreak = 0;
   let posts = [];
   let longformSources = [];
   let articleSourceNodes = new WeakMap();
@@ -996,6 +1012,7 @@
   function cancelRequest() {
     // In-flight work may finish into the cache; only the current panel may render it.
     revision += 1;
+    discardStaleRequests();
   }
 
   function setModalPageBody(node) {
@@ -1223,7 +1240,7 @@
     overlay.hidden = false;
     syncViewport();
     closeButton.focus({ preventScroll: true });
-    if (tweet) renderInlinePicker(tweet); else showHome();
+    if (tweet && platformEnabled()) renderInlinePicker(tweet); else showHome();
   }
 
   function close({ restoreFocus = true } = {}) {
@@ -1262,12 +1279,12 @@
     const filter = surface.backdropFilter || surface.webkitBackdropFilter || 'none';
     const transparency = matchMedia('(prefers-reduced-transparency: reduce)').matches;
     const contrast = matchMedia('(prefers-contrast: more)').matches;
-    return `版本：${VERSION}\n材质设置：${filter === 'none' ? '实色回退' : '连续玻璃'} · ${surface.backgroundColor}\n背景滤镜：${filter}\n减少透明度：${transparency ? '是' : '否'} · 增强对比度：${contrast ? '是' : '否'}\n页面：${location.hostname}${location.pathname}\n页面状态：${document.readyState}\n识别英文正文：${detectedCount}\n文章段落：${longformSources.length}\n扩展接口：${available ? '可用' : '不可用，请在 Userscripts 中运行'}\n读取设置：${configState}\n自动标记：${autoPauseReason || (config.automatic ? '已开启' : '已暂停')}`;
+    return `版本：${VERSION}\n材质设置：${filter === 'none' ? '实色回退' : '连续玻璃'} · ${surface.backgroundColor}\n背景滤镜：${filter}\n减少透明度：${transparency ? '是' : '否'} · 增强对比度：${contrast ? '是' : '否'}\n平台：${platform.label}${platformEnabled() ? '' : '（尚未启用）'}\n页面：${location.hostname}${location.pathname}\n页面状态：${document.readyState}\n识别英文正文：${detectedCount}\n文章段落：${longformSources.length}\n扩展接口：${available ? '可用' : '不可用，请在 Userscripts 中运行'}\n请求：${activeRequest ? 1 : 0} 个发送中 · ${requestQueue.length} 个等待\n读取设置：${configState}\n自动标记：${!platformEnabled() ? '站点试用尚未启用' : autoPauseReason || (config.automatic ? '已开启' : '已暂停')}`;
   }
 
   function updateHomeStatus() {
     const wasPaused = launcher.hasAttribute('data-paused');
-    if (autoPauseReason || !config.automatic || automaticBudgetReached() || usageStorageIssue) launcher.setAttribute('data-paused', 'true');
+    if (!platformEnabled() || autoPauseReason || !config.automatic || automaticBudgetReached() || usageStorageIssue) launcher.setAttribute('data-paused', 'true');
     else launcher.removeAttribute('data-paused');
     if (wasPaused !== launcher.hasAttribute('data-paused')) reveal(launcher, 'feedback');
     syncArticleEntry();
@@ -1343,6 +1360,20 @@
     usageSummary.style.whiteSpace = 'pre-line';
     usageDetails.append(el('summary', '', '本机今日用量'), usageSummary, el('p', 'hint', '实际请求含失败，缓存不计；token 以服务返回为准，不代表账户余额。'));
     home.append(detection, actions, readingHint, autoStatus, usageDetails, diagnostics);
+    if (platform.id === 'spectrum') {
+      const pilot = el('p', 'hint', 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。');
+      const enable = button(config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用', async () => {
+        enable.disabled = true;
+        await configReady;
+        const previous = config.spectrumEnabled;
+        config.spectrumEnabled = !previous;
+        try { await GM.setValue(STORAGE_KEY, { ...config }); }
+        catch (_) { config.spectrumEnabled = previous; status('设置未能保存，请稍后再试。', true); enable.disabled = false; return; }
+        stopDwell(); discardStaleRequests();
+        if (isOpen && currentView === 'home') showHome();
+      });
+      home.prepend(pilot, enable);
+    }
     body.append(home);
     updateHomeStatus();
     void configReady.then(updateHomeStatus);
@@ -1500,7 +1531,7 @@
     form.append(notice, actions);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       const error = configError(next);
       if (error) { textFeedback(notice, error, 'error'); return; }
       drafts[providerKind(next.endpoint)] = fieldValues();
@@ -1785,14 +1816,19 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return `${reason}，自动标记已暂停。${retryAfterMessage(response)}请稍后手动恢复；不会自动重试或切换付费服务。`;
   }
 
-  function retryAfterMessage(response) {
+  function retryAfterSeconds(response) {
     const headers = typeof response?.responseHeaders === 'string' ? response.responseHeaders.slice(0, 16384) : '';
     const after = headers.match(/^retry-after:\s*([^\r\n]{1,100})\s*$/im)?.[1].trim();
     let seconds = /^\d{1,7}(?:\.\d{1,3})?$/.test(after || '') ? Number(after) : NaN;
     if (!Number.isFinite(seconds) && /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(after || '')) {
       seconds = (Date.parse(after) - Date.now()) / 1000;
     }
-    return Number.isFinite(seconds) && seconds > 0 && seconds <= 604800
+    return Number.isFinite(seconds) && seconds > 0 && seconds <= 604800 ? seconds : 0;
+  }
+
+  function retryAfterMessage(response) {
+    const seconds = retryAfterSeconds(response);
+    return seconds > 0
       ? `服务建议至少等待 ${seconds < 60 ? `${Math.ceil(seconds)} 秒` : seconds < 3600 ? `${Math.ceil(seconds / 60)} 分钟` : `${Math.ceil(seconds / 3600)} 小时`}。` : '';
   }
 
@@ -1943,37 +1979,106 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     throw new Error('这次结果缺少必要内容，可以手动重试。');
   }
 
+  function cancelledRequest() {
+    return Object.assign(new Error('请求已取消。'), { cancelled: true });
+  }
+
+  function cooldownError(endpoint) {
+    const remaining = (providerCooldowns.get(endpoint) || 0) - Date.now();
+    if (remaining <= 0) { providerCooldowns.delete(endpoint); return null; }
+    return new Error(`服务正在冷却，请在 ${Math.ceil(remaining / 1000)} 秒后手动重试。不会自动重试或切换服务。`);
+  }
+
+  function rememberCooldown(response, provider, endpoint) {
+    const businessCode = provider === 'zhipu' ? zhipuErrorCode(response) : '';
+    if (Number(response?.status) !== 429 && !['1302', '1305'].includes(businessCode)) return;
+    // A finite Retry-After (seconds or HTTP date) takes precedence. No scheduled
+    // retry: queued requests fail locally, and only a new deliberate action runs.
+    const seconds = retryAfterSeconds(response) || 30;
+    providerCooldowns.set(endpoint, Math.max(providerCooldowns.get(endpoint) || 0, Date.now() + seconds * 1000));
+  }
+
+  function discardStaleRequests() {
+    for (let index = requestQueue.length - 1; index >= 0; index -= 1) {
+      const job = requestQueue[index];
+      if (job.consumers.some(consumer => consumer.valid())) continue;
+      requestQueue.splice(index, 1);
+      if (jobs.get(job.key) === job) jobs.delete(job.key);
+      job.reject(cancelledRequest());
+    }
+  }
+
+  function drainRequestQueue() {
+    discardStaleRequests();
+    if (activeRequest || !requestQueue.length) return;
+    const isManual = job => job.consumers.some(consumer => !consumer.automatic && consumer.valid());
+    // Manual work wins, but an eligible automatic paragraph gets a turn after
+    // three manual requests. There is never more than one provider call per tab.
+    const preferred = requestQueue.findIndex(job => manualStreak >= 3 ? !isManual(job) : isManual(job));
+    const job = requestQueue.splice(preferred < 0 ? 0 : preferred, 1)[0];
+    activeRequest = job;
+    const automatic = !isManual(job);
+    manualStreak = automatic ? 0 : manualStreak + 1;
+    void (async () => {
+      try {
+        const cooling = cooldownError(job.endpoint);
+        if (cooling) throw cooling;
+        if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) throw cancelledRequest();
+        recordRequestUsage(job.task, automatic);
+        job.transport = requestCompletion(job.task, job.data);
+        const response = await job.transport.promise;
+        if (job.epoch !== configEpoch) throw cancelledRequest();
+        rememberCooldown(response, job.transport.provider, job.endpoint);
+        const result = validateResult(job.task, decodeResponse(response, job.transport.provider), job.data);
+        await cachePut(job.key, result);
+        job.resolve(result);
+      } catch (error) {
+        if (!error.cancelled && job.epoch === configEpoch) pauseAutomatic(error.message);
+        job.reject(error);
+      } finally {
+        await flushUsage();
+        if (jobs.get(job.key) === job) jobs.delete(job.key);
+        if (activeRequest === job) activeRequest = null;
+        drainRequestQueue();
+      }
+    })();
+  }
+
   async function model(task, data, options = {}) {
     const epoch = configEpoch;
+    const turn = revision;
+    const url = location.origin + location.pathname;
+    const consumer = { automatic: Boolean(options.automatic), valid: () => epoch === configEpoch &&
+      url === location.origin + location.pathname &&
+      platformEnabled() && (options.valid ? options.valid() : options.automatic || (isOpen && turn === revision)) };
     await Promise.all([cacheReady, usageReady]);
-    if (epoch !== configEpoch) throw Object.assign(new Error('设置已更改。'), { cancelled: true });
+    if (!consumer.valid()) throw cancelledRequest();
     const key = cacheKey(task, data);
     if (cache.has(key)) return cache.get(key);
-    if (jobs.has(key)) return jobs.get(key).result;
+    if (jobs.has(key)) {
+      const shared = jobs.get(key);
+      shared.consumers.push(consumer);
+      return shared.result;
+    }
+    if (!platformEnabled()) throw cancelledRequest();
     const issue = configError(config);
     if (issue || configReadFailed) throw new Error(issue || '设置尚未读取成功，请重新保存。');
     if (options.automatic && (automaticBudgetReached() || usageStorageIssue)) {
       updateHomeStatus();
-      throw Object.assign(new Error('自动标记已暂停，仍可主动查词。'), { cancelled: true });
+      throw cancelledRequest();
     }
-    recordRequestUsage(task, Boolean(options.automatic));
-    const job = requestCompletion(task, data);
-    job.result = (async () => {
-      try {
-        const response = await job.promise;
-        if (epoch !== configEpoch) throw Object.assign(new Error('设置已更改。'), { cancelled: true });
-        const result = validateResult(task, decodeResponse(response, job.provider), data);
-        await cachePut(key, result);
-        return result;
-      } catch (error) {
-        if (!error.cancelled && epoch === configEpoch) pauseAutomatic(error.message);
-        throw error;
-      } finally {
-        await flushUsage();
-        if (jobs.get(key) === job) jobs.delete(key);
-      }
-    })();
+    const cooling = cooldownError(config.endpoint);
+    if (cooling) throw cooling;
+    const job = { key, task, data, epoch, endpoint: config.endpoint, consumers: [consumer], transport: null };
+    job.result = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
+    job.cancel = () => {
+      job.consumers = [];
+      if (job.transport) job.transport.cancel();
+      else discardStaleRequests();
+    };
     jobs.set(key, job);
+    requestQueue.push(job);
+    drainRequestQueue();
     return job.result;
   }
 
@@ -2029,7 +2134,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         const result = await model('gloss', {
           context, term, start, end,
           occurrence: { before: context.slice(0, start), selected: term, after: context.slice(end) },
-        });
+        }, { valid: () => current(request) });
         if (!current(request)) return;
         display(result.certainty === 'tentative' ? `此处可能指：${result.chinese}` : result.chinese);
       } catch (error) {
@@ -2098,6 +2203,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   async function showWord(tweet, item, point = null) {
+    if (!platformEnabled()) { open(null, launcher); return; }
     selected = tweet;
     cancelRequest();
     const turn = revision;
@@ -2142,7 +2248,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       occurrence: { before: tweet.text.slice(Math.max(0, start - 160), start), selected: item.term, after: tweet.text.slice(end, end + 160) },
     } : {};
     try {
-      const result = await model('define', { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence });
+      const result = await model('define', { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence },
+        { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
       if (!isOpen || turn !== revision) return;
       pending.remove();
       const glossHelp = createGlossHelp(turn);
@@ -2169,7 +2276,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         reveal(pendingExample, 'content');
         positionWordPopup();
         try {
-          const next = await model('example', { tweet: tweet.text, term: item.term, sense: result.sense, definition: result.definition, ...occurrence });
+          const next = await model('example', { tweet: tweet.text, term: item.term, sense: result.sense, definition: result.definition, ...occurrence },
+            { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
           if (!isOpen || turn !== revision) return;
           const card = el('div', 'example');
           const sentence = glossHelp.text(next.example, 'example-text');
@@ -2210,6 +2318,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function readTweet(article) {
+    if (platform.id !== 'x') return null;
     if (article.querySelector(LONGFORM_BODY + ',' + LONGFORM_VIEW)) return null;
     const isPrimaryText = node => {
       if (node.closest(ARTICLE) !== article) return false;
@@ -2234,6 +2343,16 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function articleBlockAllowed(node, root) {
+    if (platform.id === 'spectrum') {
+      if (!root.matches(SPECTRUM_BODY) || node.closest(SPECTRUM_EXCLUDED)) return false;
+      // Never reveal or extract hidden/gated DOM. Ancestors matter as well as
+      // the paragraph itself; snapshotText only sees descendants.
+      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+        if (ancestor.matches('[hidden],[aria-hidden="true"],[inert]') && ancestor !== modalBodyState?.node) return false;
+        const style = getComputedStyle(ancestor);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.contentVisibility === 'hidden' || Number(style.opacity) === 0) return false;
+      }
+    }
     // A read view may itself sit inside a tweet wrapper. Exclusions apply
     // only between the paragraph and its body, not to that outer wrapper.
     for (let parent = node; parent && parent !== root; parent = parent.parentElement) {
@@ -2246,11 +2365,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function readArticleSources() {
     const sources = [];
     const nodes = new WeakMap();
-    const bodies = [...document.querySelectorAll(LONGFORM_BODY)];
+    const bodies = [...document.querySelectorAll(platform.bodySelector)];
     // Some layouts use one component per paragraph. Keep the encompassing
     // rich-text body when present, rather than treating each child as an essay.
-    const roots = bodies.filter(root => !root.parentElement?.closest(LONGFORM_BODY));
-    for (const view of document.querySelectorAll(LONGFORM_VIEW)) {
+    const roots = bodies.filter(root => !root.parentElement?.closest(platform.bodySelector));
+    for (const view of platform.viewSelector ? document.querySelectorAll(platform.viewSelector) : []) {
       if (!view.querySelector(LONGFORM_BODY)) roots.push(view);
     }
     for (const root of roots) {
@@ -2262,7 +2381,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       // Excluded child paragraphs still disqualify their wrapper: a link card
       // must not reappear as one big source after its own text was filtered.
       const leaves = candidates.filter(node => !blocks.some(other => other !== node && node.contains(other)));
-      const view = root.closest(LONGFORM_VIEW) || (root.matches('.x-article-body') ? root.closest('article') : null) || root;
+      const view = platform.id === 'spectrum' ? root : root.closest(LONGFORM_VIEW) || (root.matches('.x-article-body') ? root.closest('article') : null) || root;
       const titleNode = view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
       if (titleNode && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
       for (const node of leaves) {
@@ -2667,7 +2786,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (!isOpen || currentView !== 'inline-picker' || inlinePicker !== state || turn !== revision) return;
     if (configError(config) || configReadFailed) { await showSettings(); return; }
     try {
-      const result = await model('select', { tweet: state.tweet.text });
+      const result = await model('select', { tweet: state.tweet.text },
+        { valid: () => isOpen && turn === revision && freshInlinePicker(state) });
       if (!isOpen || inlinePicker !== state || turn !== revision) return;
       if (!freshInlinePicker(state)) { close({ restoreFocus: false }); return; }
       state.anchor = null; state.chosen = null; state.confirm.disabled = true;
@@ -3028,7 +3148,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (articleSessionActive()) return false;
     const focused = document.activeElement;
     const readingFeed = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
-    return config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && !automaticBudgetReached() && !configReadFailed && !configError(config) && !autoPauseReason && readingFeed && !touching && !moving &&
+    return platformEnabled() && config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && !automaticBudgetReached() && !configReadFailed && !configError(config) && !autoPauseReason && readingFeed && !touching && !moving &&
       document.visibilityState === 'visible' && !selectionActive() && !focused?.matches('input,textarea,[contenteditable="true"]');
   }
 
@@ -3069,7 +3189,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (!current || !candidate || current.node !== candidate.node || current.text !== candidate.text || Math.abs(candidate.top - current.top) > 3 || Math.abs(candidate.height - current.height) > 3 || performance.now() - Math.max(candidateSince, lastMotion) < automaticDwellMs() || automaticCooldownMs() > 0) {
         considerCandidate(); return;
       }
-      const pending = model('select', { tweet: current.text }, { automatic: true });
+      const pending = model('select', { tweet: current.text }, { automatic: true,
+        valid: () => automaticAllowed() && refreshSource(current)?.text === current.text && centralPost()?.node === current.node });
       autoJob = pending;
       pending.then(() => { paintMarks(); }, () => { /* model() pauses further automatic work. */ }).finally(() => {
         if (autoJob === pending) autoJob = null;
@@ -3114,7 +3235,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (highlightStyle && !highlightStyle.isConnected) document.documentElement.append(highlightStyle);
     longformSources = readArticleSources();
     const fresh = [...longformSources];
-    for (const article of document.querySelectorAll(ARTICLE)) {
+    for (const article of platform.tweetSelector ? document.querySelectorAll(platform.tweetSelector) : []) {
       const tweet = readTweet(article);
       const existing = [...article.querySelectorAll('[data-xenglish-trigger]')].filter(node => node.closest(ARTICLE) === article);
       if (!tweet) { existing.forEach(node => node.remove()); continue; }
@@ -3130,6 +3251,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (tweet.node.nextElementSibling !== trigger) tweet.node.after(trigger);
     }
     posts = fresh;
+    discardStaleRequests();
     if (geometryObserver) {
       geometryObserver.disconnect();
       geometryObserver.observe(document.body);
@@ -3147,7 +3269,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const element = target instanceof Element ? target : target?.parentElement;
     if (!element || element.closest('a,button,[role="link"],[role="button"],code,pre,input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return false;
     let source = sourceForNode(element);
-    if (!source && element.closest(LONGFORM_BODY + ',' + LONGFORM_VIEW)) {
+    if (!source && element.closest(platform.bodySelector + (platform.viewSelector ? ',' + platform.viewSelector : ''))) {
       // React may have just replaced a paragraph before the delayed scan.
       scan(); source = sourceForNode(element);
     }

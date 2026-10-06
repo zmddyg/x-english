@@ -2,7 +2,7 @@
 
 在 iPhone Safari 刷 X 时，发现值得学的词和用法，直接在原文查词。安装物只有一个 [x-english.user.js](x-english.user.js)，无需服务器或构建 App。
 
-- 支持推文和 X 文章；没被自动标记的词也能自由选择。
+- 支持推文和 X 文章，并提供需单独启用的 IEEE Spectrum 文章试用；没被自动标记的词也能自由选择。
 - 紧凑词卡，英文优先，中文短义和例句按需展开；音标、词性可关闭。
 - 蓝紫玻璃、无尖角词卡、轻微弹性，支持减少动态效果与透明度。
 - 默认省额：停留约 2.4 秒、自动请求间隔至少 15 秒、本机每日自动上限 100 次；同语境缓存保留 7 天。
@@ -11,7 +11,7 @@
 
 [历史浅色示意](docs/assets/word-light.png) · [历史动效示意](docs/assets/motion.mp4) · [预览来源](docs/assets/README.md)
 
-上方保留的是 0.13.0 视觉示例。0.15.2 的真实脚本审阅图与动效由 [本轮草稿 PR](https://github.com/zmddyg/x-english/pull/1) 的 CI 生成，见对应运行的 `visual-review` 附件。
+上方保留的是 0.13.0 视觉示例。0.16.0 的真实脚本审阅图与动效由 [本轮草稿 PR](https://github.com/zmddyg/x-english/pull/1) 的 CI 生成，见对应运行的 `visual-review` 附件。
 
 ## 安装到 iPhone
 
@@ -19,9 +19,11 @@
 2. 下载 [x-english.user.js](x-english.user.js)，放入该目录；更新时替换同名文件，不保留多个副本。
 3. 在 Safari 扩展设置中启用 Userscripts，允许访问 `x.com`。
 4. 用 Safari 打开 X，打开一次 Userscripts 弹窗，等列表加载完成，再刷新页面。
-5. 点「Aa 助读」（文章页点「⋯」），展开「运行状态」，检查版本 **0.15.2**，在设置中填自己的 API 配置。
+5. 点「Aa 助读」（文章页点「⋯」），展开「运行状态」，检查版本 **0.16.0**，在设置中填自己的 API 配置。
 
-新安装默认提供智谱 `GLM-4.7-Flash` 配置；旧 Groq 或自定义配置继续保留。免费规则、限额及账户权限以服务商为准。脚本只用于网页版 X，不能作用于 X 原生 App。
+新安装默认提供智谱 `GLM-4.7-Flash` 配置；旧 Groq 或自定义配置继续保留。免费规则、限额及账户权限以服务商为准。脚本用于 Safari 中的 X 与 IEEE Spectrum 文章，不能作用于原生 App。
+
+Spectrum 试用：另行允许 Userscripts 访问 `spectrum.ieee.org`，打开文章后点左下角「选词」，阅读提示并点「启用 Spectrum 试用」。升级不会自动开始处理新网站。沿用当前 AI 配置；只按阅读或主动查询需要发送当前段落，不提前处理整篇文章。其他网站尚未支持。
 
 详细操作、额度说明与故障排查见 [使用说明](docs/usage.md)。iPhone 安装、系统选区、键盘与流畅度按[真机清单](docs/iphone-checklist.md)确认。
 

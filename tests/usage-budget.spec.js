@@ -130,8 +130,10 @@ test('a pending previous-day storage read cannot strand the first request of the
   await close(page);
   await page.clock.runFor(200);
   await lookup(page, 'apology');
+  expect(await requestCount(page)).toBe(1);
+  await page.evaluate(() => { window.__gm.respond(0); window.__releaseYesterdayUsageRead(); });
+  await advance(page, 100);
   expect(await requestCount(page)).toBe(2);
-  await page.evaluate(() => window.__releaseYesterdayUsageRead());
   await advance(page, 100);
   expect(await storedUsage(page)).toMatchObject({ day: '2026-10-06', tasks: { define: 1 } });
 });
