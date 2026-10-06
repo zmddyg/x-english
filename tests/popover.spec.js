@@ -17,11 +17,25 @@ async function unlocked(page) {
   expect(overflow).not.toContain('hidden');
 }
 async function hasNoProtrudingTail(page) {
-  const tail = await dialog(page).evaluate(node => {
+  const decoration = await dialog(page).evaluate(node => {
     const style = getComputedStyle(node, '::after');
-    return { content: style.content, display: style.display };
+    const bounds = node.getBoundingClientRect();
+    return { visible: style.display !== 'none' && !['none', 'normal'].includes(style.content),
+      top: parseFloat(style.top), left: parseFloat(style.left), width: parseFloat(style.width), height: parseFloat(style.height),
+      cardWidth: bounds.width, cardHeight: bounds.height, pointerEvents: style.pointerEvents,
+      clipPath: style.clipPath, transform: style.transform };
   });
-  expect(tail.display === 'none' || ['none', 'normal'].includes(tail.content)).toBe(true);
+  // The inset reading plane uses ::after. It must stay inside the card and
+  // cannot intercept input; a protruding/rotated pointer still fails this check.
+  if (decoration.visible) {
+    expect(decoration.top).toBeGreaterThanOrEqual(0);
+    expect(decoration.left).toBeGreaterThanOrEqual(0);
+    expect(decoration.left + decoration.width).toBeLessThanOrEqual(decoration.cardWidth);
+    expect(decoration.top + decoration.height).toBeLessThanOrEqual(decoration.cardHeight);
+    expect(decoration.pointerEvents).toBe('none');
+    expect(decoration.clipPath).toBe('none');
+    expect(decoration.transform).toBe('none');
+  }
 }
 async function fitsViewport(page, width) {
   const bounds = await dialog(page).boundingBox();
