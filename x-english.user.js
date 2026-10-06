@@ -371,11 +371,10 @@
       --control-button: rgb(255 255 255 / 48%); --control-border: rgb(107 99 139 / 15%);
       --control-inset: rgb(91 75 122 / 4%); --focus: #8c80b4;
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
-      --glass-panel: rgb(247 248 255 / 97%); --glass-word: rgb(251 251 255 / 94%);
-      --glass-launcher: rgb(245 247 255 / 78%); --glass-border: rgb(113 119 146 / 9%);
-      --glass-shell: rgb(240 244 255 / 48%); --glass-face: rgb(251 252 255 / 91%); --glass-panel-face: rgb(248 250 255 / 96%);
-      --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 15%), transparent 36%, rgb(139 153 210 / 3%) 74%, rgb(255 255 255 / 8%));
-      --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(255 255 255 / 9%) 0deg, rgb(255 255 255 / 90%) 38deg, rgb(255 255 255 / 12%) 76deg, rgb(82 94 137 / 13%) 132deg, rgb(255 255 255 / 6%) 178deg, rgb(255 255 255 / 72%) 222deg, rgb(255 255 255 / 8%) 268deg, rgb(82 94 137 / 9%) 310deg, rgb(255 255 255 / 9%) 360deg);
+      --glass-panel: rgb(247 249 255 / 66%); --glass-word: rgb(249 251 255 / 58%);
+      --glass-launcher: rgb(245 249 255 / 58%); --glass-border: rgb(113 119 146 / 9%);
+      --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 8%), transparent 40%, rgb(132 148 213 / 2%));
+      --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(255 255 255 / 9%) 0deg, rgb(255 255 255 / 56%) 38deg, rgb(255 255 255 / 12%) 76deg, rgb(82 94 137 / 13%) 132deg, rgb(255 255 255 / 6%) 178deg, rgb(255 255 255 / 34%) 222deg, rgb(255 255 255 / 8%) 268deg, rgb(82 94 137 / 9%) 310deg, rgb(255 255 255 / 9%) 360deg);
       --launcher-paper: #f8f7fb; --launcher-ink: #3c3547; --launcher-line: #e3dfe9;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -504,8 +503,8 @@
     .control-form .form-actions .primary { flex: 1; }
     .control-home .primary, .control-form .primary { box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 3px 8px var(--control-inset); }
     .overlay.word-mode, .overlay.inline-mode {
-      --paper: #fdfdff; --ink: #272637; --muted: #5c566f; --line: #e1dfed;
-      --soft: #efedf8; --accent: #555099; --accent-ink: #fff;
+      --paper: #fdfdff; --ink: #181b2c; --muted: #333347; --line: #e1dfed;
+      --soft: #efedf8; --accent: #343075; --accent-ink: #fff;
       --glass-panel: rgb(255 255 255 / 95%);
     }
     .overlay.word-mode, .overlay.inline-mode {
@@ -577,14 +576,13 @@
         --action-well: rgb(170 159 233 / 9%); --switch-track: #625d76; --switch-on: #7869c2; --switch-thumb: #fbfaff;
         --control-inset: rgb(0 0 0 / 10%); --focus: #b9a7e5;
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
-        --glass-panel: rgb(29 29 44 / 97%); --glass-word: rgb(29 29 43 / 94%);
-        --glass-launcher: rgb(35 37 51 / 80%); --glass-border: rgb(214 224 255 / 7%);
-        --glass-shell: rgb(34 39 57 / 50%); --glass-face: rgb(28 29 42 / 93%); --glass-panel-face: rgb(28 29 42 / 97%);
-        --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 6%), transparent 36%, rgb(128 145 208 / 2%) 74%, rgb(224 231 255 / 3%));
-        --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(217 229 255 / 2%) 0deg, rgb(229 241 255 / 52%) 38deg, rgb(217 229 255 / 5%) 76deg, rgb(0 0 0 / 18%) 132deg, rgb(217 229 255 / 2%) 178deg, rgb(224 231 255 / 31%) 222deg, rgb(217 229 255 / 3%) 268deg, rgb(0 0 0 / 14%) 310deg, rgb(217 229 255 / 2%) 360deg);
+        --glass-panel: rgb(27 30 43 / 72%); --glass-word: rgb(25 29 42 / 64%);
+        --glass-launcher: rgb(29 34 50 / 64%); --glass-border: rgb(214 224 255 / 7%);
+        --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 3%), transparent 40%, rgb(128 145 208 / 1%));
+        --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(217 229 255 / 2%) 0deg, rgb(229 241 255 / 28%) 38deg, rgb(217 229 255 / 5%) 76deg, rgb(0 0 0 / 18%) 132deg, rgb(217 229 255 / 2%) 178deg, rgb(224 231 255 / 18%) 222deg, rgb(217 229 255 / 3%) 268deg, rgb(0 0 0 / 14%) 310deg, rgb(217 229 255 / 2%) 360deg);
         --launcher-paper: #29272f; --launcher-ink: #eeebf4; --launcher-line: #45414d;
       }
-      .overlay.word-mode, .overlay.inline-mode { --paper: #242434; --ink: #f1f0fa; --muted: #c7c3d9; --line: #424057; --soft: #343047; --accent: #cfc7ff; --glass-panel: rgb(37 36 43 / 95%); }
+      .overlay.word-mode, .overlay.inline-mode { --paper: #242434; --ink: #fbfaff; --muted: #f0edff; --line: #424057; --soft: #343047; --accent: #f2ebff; --glass-panel: rgb(37 36 43 / 95%); }
       .overlay:not(.word-mode):not(.inline-mode) { background: rgb(9 7 16 / 36%); }
       .word-mode .sheet { box-shadow: 0 4px 12px #0003, 0 16px 44px #0005; }
     }
@@ -596,7 +594,7 @@
       }
       .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet {
         background-color: var(--glass-word); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(20px) saturate(145%); backdrop-filter: blur(20px) saturate(145%);
+        -webkit-backdrop-filter: blur(24px) saturate(145%); backdrop-filter: blur(24px) saturate(145%);
         box-shadow: 0 1px 3px rgb(29 35 58 / 5%), 0 10px 28px rgb(29 35 58 / 12%);
       }
       .launcher:not([hidden]), .article-menu:not([hidden]) {
@@ -610,22 +608,12 @@
         .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; }
       }
     }
-    /* A clear, rounded perimeter surrounds a denser reading face. The face
-       feathers into the shell, rather than stacking a border and inset stroke.
-       Both are paint-only layers: one backdrop, no moving light or SVG filter.
-       Keep the dense fallback above when backdrop/masking is unsupported. */
+    /* A single continuous translucent material: no inset plate or double edge.
+       One backdrop softly mixes the page behind the whole surface. The narrow
+       directional highlight is paint-only and never follows the pointer. */
     @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
-      .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet {
-        --glass-radius: 28px; --glass-reading-face: var(--glass-panel-face);
-        isolation: isolate; background-color: var(--glass-shell); border-color: transparent;
-      }
-      .overlay.word-mode:not([hidden]) .sheet { --glass-radius: 23px; --glass-reading-face: var(--glass-face); }
-      .overlay.inline-mode:not([hidden]) .sheet { --glass-radius: 22px; --glass-reading-face: var(--glass-face); }
-      .overlay:not([hidden]) .sheet::after {
-        content: ''; position: absolute; inset: 4px; border-radius: calc(var(--glass-radius) - 4px);
-        background: var(--glass-reading-face); box-shadow: 0 0 3px 1px var(--glass-reading-face);
-        pointer-events: none; z-index: -1;
-      }
+      .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet,
+      .launcher:not([hidden]), .article-menu:not([hidden]) { border-color: transparent; }
       .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before {
         content: ''; position: absolute; inset: -1px; padding: 1px; border-radius: inherit;
         background: var(--glass-contour); pointer-events: none; z-index: 2;
@@ -633,7 +621,6 @@
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         -webkit-mask-composite: xor; mask-composite: exclude;
       }
-      .launcher:not([hidden]), .article-menu:not([hidden]) { border-color: transparent; }
     }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
       :host { --control-surface: var(--paper); --control-input: var(--paper); --control-button: var(--paper); --control-border: var(--muted); }

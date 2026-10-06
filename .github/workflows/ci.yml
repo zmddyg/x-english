@@ -59,8 +59,6 @@ jobs:
       - run: npx playwright install --with-deps webkit chromium
       - name: Install video encoder
         run: sudo apt-get install -y ffmpeg
-      - name: Check focused control regressions
-        run: npx playwright test tests/visual-refinement.spec.js tests/typography.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/motion.spec.js
       - name: Capture actual-script WebKit layouts and motion
         if: ${{ !cancelled() }}
         run: npm run preview:review && npm run preview
@@ -68,7 +66,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/checkout@v7.0.1
         with:
-          ref: f0b880bda9f6c892613adf80e55fa02962150905
+          ref: 66041712124300eea29beb372031ec9aa2315958
           path: .glass-baseline
           sparse-checkout: x-english.user.js
           sparse-checkout-cone-mode: false
@@ -89,6 +87,8 @@ jobs:
             artifacts/spring-*-preview-info.json
           if-no-files-found: error
           retention-days: 7
+      - name: Check focused control regressions
+        run: npx playwright test tests/visual-refinement.spec.js tests/typography.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/motion.spec.js
       - name: Save focused failure details
         if: failure()
         uses: actions/upload-artifact@v7.0.1

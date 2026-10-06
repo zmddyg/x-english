@@ -50,7 +50,7 @@ async function assertLayers(page) {
   fits(sample);
   expect(sample.filters).toEqual(['sheet']);
   expect(sample.before).toEqual({ visible: true, pointerEvents: 'none' });
-  expect(sample.after).toEqual({ visible: true, pointerEvents: 'none' });
+  expect(sample.after.visible, 'One continuous glass surface must not add an inner reading plate').toBe(false);
   expect(sample.indefinite).toBe(0);
   expect(sample.running).toBe(0);
   return sample;
@@ -71,7 +71,7 @@ async function probeBackdrop(page, color) {
   return readPNG(await page.screenshot({ scale: 'css' }));
 }
 
-async function assertRenderedSeparation(page, testInfo, colorScheme) {
+async function assertRenderedUniformity(page, testInfo, colorScheme) {
   await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
   await mount(page);
   await openWord(page);
@@ -80,39 +80,45 @@ async function assertRenderedSeparation(page, testInfo, colorScheme) {
   const light = await probeBackdrop(page, '#fff');
   expect(light.width).toBe(sample.viewport.width);
   const box = sample.bounds;
-  // Sample straight sides outside rounded corners. The inner sample sits before
-  // the real 18px text inset; no content or production styles are replaced.
+  // Sample straight sides outside rounded corners and before the real 18px
+  // text inset. Both positions should show the same continuous glass rather
+  // than a clear rim surrounding a denser inset plate.
   const strip = inset => ({ x: Math.floor(box.x) + inset, y: box.y + 36, width: 1, height: box.height - 72 });
   const perimeterChange = meanDifference(dark, light, strip(2));
-  const readingPlaneChange = meanDifference(dark, light, strip(13));
-  expect(perimeterChange, 'The outside rim must visibly transmit the backdrop').toBeGreaterThan(20);
-  expect(perimeterChange - readingPlaneChange, 'Background changes should affect the rim more than the reading plane').toBeGreaterThan(12);
-  expect(readingPlaneChange, 'The reading plane must suppress background variation').toBeLessThan(25);
+  const interiorChange = meanDifference(dark, light, strip(13));
+  expect(perimeterChange, 'The perimeter must materially transmit the backdrop').toBeGreaterThan(50);
+  expect(interiorChange, 'Transparency must continue through the interior').toBeGreaterThan(50);
+  expect(Math.abs(perimeterChange - interiorChange), 'The rim and interior must have comparable transmission').toBeLessThan(18);
 
-  // Hide only definition glyphs for a second frame, retaining their layout and
-  // every glass layer. Comparing the actual glyph pixels catches a sheet::after
-  // accidentally painted above the text, which computed-color tests miss.
+  // Hide only definition glyphs, retaining their layout and the complete glass
+  // surface. Check actual rendered strokes against their painted background on
+  // both extremes; computed text colors alone cannot establish legibility.
   const definitionBounds = await dialog(page).locator('.entry-definition').boundingBox();
   await dialog(page).evaluate(panel => {
     const style = document.createElement('style'); style.id = 'glass-hide-glyphs';
     style.textContent = '.entry-definition, .entry-definition * { color: transparent !important; text-shadow: none !important; }';
     panel.getRootNode().append(style);
   });
-  await settle(page);
-  const noGlyphs = readPNG(await page.screenshot({ scale: 'css' }));
-  const glyphs = readableGlyphPixels(light, noGlyphs, definitionBounds);
-  expect(glyphs.changed, 'The real definition should visibly render').toBeGreaterThan(100);
-  expect(glyphs.readable, 'Full glyph strokes need at least 4.5:1 contrast on the actual painted plane').toBeGreaterThan(50);
-  await testInfo.attach(`glass-transmission-${colorScheme}.json`, { body: JSON.stringify({ perimeterChange, readingPlaneChange, glyphs, bounds: box }, null, 2), contentType: 'application/json' });
+  const noGlyphsLight = await probeBackdrop(page, '#fff');
+  const noGlyphsDark = await probeBackdrop(page, '#000');
+  const glyphs = {
+    whiteBackdrop: readableGlyphPixels(light, noGlyphsLight, definitionBounds),
+    blackBackdrop: readableGlyphPixels(dark, noGlyphsDark, definitionBounds)
+  };
+  for (const [backdrop, result] of Object.entries(glyphs)) {
+    expect(result.changed, `The real definition should visibly render over ${backdrop}`).toBeGreaterThan(100);
+    expect(result.readable, `Full glyph strokes need at least 4.5:1 actual contrast over ${backdrop}`).toBeGreaterThan(50);
+  }
+  await testInfo.attach(`glass-transmission-${colorScheme}.json`, { body: JSON.stringify({ perimeterChange, interiorChange, glyphs, bounds: box }, null, 2), contentType: 'application/json' });
   expect(await requestCount(page)).toBe(1);
 }
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`${colorScheme} rendered glass separates a transparent perimeter from readable definition glyphs`, async ({ page }, testInfo) => {
-    await assertRenderedSeparation(page, testInfo, colorScheme);
+  test(`${colorScheme} rendered glass stays uniformly transparent with readable definition glyphs`, async ({ page }, testInfo) => {
+    await assertRenderedUniformity(page, testInfo, colorScheme);
   });
 
-  test(`${colorScheme} narrow touch controls remain usable above both decorative layers`, async ({ page }) => {
+  test(`${colorScheme} narrow touch controls remain usable through continuous glass`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await mount(page);
@@ -160,7 +166,7 @@ for (const colorScheme of ['light', 'dark']) {
     expect(await requestCount(page)).toBe(1);
   });
 
-  test(`${colorScheme} increased contrast removes both decorative layers without reflowing the word card`, async ({ page }) => {
+  test(`${colorScheme} increased contrast makes continuous glass opaque without reflowing the word card`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await mount(page);
     await openWord(page);
@@ -181,19 +187,19 @@ for (const colorScheme of ['light', 'dark']) {
   });
 }
 
-test('Chromium independently renders a transmitting rim and readable content in both themes', async ({}, testInfo) => {
+test('Chromium independently renders uniformly transparent glass and readable content in both themes', async ({}, testInfo) => {
   test.setTimeout(40_000);
   const browser = await chromium.launch(chromiumOptions(chromium));
   try {
     for (const colorScheme of ['light', 'dark']) {
       const context = await browser.newContext({ ...devices['iPhone 13'], deviceScaleFactor: 1 });
-      try { await assertRenderedSeparation(await context.newPage(), testInfo, colorScheme); }
+      try { await assertRenderedUniformity(await context.newPage(), testInfo, colorScheme); }
       finally { await context.close(); }
     }
   } finally { await browser.close(); }
 });
 
-test('reduced transparency removes both planes independently of contrast and preserves touch', async () => {
+test('reduced transparency makes glass opaque independently of contrast and preserves touch', async () => {
   const browser = await chromium.launch(chromiumOptions(chromium));
   try {
     const context = await browser.newContext({ ...devices['iPhone 13'], deviceScaleFactor: 1, reducedMotion: 'reduce' });
