@@ -78,19 +78,27 @@ async function capture(browser, colorScheme, width) {
     await settle(page);
     const state = await dialog(page).evaluate(panel => {
       const rect = panel.getBoundingClientRect(); const body = panel.querySelector('.body');
-      const style = getComputedStyle(panel); const tail = getComputedStyle(panel, '::after');
+      const style = getComputedStyle(panel); const face = getComputedStyle(panel, '::after');
       return { bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         viewport: { width: innerWidth, height: innerHeight }, documentWidth: document.documentElement.scrollWidth,
         contentWidth: body.clientWidth, contentScrollWidth: body.scrollWidth,
         placement: panel.getAttribute('data-placement'), background: style.backgroundColor, backdrop: style.backdropFilter,
-        tailContent: tail.content, tailDisplay: tail.display,
+        readingPlane: { visible: !['none', 'normal'].includes(face.content) && face.display !== 'none',
+          top: parseFloat(face.top), left: parseFloat(face.left), width: parseFloat(face.width), height: parseFloat(face.height),
+          pointerEvents: face.pointerEvents, clipPath: face.clipPath, transform: face.transform },
         requestTasks: window.__gm.requests.map(request => request.input.task),
         activeAnimations: panel.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running').length };
     });
     const bounds = state.bounds;
+    const plane = state.readingPlane;
+    // A noninteractive inset reading face is valid. Reject decoration that
+    // escapes the card like the former pointer, rather than forbidding ::after.
+    const planeFits = !plane.visible || (plane.top >= 0 && plane.left >= 0 &&
+      plane.left + plane.width <= bounds.width && plane.top + plane.height <= bounds.height &&
+      plane.pointerEvents === 'none' && plane.clipPath === 'none' && plane.transform === 'none');
     if (bounds.x < -1 || bounds.y < -1 || bounds.x + bounds.width > width + 1 || bounds.y + bounds.height > 845 ||
       state.documentWidth > width || state.contentScrollWidth > state.contentWidth + 1 || state.activeAnimations !== 0 ||
-      (state.tailContent !== 'none' && state.tailDisplay !== 'none')) throw new Error(`Invalid preview: ${JSON.stringify(state)}`);
+      !planeFits) throw new Error(`Invalid preview: ${JSON.stringify(state)}`);
     const name = `spring-v${VERSION}-word-${colorScheme}${width === 320 ? '-320' : ''}`;
     await page.screenshot({ path: path.join(destination, `${name}.png`), animations: 'allow' });
     await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
