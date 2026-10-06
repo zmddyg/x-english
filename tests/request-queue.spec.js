@@ -231,11 +231,12 @@ const limits = [
   { name: 'HTTP 429 without Retry-After', config: MANUAL_CONFIG, status: 429, seconds: 30 },
   { name: 'HTTP 429 with invalid Retry-After', config: MANUAL_CONFIG, status: 429, headers: 'Retry-After: PRIVATE_UNTRUSTED_VALUE\r\n', seconds: 30 },
   { name: 'Zhipu 1302 on a non-429 response', config: ZHIPU, status: 400, code: '1302', seconds: 30 },
-  { name: 'Zhipu 1305 on a non-429 response', config: ZHIPU, status: 503, code: 1305, seconds: 30 }
+  { name: 'Zhipu 1305 on a non-429 response', config: ZHIPU, status: 503, code: 1305, seconds: 30 },
+  { name: 'busy Zhipu 1305 with Retry-After 90', config: ZHIPU, status: 429, code: '1305', headers: 'Retry-After: 90\r\n', seconds: 90 }
 ];
 
 for (const limit of limits) {
-  test(`${limit.name} blocks repeated manual retries, shows time remaining, and never retries itself`, async ({ page }) => {
+  test(`${limit.name} permits an immediate manual retry, coalesces its active context, and never retries itself`, async ({ page }) => {
     await mountQueue(page, { config: limit.config });
     await lookup(page);
     await reject(page, 0, {
@@ -245,48 +246,98 @@ for (const limit of limits) {
     });
     const alert = dialog(page).getByRole('alert');
     await expect(alert).toBeVisible();
-    await expect(alert).not.toContainText(/PRIVATE_PROVIDER_TEXT|PRIVATE_UNTRUSTED_VALUE/);
-    await retry(page).tap();
-    await advance(page);
-    await expect(alert).toContainText(/(?:等待|剩余|冷却).*\d+\s*秒/);
+    await expect(alert).not.toContainText(/PRIVATE_PROVIDER_TEXT|PRIVATE_UNTRUSTED_VALUE|服务正在冷却/);
+    if (String(limit.code) === '1305') {
+      await expect(alert).toContainText('服务繁忙');
+      await expect(alert).not.toContainText(/额度|欠费|速率限制/);
+    }
+    if (String(limit.code) === '1302') await expect(alert).toContainText('速率限制');
     expect(await requestCount(page)).toBe(1);
-    const initialMessage = await alert.textContent();
-    await advance(page, 3000);
     await retry(page).tap();
     await advance(page);
-    expect(await requestCount(page)).toBe(1);
-    expect(await alert.textContent()).not.toBe(initialMessage);
-    await advance(page, limit.seconds * 1000);
-    expect(await requestCount(page)).toBe(1); // Cooldown expiry is not a retry timer.
-    await retry(page).tap();
-    await advance(page);
-    expect(await requestCount(page)).toBe(2);
+    expect(await requestCount(page)).toBe(2); // Deliberate retry bypasses local automatic backoff.
+    await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+    await lookup(page);
+    await lookup(page);
+    expect(await requestCount(page)).toBe(2); // The same active context is shared, not resent.
     await respond(page, 1);
     await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-    await advance(page, 1000);
-    expect(await requestCount(page)).toBe(2);
+    await advance(page, limit.seconds * 1000 + 1000);
+    expect(await requestCount(page)).toBe(2); // Backoff expiry is not a retry timer.
+    expect((await requests(page)).every(request => request.url === limit.config.endpoint)).toBe(true);
     await singleTransport(page);
   });
 }
 
-test('a limit rejects waiting work without sending it later at cooldown expiry', async ({ page }) => {
-  await mountQueue(page);
-  await lookup(page, 'apology');
-  await lookup(page, 'contrition');
-  expect(await requestCount(page)).toBe(1);
-  await reject(page, 0, { status: 429, responseText: '{"error":{"message":"rate limit"}}' });
-  await expect(dialog(page).getByRole('alert')).toContainText(/(?:等待|剩余|冷却).*\d+\s*秒/);
-  await advance(page, 60_000);
-  expect(await terms(page)).toEqual(['apology']);
-  await retry(page).tap();
-  await advance(page);
-  expect(await terms(page)).toEqual(['apology', 'contrition']);
-  await respond(page, 1);
-  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-  await singleTransport(page);
-});
+for (const failure of [
+  { name: 'HTTP 429', config: MANUAL_CONFIG, code: undefined },
+  { name: 'busy Zhipu 1305', config: ZHIPU, code: '1305' }
+]) {
+  test(`${failure.name} from an older request releases the next still-valid manual lookup exactly once`, async ({ page }) => {
+    await mountQueue(page, { config: failure.config });
+    await lookup(page, 'apology');
+    await lookup(page, 'contrition');
+    expect(await requestCount(page)).toBe(1);
+    await reject(page, 0, {
+      status: 429, responseHeaders: 'Retry-After: 90\r\n',
+      responseText: JSON.stringify({ error: { code: failure.code, message: 'rate limit' } })
+    });
+    expect(await terms(page)).toEqual(['apology', 'contrition']);
+    await expect(dialog(page).getByRole('alert')).toHaveCount(0);
+    await lookup(page, 'contrition');
+    expect(await requestCount(page)).toBe(2);
+    await respond(page, 1);
+    await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+    await advance(page, 100_000);
+    expect(await terms(page)).toEqual(['apology', 'contrition']);
+    const usage = await page.evaluate(key => window.__gm.store()[key], USAGE_KEY);
+    expect(usage.tasks.define).toBe(2);
+    await singleTransport(page);
+  });
+}
 
-test('cached definitions remain available during provider cooldown', async ({ page }) => {
+for (const task of ['example', 'gloss']) {
+  test(`a manual ${task} retry bypasses automatic backoff and keeps the cached definition`, async ({ page }) => {
+    await mountQueue(page, { config: ZHIPU });
+    await lookup(page);
+    await respond(page, 0);
+    const start = task === 'example'
+      ? dialog(page).getByRole('button', { name: '换个语境', exact: true })
+      : dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true });
+    await start.tap();
+    await advance(page);
+    expect(await tasks(page)).toEqual(['define', task]);
+    await reject(page, 1, {
+      status: 429, responseHeaders: 'Retry-After: 90\r\n',
+      responseText: '{"error":{"code":"1305","message":"PRIVATE_PROVIDER_TEXT"}}'
+    });
+    const error = task === 'example' ? dialog(page).getByRole('alert') : dialog(page).locator('.gloss-help');
+    await expect(error).toContainText('服务繁忙');
+    await expect(error).not.toContainText(/额度|服务正在冷却|PRIVATE_PROVIDER_TEXT/);
+    const retryAction = task === 'example' ? start : error.getByRole('button', { name: '重试', exact: true });
+    await retryAction.tap();
+    await advance(page);
+    expect(await tasks(page)).toEqual(['define', task, task]);
+    if (task === 'example') await expect(start).toBeDisabled();
+    else {
+      await start.tap(); // Repeated taps share the same active gloss request.
+      await advance(page);
+      expect(await requestCount(page)).toBe(3);
+    }
+    await respond(page, 2, task === 'example' ? EXAMPLE : { certainty: 'clear', chinese: '真诚的' });
+    if (task === 'example') await expect(dialog(page).locator('.example-text')).toHaveText(EXAMPLE.example);
+    else await expect(dialog(page).locator('.gloss-help')).toContainText('真诚的');
+    await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+    await lookup(page);
+    await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+    expect(await requestCount(page)).toBe(3);
+    await advance(page, 100_000);
+    expect(await requestCount(page)).toBe(3);
+    await singleTransport(page);
+  });
+}
+
+test('cached definitions remain available during automatic backoff', async ({ page }) => {
   await mountQueue(page);
   await lookup(page, 'apology');
   await respond(page, 0);
@@ -298,7 +349,7 @@ test('cached definitions remain available during provider cooldown', async ({ pa
   await singleTransport(page);
 });
 
-test('cooldown belongs to the failed endpoint and does not block an explicitly selected provider', async ({ page }) => {
+test('automatic backoff does not block a manual lookup with an explicitly selected provider', async ({ page }) => {
   await mountQueue(page);
   await lookup(page);
   await reject(page, 0, { status: 429, responseHeaders: 'Retry-After: 90\r\n', responseText: '{"error":{"message":"rate limit"}}' });
@@ -314,7 +365,7 @@ test('cooldown belongs to the failed endpoint and does not block an explicitly s
   await singleTransport(page);
 });
 
-test('resuming automatic marking during cooldown does not spin or retry when the deadline expires', async ({ page }) => {
+test('resuming automatic marking during backoff stays blocked and never retries at expiry', async ({ page }) => {
   await mountQueue(page, { config: DEFAULT_CONFIG });
   await advance(page, 1700);
   await reject(page, 0, { status: 429, responseHeaders: 'Retry-After: 10\r\n', responseText: '{"error":{"message":"rate limit"}}' });
@@ -323,10 +374,13 @@ test('resuming automatic marking during cooldown does not spin or retry when the
   await close(page);
   await advance(page, 2000);
   expect(await requestCount(page)).toBe(1);
+  await page.getByRole('button', { name: '打开英文助读', exact: true }).tap();
+  await expect(dialog(page).locator('[data-auto-state]')).toContainText(/自动标记已暂停：脚本还会等待 \d+ 秒/);
+  await expect(dialog(page).locator('[data-auto-state]')).toContainText('主动查词和手动重试仍可使用');
+  await expect(dialog(page).locator('[data-auto-state]')).not.toContainText('服务正在冷却');
+  await close(page);
   await advance(page, 60_000);
   expect(await requestCount(page)).toBe(1);
-  await page.getByRole('button', { name: '打开英文助读', exact: true }).tap();
-  await expect(dialog(page).locator('[data-auto-state]')).toContainText('冷却');
 });
 
 test('a scroll retires queued automatic work and requires a fresh dwell before dispatch', async ({ page }) => {

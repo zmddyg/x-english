@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.16.0
+// @version      0.16.1
 // @description  在 iPhone Safari 阅读 X 和 IEEE Spectrum 文章时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://x.com/*
@@ -31,7 +31,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.16.0';
+  const VERSION = '0.16.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -1880,7 +1880,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       1261: '这段内容超过智谱允许的输入长度。请换一段更短的正文。',
       1301: '智谱的内容审核拦截了这次输入或生成结果。可以换一段正文再试。',
       1302: '智谱账户已达到速率限制。请降低请求频率，稍后手动重试。',
-      1305: '智谱模型当前访问量过大，服务繁忙。请稍后手动重试。',
+      1305: '智谱模型当前访问量过大，服务繁忙。你可以现在手动重试，服务商仍可能返回繁忙。',
       1308: '智谱报告账户已达到周期用量上限。请到控制台查看额度与重置时间。',
       1309: '智谱编程套餐已到期。请核对 Key 所属产品与套餐状态。',
       1310: '智谱报告已达到每周或每月用量上限。请到控制台查看重置时间。',
@@ -1998,14 +1998,15 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function cooldownError(endpoint) {
     const remaining = (providerCooldowns.get(endpoint) || 0) - Date.now();
     if (remaining <= 0) { providerCooldowns.delete(endpoint); return null; }
-    return new Error(`服务正在冷却，请在 ${Math.ceil(remaining / 1000)} 秒后手动重试。不会自动重试或切换服务。`);
+    return new Error(`自动标记已暂停：脚本还会等待 ${Math.ceil(remaining / 1000)} 秒；主动查词和手动重试仍可使用。`);
   }
 
   function rememberCooldown(response, provider, endpoint) {
     const businessCode = provider === 'zhipu' ? zhipuErrorCode(response) : '';
     if (Number(response?.status) !== 429 && !['1302', '1305'].includes(businessCode)) return;
     // A finite Retry-After (seconds or HTTP date) takes precedence. No scheduled
-    // retry: queued requests fail locally, and only a new deliberate action runs.
+    // retry: this protects automatic screening only; deliberate manual requests
+    // remain available and are still serialized/coalesced by the same queue.
     const seconds = retryAfterSeconds(response) ?? 30;
     providerCooldowns.set(endpoint, Math.max(providerCooldowns.get(endpoint) || 0, Date.now() + seconds * 1000));
   }
@@ -2033,7 +2034,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     manualStreak = automatic ? 0 : manualStreak + 1;
     void (async () => {
       try {
-        const cooling = cooldownError(job.endpoint);
+        const cooling = automatic ? cooldownError(job.endpoint) : null;
         if (cooling) throw cooling;
         if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) throw cancelledRequest();
         recordRequestUsage(job.task, automatic);
@@ -2048,7 +2049,9 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         if (!error.cancelled && job.epoch === configEpoch) pauseAutomatic(error.message);
         job.reject(error);
       } finally {
-        await flushUsage();
+        // Storage bookkeeping must not hold a finished/failed transport in the
+        // in-flight map and accidentally swallow an immediate manual retry.
+        void flushUsage();
         if (jobs.get(job.key) === job) jobs.delete(job.key);
         if (activeRequest === job) activeRequest = null;
         drainRequestQueue();
@@ -2079,7 +2082,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       updateHomeStatus();
       throw cancelledRequest();
     }
-    const cooling = cooldownError(config.endpoint);
+    const cooling = options.automatic ? cooldownError(config.endpoint) : null;
     if (cooling) { pauseAutomatic(cooling.message); throw cooling; }
     const job = { key, task, data, epoch, endpoint: config.endpoint, consumers: [consumer], transport: null };
     job.result = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });

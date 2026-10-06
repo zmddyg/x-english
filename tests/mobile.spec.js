@@ -108,23 +108,30 @@ test('reads the current text when X reuses an article node', async ({ page }) =>
   expect((await requests(page))[1].input.tweet).toBe(replacement);
 });
 
-test('quota exhaustion waits for explicit retry and does not change API provider', async ({ page }) => {
+test('a real quota response stays accurate while explicit manual retry bypasses local backoff', async ({ page }) => {
   await page.clock.install();
   await mount(page, { autoRespond: false });
   await analyzeTweet(page);
   await waitForRequests(page, 1);
-  await page.evaluate(() => window.__gm.respondRaw(0, { status: 429, responseText: '{"error":{"message":"Too many requests"}}' }));
+  const quota = {
+    status: 429, responseHeaders: 'Retry-After: 90\r\n',
+    responseText: '{"error":{"code":"insufficient_quota","message":"daily token limit reached"}}'
+  };
+  await page.evaluate(response => window.__gm.respondRaw(0, response), quota);
   await expect(page.getByRole('button', { name: '重试', exact: true })).toBeVisible();
-  await expect(dialog(page).getByRole('alert')).toContainText('额度');
-  expect(await requestCount(page)).toBe(1);
-  await page.getByRole('button', { name: '重试', exact: true }).click();
-  await expect(dialog(page).getByRole('alert')).toContainText('服务正在冷却');
-  expect(await requestCount(page)).toBe(1);
-  await page.clock.fastForward(30_000);
+  await expect(dialog(page).getByRole('alert')).toContainText('今日 token 额度已到上限');
   expect(await requestCount(page)).toBe(1);
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await waitForRequests(page, 2);
-  await page.evaluate(() => window.__gm.respond(1));
+  // A manual request is allowed through; it cannot promise the provider has quota.
+  await page.evaluate(response => window.__gm.respondRaw(1, response), quota);
+  await expect(dialog(page).getByRole('alert')).toContainText('今日 token 额度已到上限');
+  await expect(dialog(page).getByRole('alert')).not.toContainText(/额度(?:已恢复|充足)|服务正在冷却/);
+  await page.clock.fastForward(120_000);
+  expect(await requestCount(page)).toBe(2);
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await waitForRequests(page, 3);
+  await page.evaluate(() => window.__gm.respond(2));
   await expect(termButton(page)).toBeVisible();
   expect((await requests(page)).every(request => request.url === MANUAL_CONFIG.endpoint)).toBe(true);
 });
