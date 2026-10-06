@@ -372,10 +372,10 @@
       --control-inset: rgb(91 75 122 / 4%); --focus: #8c80b4;
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
       --glass-panel: rgb(247 248 255 / 97%); --glass-word: rgb(251 251 255 / 94%);
-      --glass-launcher: rgb(245 246 255 / 76%); --glass-border: rgb(255 255 255 / 44%);
-      --glass-rim: rgb(255 255 255 / 85%); --glass-edge: rgb(94 88 123 / 12%);
-      --glass-sheen: linear-gradient(145deg, rgb(255 255 255 / 38%), rgb(255 255 255 / 4%) 42%, rgb(151 149 223 / 8%));
-      --glass-contour: linear-gradient(140deg, rgb(255 255 255 / 94%) 0%, rgb(255 255 255 / 24%) 24%, rgb(109 108 146 / 14%) 48%, rgb(255 255 255 / 10%) 64%, rgb(255 255 255 / 70%) 100%);
+      --glass-launcher: rgb(245 247 255 / 78%); --glass-border: rgb(113 119 146 / 9%);
+      --glass-shell: rgb(240 244 255 / 48%); --glass-face: rgb(251 252 255 / 91%); --glass-panel-face: rgb(248 250 255 / 96%);
+      --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 15%), transparent 36%, rgb(139 153 210 / 3%) 74%, rgb(255 255 255 / 8%));
+      --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(255 255 255 / 9%) 0deg, rgb(255 255 255 / 90%) 38deg, rgb(255 255 255 / 12%) 76deg, rgb(82 94 137 / 13%) 132deg, rgb(255 255 255 / 6%) 178deg, rgb(255 255 255 / 72%) 222deg, rgb(255 255 255 / 8%) 268deg, rgb(82 94 137 / 9%) 310deg, rgb(255 255 255 / 9%) 360deg);
       --launcher-paper: #f8f7fb; --launcher-ink: #3c3547; --launcher-line: #e3dfe9;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -578,10 +578,10 @@
         --control-inset: rgb(0 0 0 / 10%); --focus: #b9a7e5;
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
         --glass-panel: rgb(29 29 44 / 97%); --glass-word: rgb(29 29 43 / 94%);
-        --glass-launcher: rgb(36 35 53 / 78%); --glass-border: rgb(229 225 250 / 12%);
-        --glass-rim: rgb(255 255 255 / 22%); --glass-edge: rgb(0 0 0 / 20%);
-        --glass-sheen: linear-gradient(155deg, rgb(224 231 255 / 10%), rgb(255 255 255 / 1%) 38%, rgb(149 139 210 / 3%) 75%, rgb(236 226 255 / 5%));
-        --glass-contour: linear-gradient(140deg, rgb(238 243 255 / 40%) 0%, rgb(255 255 255 / 5%) 24%, rgb(0 0 0 / 15%) 48%, rgb(255 255 255 / 2%) 64%, rgb(237 224 255 / 24%) 100%);
+        --glass-launcher: rgb(35 37 51 / 80%); --glass-border: rgb(214 224 255 / 7%);
+        --glass-shell: rgb(34 39 57 / 50%); --glass-face: rgb(28 29 42 / 93%); --glass-panel-face: rgb(28 29 42 / 97%);
+        --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 6%), transparent 36%, rgb(128 145 208 / 2%) 74%, rgb(224 231 255 / 3%));
+        --glass-contour: conic-gradient(from 215deg at 50% 50%, rgb(217 229 255 / 2%) 0deg, rgb(229 241 255 / 52%) 38deg, rgb(217 229 255 / 5%) 76deg, rgb(0 0 0 / 18%) 132deg, rgb(217 229 255 / 2%) 178deg, rgb(224 231 255 / 31%) 222deg, rgb(217 229 255 / 3%) 268deg, rgb(0 0 0 / 14%) 310deg, rgb(217 229 255 / 2%) 360deg);
         --launcher-paper: #29272f; --launcher-ink: #eeebf4; --launcher-line: #45414d;
       }
       .overlay.word-mode, .overlay.inline-mode { --paper: #242434; --ink: #f1f0fa; --muted: #c7c3d9; --line: #424057; --soft: #343047; --accent: #cfc7ff; --glass-panel: rgb(37 36 43 / 95%); }
@@ -592,35 +592,48 @@
       .overlay:not([hidden]) .sheet {
         background-color: var(--glass-panel); background-image: var(--glass-sheen); border-color: var(--glass-border);
         -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%);
-        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 6px 18px rgb(29 23 49 / 8%), 0 20px 60px rgb(29 23 49 / 18%);
+        box-shadow: 0 2px 6px rgb(29 35 58 / 5%), 0 18px 48px rgb(29 35 58 / 14%);
       }
       .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet {
         background-color: var(--glass-word); border-color: var(--glass-border);
         -webkit-backdrop-filter: blur(20px) saturate(145%); backdrop-filter: blur(20px) saturate(145%);
-        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 2px 5px rgb(29 23 41 / 5%), 0 12px 34px rgb(29 23 41 / 16%);
+        box-shadow: 0 1px 3px rgb(29 35 58 / 5%), 0 10px 28px rgb(29 35 58 / 12%);
       }
       .launcher:not([hidden]), .article-menu:not([hidden]) {
         background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: var(--glass-border);
         -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
-        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 12%);
+        box-shadow: 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 12%);
       }
       @media (prefers-color-scheme: dark) {
-        .overlay:not(.word-mode):not(.inline-mode):not([hidden]) .sheet { box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 6px 18px #0003, 0 20px 60px #0005; }
-        .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 4px 12px #0003, 0 16px 44px #0005; }
-        .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 3px 8px #0003, 0 8px 24px #0004; }
+        .overlay:not(.word-mode):not(.inline-mode):not([hidden]) .sheet { box-shadow: 0 3px 8px #0002, 0 18px 48px #0004; }
+        .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { box-shadow: 0 2px 6px #0003, 0 12px 34px #0004; }
+        .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; }
       }
     }
-    /* One backdrop per floating surface. The narrow, static contour adds an
-       illuminated edge without another blur, per-frame script, or distortion
-       filter. These are tuned web values, not Apple's native material metrics. */
+    /* A clear, rounded perimeter surrounds a denser reading face. The face
+       feathers into the shell, rather than stacking a border and inset stroke.
+       Both are paint-only layers: one backdrop, no moving light or SVG filter.
+       Keep the dense fallback above when backdrop/masking is unsupported. */
     @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+      .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet {
+        --glass-radius: 28px; --glass-reading-face: var(--glass-panel-face);
+        isolation: isolate; background-color: var(--glass-shell); border-color: transparent;
+      }
+      .overlay.word-mode:not([hidden]) .sheet { --glass-radius: 23px; --glass-reading-face: var(--glass-face); }
+      .overlay.inline-mode:not([hidden]) .sheet { --glass-radius: 22px; --glass-reading-face: var(--glass-face); }
+      .overlay:not([hidden]) .sheet::after {
+        content: ''; position: absolute; inset: 4px; border-radius: calc(var(--glass-radius) - 4px);
+        background: var(--glass-reading-face); box-shadow: 0 0 3px 1px var(--glass-reading-face);
+        pointer-events: none; z-index: -1;
+      }
       .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before {
-        content: ''; position: absolute; inset: 0; padding: 1px; border-radius: inherit;
+        content: ''; position: absolute; inset: -1px; padding: 1px; border-radius: inherit;
         background: var(--glass-contour); pointer-events: none; z-index: 2;
         -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
         -webkit-mask-composite: xor; mask-composite: exclude;
       }
+      .launcher:not([hidden]), .article-menu:not([hidden]) { border-color: transparent; }
     }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
       :host { --control-surface: var(--paper); --control-input: var(--paper); --control-button: var(--paper); --control-border: var(--muted); }
@@ -630,7 +643,7 @@
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { background-color: var(--paper); }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { border-color: var(--muted); box-shadow: 0 4px 18px #0002; }
       .launcher:not([hidden]), .article-menu:not([hidden]) { background-color: var(--launcher-paper); border-color: var(--launcher-ink); color: var(--launcher-ink); box-shadow: 0 3px 12px #0002; }
-      .sheet::before, .launcher::before, .article-menu::before { display: none; }
+      .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
       .overlay.word-mode, .overlay.inline-mode { --muted: var(--ink); --accent: var(--ink); }
     }
     @media (forced-colors: active) {
@@ -644,7 +657,7 @@
       .display-option input:checked { background: Highlight; }
       .display-option input::before { background: ButtonText; box-shadow: none; }
       .display-option input:checked::before { background: HighlightText; }
-      .sheet::before, .launcher::before, .article-menu::before { display: none; }
+      .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
       .mark, .mark[data-active] { background: transparent; outline: 1px solid Highlight; outline-offset: 1px; }
       .inline-hit[aria-pressed="true"], .inline-hit.inline-recommendation { background: transparent; outline: 2px solid Highlight; outline-offset: 1px; }
     }

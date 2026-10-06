@@ -681,7 +681,8 @@ for (const colorScheme of ['light', 'dark']) {
       const style = getComputedStyle(node);
       const accent = getComputedStyle(node.querySelector('.primary')).backgroundColor.match(/[\d.]+/g).map(Number);
       const glass = style.getPropertyValue('--glass-panel').trim().match(/[\d.]+/g).map(Number);
-      return { accent, glass, background: style.backgroundColor };
+      const face = getComputedStyle(node, '::after');
+      return { accent, glass, background: style.backgroundColor, face: face.display === 'none' ? 'rgba(0, 0, 0, 0)' : face.backgroundColor };
     });
     // Blue/purple channels exceed green, rejecting the old green control theme.
     expect(control.accent[2]).toBeGreaterThan(control.accent[1]);
@@ -701,8 +702,14 @@ for (const colorScheme of ['light', 'dark']) {
     }
     await close(page);
     await openWord(page);
-    const wordGlass = await dialog(page).evaluate(node => getComputedStyle(node).backgroundColor);
-    const opacity = color => Number(color.match(/,\s*([\d.]+)\)$/)?.[1] || 1);
-    expect(opacity(wordGlass)).toBeLessThan(opacity(control.background));
+    const wordGlass = await dialog(page).evaluate(node => {
+      const face = getComputedStyle(node, '::after');
+      return { background: getComputedStyle(node).backgroundColor, face: face.display === 'none' ? 'rgba(0, 0, 0, 0)' : face.backgroundColor };
+    });
+    const opacity = color => Number(color.match(/,\s*([\d.]+)\)$/)?.[1] ?? 1);
+    // Read the composed material: the clear perimeter and reading face now
+    // have separate paint layers; controls still shield more than word cards.
+    const readingOpacity = surface => 1 - (1 - opacity(surface.background)) * (1 - opacity(surface.face));
+    expect(readingOpacity(wordGlass)).toBeLessThan(readingOpacity(control));
   });
 }

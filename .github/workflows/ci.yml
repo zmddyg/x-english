@@ -60,9 +60,14 @@ jobs:
       - name: Install video encoder
         run: sudo apt-get install -y ffmpeg
       - name: Check focused control regressions
-        run: npx playwright test tests/visual-refinement.spec.js tests/typography.spec.js tests/article.spec.js tests/visibility.spec.js
+        run: npx playwright test tests/visual-refinement.spec.js tests/typography.spec.js tests/article.spec.js tests/visibility.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/motion.spec.js
       - name: Capture actual-script WebKit layouts and motion
         run: npm run preview:review && npm run preview
+      - name: Capture glass-edge comparison
+        run: |
+          git fetch --depth=1 origin f0b880bda9f6c892613adf80e55fa02962150905
+          git show f0b880bda9f6c892613adf80e55fa02962150905:x-english.user.js > /tmp/xenglish-glass-before.user.js
+          XENGLISH_GLASS_BASELINE=/tmp/xenglish-glass-before.user.js npm run preview:edge
       - name: Save visual review
         if: always()
         uses: actions/upload-artifact@v7.0.1
@@ -70,6 +75,7 @@ jobs:
           name: visual-review
           path: |
             artifacts/visual-review/
+            artifacts/glass-edge/
             artifacts/spring-*.png
             artifacts/spring-*.mp4
             artifacts/spring-*-preview-info.json
