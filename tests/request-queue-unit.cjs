@@ -30,7 +30,7 @@ function harness() {
     }
     ${retry}\n${scheduler}
     this.api = {model,sent,counted,jobs,cache,requestQueue,providerCooldowns,rememberCooldown,retryAfterSeconds,
-      discardStaleRequests, move:()=>{revision++;discardStaleRequests();}, setPath:p=>{location.pathname=p;},
+      getAutoPause:()=>autoPauseReason, clearAutoPause:()=>{autoPauseReason='';}, discardStaleRequests, move:()=>{revision++;discardStaleRequests();}, setPath:p=>{location.pathname=p;},
       finish:(index,body={ok:true})=>sent[index].resolve({status:200,body})};
   `, sandbox);
   return sandbox.api;
@@ -69,7 +69,17 @@ test('provider failure cools and rejects queued sends rather than scheduling a r
 });
 test('Retry-After accepts bounded seconds/date and rejects injection/unbounded values', () => {
   const h=harness();const parse=value=>h.retryAfterSeconds({responseHeaders:`Retry-After: ${value}\r\n`});
-  assert.equal(parse('0.5'),.5);assert.equal(parse('604800'),604800);assert.equal(parse('604801'),0);
-  assert.equal(parse('-2'),0);assert.equal(parse('Infinity'),0);assert.equal(parse('<script>'),0);
+  assert.equal(parse('0.5'),.5);assert.equal(parse('604800'),604800);assert.equal(parse('604801'),null);
+  assert.equal(parse('0'),0);assert.equal(parse('-2'),null);assert.equal(parse('Infinity'),null);assert.equal(parse('<script>'),null);
   const seconds=parse(new Date(Date.now()+10000).toUTCString());assert.ok(seconds>8 && seconds<=10);
+});
+
+test('an explicit automatic resume inside cooldown re-pauses instead of allowing retry churn', async () => {
+  const h=harness();h.rememberCooldown({status:429,responseHeaders:'Retry-After: 60\r\n'},'zhipu','https://example.test/api');
+  h.clearAutoPause();const error=await submit(h,'auto',true).catch(e=>e);
+  assert.match(error.message,/冷却/);assert.match(h.getAutoPause(),/冷却/);assert.equal(h.sent.length,0);
+});
+test('an explicit Retry-After zero permits a later manual request without imposing default delay', async () => {
+  const h=harness();h.rememberCooldown({status:429,responseHeaders:'Retry-After: 0\r\n'},'zhipu','https://example.test/api');
+  const pending=submit(h,'manual');await tick();assert.equal(h.sent.length,1);h.finish(0);await pending;
 });

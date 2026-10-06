@@ -86,9 +86,12 @@ test('reselecting ignores a late recommendation and closing clears the quick loo
   await expect.poll(() => requestCount(page)).toBe(1);
   await dialog(page).getByRole('button', { name: '重选', exact: true }).tap();
   await pickWord(page, 'apology').tap();
-  await expect.poll(() => requestCount(page)).toBe(2);
-  await page.evaluate(() => window.__gm.respond(0));
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(1);
+  await page.evaluate(() => window.__gm.respond(0));
+  await expect.poll(() => requestCount(page)).toBe(2);
+  await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
+  await expect(dialog(page).locator('.body')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('[data-xenglish-mark]')).toHaveCount(0);
   await close(page);
   await page.evaluate(() => window.__gm.respond(1));

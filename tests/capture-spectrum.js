@@ -32,6 +32,7 @@ const DEFINITION = {
       // remain blocked so this review cannot contact Spectrum or a provider.
       await context.route('**/*', route => route.abort());
       const page = await context.newPage();
+      let baselineWidth = width;
       await mount(page, {
         fixture, url: 'https://spectrum.ieee.org/reading-pilot', config: MANUAL_CONFIG,
         responses: { define: DEFINITION },
@@ -42,6 +43,7 @@ const DEFINITION = {
             return Math.max(0, Math.round(scrollY + box.top + box.height / 2 - innerHeight * .45));
           });
           await scrollPage(page, y);
+          baselineWidth = await page.evaluate(() => document.documentElement.scrollWidth);
         }
       });
       const capture = async name => {
@@ -55,11 +57,12 @@ const DEFINITION = {
           dialogWidth: document.querySelector('#xenglish-root').shadowRoot.querySelector('.sheet').scrollWidth,
           dialogClientWidth: document.querySelector('#xenglish-root').shadowRoot.querySelector('.sheet').clientWidth
         }));
-        if (overflow.documentWidth > overflow.viewportWidth + 1 || overflow.dialogWidth > overflow.dialogClientWidth + 1) {
-          throw new Error(`${name}: horizontal overflow: ${JSON.stringify(overflow)}`);
+        if (overflow.documentWidth > Math.max(overflow.viewportWidth, baselineWidth) + 1 || overflow.dialogWidth > overflow.dialogClientWidth + 1) {
+          await page.screenshot({ path: path.join(destination, `${name}-failure.png`) });
+          throw new Error(`${name}: added horizontal overflow: ${JSON.stringify({ ...overflow, baselineWidth })}`);
         }
         await page.screenshot({ path: path.join(destination, `${name}.png`) });
-        metadata.captures.push({ name, viewport: { width, height: 844 }, dialog: bounds, overflow });
+        metadata.captures.push({ name, viewport: { width, height: 844 }, dialog: bounds, overflow, baselineDocumentWidth: baselineWidth });
       };
       await page.getByRole('button', { name: '在文章原文中选词', exact: true }).tap();
       await expect(dialog(page).getByRole('button', { name: '启用 Spectrum 试用', exact: true })).toBeVisible();

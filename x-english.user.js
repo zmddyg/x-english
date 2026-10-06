@@ -1299,6 +1299,11 @@
     if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点推文旁的「选词」，或长按正文后点「查词」。');
     const diagnostics = body.querySelector('.diagnostics');
     if (diagnostics) textFeedback(diagnostics, diagnosticText());
+    const pilotToggle = body.querySelector('[data-spectrum-toggle]');
+    if (pilotToggle && !pilotToggle.hasAttribute('data-saving')) {
+      pilotToggle.disabled = configState === '正在读取' || configReadFailed;
+      textFeedback(pilotToggle, configReadFailed ? '请先在设置中修复读取问题' : config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用');
+    }
     const autoState = body.querySelector('[data-auto-state]');
     if (autoState) textFeedback(autoState, autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
     const usageSummary = body.querySelector('[data-usage-summary]');
@@ -1364,14 +1369,21 @@
       const pilot = el('p', 'hint', 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。');
       const enable = button(config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用', async () => {
         enable.disabled = true;
+        enable.setAttribute('data-saving', '');
         await configReady;
+        if (configReadFailed) {
+          enable.removeAttribute('data-saving');
+          if (isOpen && currentView === 'home') { status('已有设置读取失败，请先打开设置核对，不会覆盖已保存的服务和 Key。', true); updateHomeStatus(); }
+          return;
+        }
         const previous = config.spectrumEnabled;
         config.spectrumEnabled = !previous;
         try { await GM.setValue(STORAGE_KEY, { ...config }); }
-        catch (_) { config.spectrumEnabled = previous; status('设置未能保存，请稍后再试。', true); enable.disabled = false; return; }
+        catch (_) { config.spectrumEnabled = previous; enable.removeAttribute('data-saving'); if (isOpen && currentView === 'home') { status('设置未能保存，请稍后再试。', true); updateHomeStatus(); } return; }
         stopDwell(); discardStaleRequests();
         if (isOpen && currentView === 'home') showHome();
       });
+      enable.setAttribute('data-spectrum-toggle', '');
       home.prepend(pilot, enable);
     }
     body.append(home);
@@ -1823,7 +1835,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (!Number.isFinite(seconds) && /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(after || '')) {
       seconds = (Date.parse(after) - Date.now()) / 1000;
     }
-    return Number.isFinite(seconds) && seconds > 0 && seconds <= 604800 ? seconds : 0;
+    return Number.isFinite(seconds) && seconds >= 0 && seconds <= 604800 ? seconds : null;
   }
 
   function retryAfterMessage(response) {
@@ -1994,7 +2006,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (Number(response?.status) !== 429 && !['1302', '1305'].includes(businessCode)) return;
     // A finite Retry-After (seconds or HTTP date) takes precedence. No scheduled
     // retry: queued requests fail locally, and only a new deliberate action runs.
-    const seconds = retryAfterSeconds(response) || 30;
+    const seconds = retryAfterSeconds(response) ?? 30;
     providerCooldowns.set(endpoint, Math.max(providerCooldowns.get(endpoint) || 0, Date.now() + seconds * 1000));
   }
 
@@ -2068,7 +2080,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       throw cancelledRequest();
     }
     const cooling = cooldownError(config.endpoint);
-    if (cooling) throw cooling;
+    if (cooling) { pauseAutomatic(cooling.message); throw cooling; }
     const job = { key, task, data, epoch, endpoint: config.endpoint, consumers: [consumer], transport: null };
     job.result = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
     job.cancel = () => {
@@ -2465,6 +2477,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (node.matches('script,style,button,[hidden],[aria-hidden="true"]')) return;
       const computed = getComputedStyle(node);
       if (computed.display === 'none' || computed.visibility === 'hidden') return;
+      if (platform.id === 'spectrum' && (node.hasAttribute('inert') || computed.visibility === 'collapse' ||
+        computed.contentVisibility === 'hidden' || Number(computed.opacity) === 0)) return;
       if (node.tagName === 'BR') { raw += '\n'; return; }
       for (const child of node.childNodes) visit(child);
     }
@@ -3190,7 +3204,13 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         considerCandidate(); return;
       }
       const pending = model('select', { tweet: current.text }, { automatic: true,
-        valid: () => automaticAllowed() && refreshSource(current)?.text === current.text && centralPost()?.node === current.node });
+        valid: () => {
+          if (!automaticAllowed() || !candidate || candidate.node !== current.node ||
+            performance.now() - Math.max(candidateSince, lastMotion) < automaticDwellMs() || automaticCooldownMs() > 0) return false;
+          const live = centralPost();
+          return live?.node === current.node && live.text === current.text &&
+            Math.abs(candidate.top - live.top) <= 3 && Math.abs(candidate.height - live.height) <= 3;
+        } });
       autoJob = pending;
       pending.then(() => { paintMarks(); }, () => { /* model() pauses further automatic work. */ }).finally(() => {
         if (autoJob === pending) autoJob = null;
@@ -3216,6 +3236,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     lastMotion = performance.now();
     moving = true;
     stopDwell();
+    discardStaleRequests();
     for (const node of persistentMarks.values()) node.style.pointerEvents = 'none';
     paintMarks();
     clearTimeout(settleTimer);
@@ -3346,7 +3367,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     readingPress = event.touches?.length === 1 && !event.composedPath().includes(sheet)
       ? { x: point.clientX, y: point.clientY, at: performance.now(), scrollSequence: pageScrollSequence,
         direct: !event.composedPath().includes(host), target: event.target } : null;
-    stopDwell(); lastMotion = performance.now();
+    stopDwell(); lastMotion = performance.now(); discardStaleRequests();
   }, { passive: true, capture: true });
   document.addEventListener('touchmove', onMotion, { passive: true, capture: true });
   const touchEnd = event => {

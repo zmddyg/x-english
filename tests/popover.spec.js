@@ -198,11 +198,14 @@ test('tapping a second marked word replaces a pending popup and ignores the firs
   await page.getByRole('button', { name: '查看 contrition', exact: true }).first().tap();
   await expect.poll(() => requestCount(page)).toBe(2);
   await page.getByRole('button', { name: '查看 a sop to his critics', exact: true }).first().tap();
+  await expect(dialog(page).getByRole('heading', { name: 'a sop to his critics', exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(2);
+  await page.evaluate(() => window.__gm.respond(1));
   await expect.poll(() => requestCount(page)).toBe(3);
+  await expect(dialog(page).getByRole('heading', { name: 'a sop to his critics', exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   const nextDefinition = 'A small concession intended to quiet criticism without making a substantial change.';
   await page.evaluate(definition => window.__gm.respond(2, { certainty: 'clear', definition, chinese: '为平息批评作出的小让步。', sense: 'a concession to appease critics' }), nextDefinition);
-  await expect(dialog(page).getByText(nextDefinition, { exact: true })).toBeVisible();
-  await page.evaluate(() => window.__gm.respond(1));
   await expect(dialog(page).getByText(nextDefinition, { exact: true })).toBeVisible();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'define', 'define']);

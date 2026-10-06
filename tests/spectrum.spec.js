@@ -3,7 +3,7 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const {
   CONFIG_KEY, MANUAL_CONFIG, DEFAULT_CONFIG, DEFINITION, mount, inject,
-  dialog, launcher, close, pickWord, selectText, scrollPage, requestCount, requests
+  dialog, launcher, close, pickWord, selectText, scrollPage, requestCount, requests, openSettings
 } = require('./helpers');
 
 const URL = 'https://spectrum.ieee.org/reading-pilot';
@@ -78,6 +78,71 @@ test('explicit enabling persists and remains local until a deliberate lookup wit
   expect(await requestCount(page)).toBe(1);
 });
 
+for (const setting of ['service', 'display']) {
+  test(`saving Spectrum ${setting} settings preserves opt-in after reload`, async ({ page }) => {
+    // Exercise both settings forms around a reload, then prove a deliberate
+    // lookup remains usable instead of checking only the saved flag.
+    test.slow();
+    await mountSpectrum(page);
+    await articleMenu(page).tap();
+    await openSettings(page);
+    if (setting === 'service') {
+      await page.getByLabel('AI 服务', { exact: true }).selectOption('zhipu');
+      await page.getByLabel('API Key', { exact: true }).fill('test-spectrum-zhipu-key');
+    } else {
+      await page.getByRole('checkbox', { name: '显示音标', exact: true }).uncheck();
+      await page.getByRole('checkbox', { name: '显示词性', exact: true }).uncheck();
+    }
+    await dialog(page).getByRole('button', { name: '保存并返回', exact: true }).click();
+    await advance(page);
+    const expected = setting === 'service'
+      ? { endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash' }
+      : { showPhonetic: false, showPartOfSpeech: false };
+    expect(await page.evaluate(key => window.__gm.store()[key], CONFIG_KEY)).toMatchObject({ spectrumEnabled: true, ...expected });
+    await expect(dialog(page).getByRole('button', { name: '停用 Spectrum 试用', exact: true })).toBeVisible();
+    expect(await requestCount(page)).toBe(0);
+
+    await page.reload();
+    await inject(page);
+    await advance(page);
+    await articleMenu(page).tap();
+    await expect(dialog(page).getByRole('button', { name: '停用 Spectrum 试用', exact: true })).toBeVisible();
+    expect(await page.evaluate(key => window.__gm.store()[key], CONFIG_KEY)).toMatchObject({ spectrumEnabled: true, ...expected });
+    await openSettings(page);
+    if (setting === 'service') {
+      await expect(page.getByLabel('AI 服务', { exact: true })).toHaveValue('zhipu');
+      await expect(page.getByLabel('API 地址', { exact: true })).toHaveValue(expected.endpoint);
+      await expect(page.getByLabel('模型', { exact: true })).toHaveValue(expected.model);
+    } else {
+      await expect(page.getByRole('checkbox', { name: '显示音标', exact: true })).not.toBeChecked();
+      await expect(page.getByRole('checkbox', { name: '显示词性', exact: true })).not.toBeChecked();
+    }
+    expect(await requestCount(page)).toBe(0);
+    await close(page);
+    await lookup(page, 'judicious', 'prose-a');
+    await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+    expect(await requestCount(page)).toBe(1);
+    expect((await requests(page))[0].url).toBe(expected.endpoint || MANUAL_CONFIG.endpoint);
+  });
+}
+
+test('Spectrum model output resembling HTML and scripts stays literal text without execution', async ({ page }) => {
+  const definition = '<img src=x onerror="window.__spectrumModelExecuted=true"> A careful choice.';
+  const chinese = '<script>window.__spectrumModelExecuted=true</script>审慎的选择。';
+  await mountSpectrum(page, {
+    responses: { define: { ...DEFINITION, definition, chinese } },
+    beforeInject: page => page.evaluate(() => { window.__spectrumModelExecuted = false; })
+  });
+  await lookup(page, 'judicious', 'prose-a');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(definition);
+  await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
+  await advance(page);
+  await expect(dialog(page)).toContainText(chinese);
+  await expect(dialog(page).locator('img, script, iframe, svg')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__spectrumModelExecuted)).toBe(false);
+  expect(await requestCount(page)).toBe(1);
+});
+
 test('only article prose and section headings are recognized; excluded site content cannot become a native lookup', async ({ page }) => {
   await mountSpectrum(page);
   const excluded = ['ad', 'caption', 'recommendation', 'hidden-prose', 'css-hidden', 'editor', 'code', 'author', 'comment', 'related'];
@@ -113,6 +178,41 @@ test('native lookup preserves original paragraphs and links and sends only the s
   await selectText(page, 'the reference', { selector: '#prose-b' });
   await expect(page.getByRole('button', { name: /^查询选中的 / })).toHaveCount(0);
   expect(await requestCount(page)).toBe(1);
+});
+
+test('hidden descendants of visible Spectrum prose never enter lookup context or alter visible offsets', async ({ page }) => {
+  const sentinels = ['OPACITY_PRIVATE_SENTINEL', 'CONTENT_VISIBILITY_PRIVATE_SENTINEL', 'INERT_PRIVATE_SENTINEL', 'ARIA_HIDDEN_PRIVATE_SENTINEL'];
+  await mountSpectrum(page, { beforeInject: page => page.locator('#prose-a').evaluate((paragraph, sentinels) => {
+    const text = paragraph.textContent;
+    const wrappers = sentinels.map((sentinel, index) => {
+      const wrapper = document.createElement('span');
+      const child = document.createElement('span');
+      child.textContent = sentinel;
+      wrapper.append(child);
+      if (index === 0) wrapper.style.opacity = '0';
+      if (index === 1) wrapper.style.contentVisibility = 'hidden';
+      if (index === 2) wrapper.setAttribute('inert', '');
+      if (index === 3) wrapper.setAttribute('aria-hidden', 'true');
+      paragraph.append(wrapper);
+      return wrapper;
+    });
+    window.__spectrumHiddenSource = { text, html: paragraph.innerHTML, first: paragraph.firstChild, wrappers };
+  }, sentinels) });
+  const text = await page.evaluate(() => window.__spectrumHiddenSource.text);
+  await lookup(page, 'judicious', 'prose-a');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  const calls = await requests(page);
+  expect(calls).toHaveLength(1);
+  const input = calls[0].input;
+  const start = text.indexOf('judicious');
+  expect(input).toMatchObject({ task: 'define', tweet: text, term: 'judicious', start, end: start + 'judicious'.length });
+  expect(input.occurrence).toEqual({ before: text.slice(0, start), selected: 'judicious', after: text.slice(start + 'judicious'.length) });
+  for (const sentinel of sentinels) expect(JSON.stringify(input)).not.toContain(sentinel);
+  expect(await page.locator('#prose-a').evaluate(paragraph => ({
+    html: paragraph.innerHTML === window.__spectrumHiddenSource.html,
+    first: paragraph.firstChild === window.__spectrumHiddenSource.first,
+    wrappers: window.__spectrumHiddenSource.wrappers.every(wrapper => wrapper.isConnected && wrapper.parentElement === paragraph)
+  }))).toEqual({ html: true, first: true, wrappers: true });
 });
 
 test('repeated words retain occurrence offsets and separate contextual caches', async ({ page }) => {
@@ -170,7 +270,14 @@ test('automatic screening waits for dwell and sends one visible paragraph withou
 });
 
 test('article picking survives scrolling and suppresses automatic requests until explicitly closed', async ({ page }) => {
-  await mountSpectrum(page, { config: { ...DEFAULT_CONFIG, spectrumEnabled: true } });
+  await mountSpectrum(page, {
+    config: { ...DEFAULT_CONFIG, spectrumEnabled: true },
+    beforeInject: page => page.locator('#prose-b, #prose-c').evaluateAll(paragraphs => {
+      // Make this a genuine offscreen revisit. In the compact fixture the
+      // assiduous card correctly covers judicious, so it has no tap target.
+      for (const paragraph of paragraphs) paragraph.style.marginTop = '100vh';
+    })
+  });
   await articleEntry(page).tap();
   await advance(page);
   await pickWord(page, 'judicious').tap();
@@ -178,6 +285,8 @@ test('article picking survives scrolling and suppresses automatic requests until
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await center(page, 'prose-c');
   await advance(page, 3000);
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: '继续文章选词', exact: true })).toBeVisible();
   expect((await requests(page)).map(request => request.input.task)).toEqual(['define']);
   await center(page, 'prose-b');
   await advance(page, 3000);
@@ -187,6 +296,8 @@ test('article picking survives scrolling and suppresses automatic requests until
   expect((await requests(page)).map(request => request.input.term)).toEqual(['judicious', 'assiduous']);
   await center(page, 'prose-a');
   await advance(page, 3000);
+  await expect(dialog(page)).toBeHidden();
+  await expect(pickWord(page, 'judicious')).toBeVisible();
   await pickWord(page, 'judicious').tap();
   await advance(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);

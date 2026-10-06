@@ -109,12 +109,18 @@ test('reads the current text when X reuses an article node', async ({ page }) =>
 });
 
 test('quota exhaustion waits for explicit retry and does not change API provider', async ({ page }) => {
+  await page.clock.install();
   await mount(page, { autoRespond: false });
   await analyzeTweet(page);
   await waitForRequests(page, 1);
   await page.evaluate(() => window.__gm.respondRaw(0, { status: 429, responseText: '{"error":{"message":"Too many requests"}}' }));
   await expect(page.getByRole('button', { name: '重试', exact: true })).toBeVisible();
   await expect(dialog(page).getByRole('alert')).toContainText('额度');
+  expect(await requestCount(page)).toBe(1);
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('服务正在冷却');
+  expect(await requestCount(page)).toBe(1);
+  await page.clock.fastForward(30_000);
   expect(await requestCount(page)).toBe(1);
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await waitForRequests(page, 2);
@@ -129,10 +135,14 @@ test('late responses cannot reopen a closed panel or overwrite a newer tweet', a
   await waitForRequests(page, 1);
   await close(page);
   await analyzeTweet(page, 'tweet-b');
-  await waitForRequests(page, 2);
-  await page.evaluate(() => window.__gm.respond(1));
-  await expect(dialog(page).getByText(ZERO, { exact: true })).toBeVisible();
+  await expect(dialog(page).locator('.body')).toHaveAttribute('aria-busy', 'true');
+  expect(await requestCount(page)).toBe(1);
   await page.evaluate(() => window.__gm.respond(0));
+  await waitForRequests(page, 2);
+  await expect(dialog(page).locator('.body')).toHaveAttribute('aria-busy', 'true');
+  await expect(termButton(page)).toHaveCount(0);
+  expect((await requests(page))[1].input.tweet).toBe(await page.locator('#tweet-b [data-testid="tweetText"]').textContent());
+  await page.evaluate(() => window.__gm.respond(1));
   await expect(dialog(page).getByText(ZERO, { exact: true })).toBeVisible();
   await expect(termButton(page)).toHaveCount(0);
   await close(page);

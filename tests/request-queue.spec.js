@@ -313,3 +313,34 @@ test('cooldown belongs to the failed endpoint and does not block an explicitly s
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await singleTransport(page);
 });
+
+test('resuming automatic marking during cooldown does not spin or retry when the deadline expires', async ({ page }) => {
+  await mountQueue(page, { config: DEFAULT_CONFIG });
+  await advance(page, 1700);
+  await reject(page, 0, { status: 429, responseHeaders: 'Retry-After: 10\r\n', responseText: '{"error":{"message":"rate limit"}}' });
+  await page.getByRole('button', { name: '打开英文助读', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '恢复自动标记', exact: true }).tap();
+  await close(page);
+  await advance(page, 2000);
+  expect(await requestCount(page)).toBe(1);
+  await advance(page, 60_000);
+  expect(await requestCount(page)).toBe(1);
+  await page.getByRole('button', { name: '打开英文助读', exact: true }).tap();
+  await expect(dialog(page).locator('[data-auto-state]')).toContainText('冷却');
+});
+
+test('a scroll retires queued automatic work and requires a fresh dwell before dispatch', async ({ page }) => {
+  await mountQueue(page, { config: DEFAULT_CONFIG });
+  await lookup(page, 'apology');
+  await scrollPage(page, 430);
+  await advance(page, 2000);
+  expect(await tasks(page)).toEqual(['define']);
+  await scrollPage(page, 435);
+  await advance(page, 200);
+  await respond(page, 0);
+  expect(await tasks(page)).toEqual(['define']);
+  await advance(page, 1300);
+  expect(await tasks(page)).toEqual(['define', 'select']);
+  await respond(page, 1, { items: [] });
+  await singleTransport(page);
+});
