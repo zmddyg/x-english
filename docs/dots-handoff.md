@@ -47,7 +47,7 @@ npm run test:ui
 
 涉及点选或文章时加跑 touch、inline、article 测试；涉及存储或 API、较大改动时运行 `npm test`。不为纯颜色修改增加复述 CSS 的测试。
 
-`npm run preview` 生成截图与录像，`npm run preview:glass` 生成更多材质场景。转 MP4 需要 FFmpeg。输出在被 Git 忽略的 `artifacts/`；仅将需要长期展示的文件选入 `docs/assets/` 并更新来源。
+`npm run preview:review` 生成 WebKit 320 / 390 / 430 px 的实际脚本审阅图。CI 在检查后上传这些图和动效，保留 7 天，不公开部署。`npm run preview` 生成截图与录像，`npm run preview:glass` 生成更多材质场景。转 MP4 需要 FFmpeg。输出在被 Git 忽略的 `artifacts/`；仅将需要长期展示的文件选入 `docs/assets/` 并更新来源。
 
 交付修改后的脚本、改动理由、实际运行的检查、浅深色/窄屏/动效示意，以及仍需 iPhone 确认的项目。电脑触摸模拟和录像不证明原生选区或真机帧率。
 

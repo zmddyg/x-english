@@ -10,7 +10,7 @@
 | `dev/` | 本地场景预览和仅返回模拟数据的 GM 接口 |
 | `tests/*.spec.js` | 浏览器行为回归，模拟正文与 API |
 | `tests/fixture.html`、`tests/article-fixture.html` | 推文和文章结构样例，不是完整的已登录页面快照 |
-| `tests/capture-*.js` | 使用实际脚本生成示意图和录像 |
+| `tests/capture-*.js` | 使用实际脚本生成示意图和录像（`capture-review.js` 为 WebKit 视觉审阅矩阵） |
 | `scripts/check.js` | 语法、版本与文档链接检查 |
 | `docs/assets/` | 选入 Git 的少量示意图及来源说明 |
 | `artifacts/`、`releases/` | Git 忽略的本地产物和历史归档 |

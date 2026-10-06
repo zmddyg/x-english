@@ -43,3 +43,31 @@ jobs:
             test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  visual-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit chromium
+      - name: Capture actual-script WebKit layouts and motion
+        run: npm run preview:review && npm run preview
+      - name: Save visual review
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: visual-review
+          path: |
+            artifacts/visual-review/
+            artifacts/spring-*.png
+            artifacts/spring-*.mp4
+            artifacts/spring-*-preview-info.json
+          if-no-files-found: error
+          retention-days: 7

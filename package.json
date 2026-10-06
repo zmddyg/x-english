@@ -1,6 +1,6 @@
 {
   "name": "x-english-userscript",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "private": true,
   "description": "Personal iPhone Safari userscript for studying English while reading X.",
   "scripts": {
@@ -9,9 +9,10 @@
     "test:webkit": "playwright test --project=iphone-webkit",
     "test:report": "playwright show-report",
     "dev": "node dev/server.js",
-    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/accessibility.spec.js",
+    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/accessibility.spec.js tests/visual-refinement.spec.js",
     "preview": "node tests/capture-spring.js",
-    "preview:glass": "node tests/capture-glass.js"
+    "preview:glass": "node tests/capture-glass.js",
+    "preview:review": "node tests/capture-review.js"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"
