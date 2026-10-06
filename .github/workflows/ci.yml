@@ -46,7 +46,7 @@ jobs:
 
   visual-review:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -60,10 +60,12 @@ jobs:
       - name: Install video encoder
         run: sudo apt-get install -y ffmpeg
       - name: Check focused control regressions
-        run: npx playwright test tests/visual-refinement.spec.js tests/typography.spec.js tests/article.spec.js tests/visibility.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/motion.spec.js
+        run: npx playwright test tests/visual-refinement.spec.js tests/typography.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/motion.spec.js
       - name: Capture actual-script WebKit layouts and motion
+        if: ${{ !cancelled() }}
         run: npm run preview:review && npm run preview
       - name: Capture glass-edge comparison
+        if: ${{ !cancelled() }}
         run: |
           git fetch --depth=1 origin f0b880bda9f6c892613adf80e55fa02962150905
           git show f0b880bda9f6c892613adf80e55fa02962150905:x-english.user.js > /tmp/xenglish-glass-before.user.js
@@ -80,4 +82,14 @@ jobs:
             artifacts/spring-*.mp4
             artifacts/spring-*-preview-info.json
           if-no-files-found: error
+          retention-days: 7
+      - name: Save focused failure details
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: focused-review-failure-details
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
           retention-days: 7

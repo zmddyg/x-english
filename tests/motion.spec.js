@@ -348,6 +348,9 @@ test('translations, examples and one-level word aids animate both expansion and 
 });
 
 test('pressing a disclosure holds its arrow row still and touch expansion rotates without a sideways jump', async ({ page }) => {
+  // Multiple real touch flows and frame samples share this test budget. Keep
+  // each assertion's timeout unchanged; loaded CI runners can exceed 20s total.
+  test.setTimeout(40_000);
   await mountWithMotion(page);
   await launcher(page).tap();
   await settleMotion(page);
@@ -422,6 +425,9 @@ test('pressing a disclosure holds its arrow row still and touch expansion rotate
 });
 
 test('usage and direct recommendation reason expose reversible expansion without extra requests', async ({ page }) => {
+  // Multiple real touch flows and frame samples share this test budget. Keep
+  // each assertion's timeout unchanged; loaded CI runners can exceed 20s total.
+  test.setTimeout(40_000);
   await mountWithMotion(page);
   await launcher(page).tap();
   await settleMotion(page);
