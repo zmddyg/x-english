@@ -2,6 +2,9 @@ const { test, expect } = require('@playwright/test');
 const { mount, launcher, dialog, trigger, pickWord, openSettings, close, requestCount } = require('./helpers');
 
 test('opening settings keeps keyboard focus in the modal without opening the software keyboard', async ({ page }) => {
+  // The first WebKit worker can spend ~9s creating its page on CI. Keep
+  // the normal assertion limits; allow cold startup within the total budget.
+  test.setTimeout(45_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page);
   await launcher(page).click();
@@ -22,6 +25,9 @@ test('opening settings keeps keyboard focus in the modal without opening the sof
 });
 
 test('the control modal isolates the page and restores page focus on close', async ({ page }) => {
+  // The first WebKit worker can spend ~9s creating its page on CI. Keep
+  // the normal assertion limits; allow cold startup within the total budget.
+  test.setTimeout(45_000);
   await mount(page);
   await launcher(page).click();
   expect(await page.evaluate(() => document.body.inert)).toBe(true);
