@@ -689,7 +689,9 @@
     @keyframes xenglish-wait { 0%,100% { opacity: .35; transform: translateY(0); } 50% { opacity: .9; transform: translateY(-2px); } }
     @keyframes xenglish-busy { from { background-position: 180% 0; } to { background-position: -80% 0; } }
     @media (prefers-reduced-motion: reduce) {
-      .sheet .button, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, summary, summary::before, input, input::before, textarea, select { transition: none; }
+      /* Match the switch rule's specificity so reduced motion also disables
+         its thumb transition immediately, including keyboard reversals. */
+      .sheet .button, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, summary, summary::before, input, .display-option input::before, textarea, select { transition: none; }
       .sheet .button:active, .launcher:active, .article-menu:active, .gloss-dismiss:active, .gloss-retry:active, summary:active { transform: none; }
       [data-loading], [data-loading]::before { animation: none !important; }
     }

@@ -59,6 +59,8 @@ jobs:
       - run: npx playwright install --with-deps webkit chromium
       - name: Install video encoder
         run: sudo apt-get install -y ffmpeg
+      - name: Check focused control regressions
+        run: npx playwright test tests/visual-refinement.spec.js
       - name: Capture actual-script WebKit layouts and motion
         run: npm run preview:review && npm run preview
       - name: Save visual review
