@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const {
   DEFAULT_CONFIG, DEFINITION, mount, analyzeTweet, dialog, trigger, pickWord,
-  termButton, recommendationTerms, marks, requests, requestCount, openWordMore
+  termButton, recommendationTerms, marks, requests, requestCount
 } = require('./helpers');
 
 const sourceSelector = '#tweet-a [data-testid="tweetText"]';
@@ -119,7 +119,6 @@ test('an unknown meaning replaces invented response text with a neutral fallback
   await expect(dialog(page).getByText(invented, { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByText('没有依据的缩写展开。', { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: '换个语境', exact: true })).toHaveCount(0);
-  await openWordMore(page);
   await expect(dialog(page).getByText('为什么标记', { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByRole('alert')).toHaveCount(0);
   expect((await requests(page)).map(call => call.input.task)).toEqual(['select', 'define']);

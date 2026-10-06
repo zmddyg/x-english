@@ -9,7 +9,7 @@
     "test:webkit": "playwright test --project=iphone-webkit",
     "test:report": "playwright show-report",
     "dev": "node dev/server.js",
-    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/accessibility.spec.js tests/visual-refinement.spec.js",
+    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/accessibility.spec.js tests/visual-refinement.spec.js tests/typography.spec.js",
     "preview": "node tests/capture-spring.js",
     "preview:glass": "node tests/capture-glass.js",
     "preview:review": "node tests/capture-review.js"

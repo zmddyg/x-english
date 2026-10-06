@@ -93,17 +93,13 @@ async function analyzeTweet(page, id = 'tweet-a') {
   await page.getByRole('dialog', { name: '推文助读' }).getByRole('button', { name: '检查词汇', exact: true }).click();
 }
 const dialog = page => page.getByRole('dialog', { name: '推文助读' });
-async function openWordMore(page) {
-  const summary = dialog(page).getByText('更多', { exact: true });
-  if (await summary.getAttribute('aria-expanded') !== 'true') await summary.click();
-}
 async function openSettings(page) {
   const settings = dialog(page).getByRole('button', { name: '设置', exact: true });
   if (!await settings.isVisible()) {
     if (await dialog(page).evaluate(el => el.classList.contains('inline-mode'))) {
       await close(page);
       await launcher(page).click();
-    } else await openWordMore(page);
+    }
   }
   await settings.click();
 }
@@ -189,4 +185,4 @@ async function scrollPage(page, y) {
   }), y);
 }
 
-module.exports = { CONFIG_KEY, DEFAULT_CONFIG, MANUAL_CONFIG, SENTENCE, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, inject, trigger, dialog, launcher, termButton, marks, requestCount, requests, close, selectText, analyzeTweet, openWordMore, openSettings, recommendationTerms, pickWord, gestureScroll, scrollPage };
+module.exports = { CONFIG_KEY, DEFAULT_CONFIG, MANUAL_CONFIG, SENTENCE, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, inject, trigger, dialog, launcher, termButton, marks, requestCount, requests, close, selectText, analyzeTweet, openSettings, recommendationTerms, pickWord, gestureScroll, scrollPage };

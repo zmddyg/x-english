@@ -108,10 +108,8 @@ for (const certainty of ['clear', 'tentative']) {
     await expect(dialog(page).locator('.gloss-meaning')).toHaveText(DEFINITION.chinese);
     await assertActionTargets(page, certainty === 'clear' ? 3 : 2);
     await tapInCard(page, '收起中文');
-    await tapInCard(page, '更多');
-    await expect(dialog(page).getByRole('button', { name: '更多', exact: true })).toHaveAttribute('aria-expanded', 'true');
-    await tapInCard(page, '更多');
-    await expect(dialog(page).locator('.word-more')).toBeHidden();
+    await expect(dialog(page).getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
+    await expect(dialog(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
     expect(await requestCount(page)).toBe(1);
     if (certainty === 'clear') {
       await tapInCard(page, '换个语境');

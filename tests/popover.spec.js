@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, trigger, dialog, launcher, selectText, requests, requestCount, close, openSettings, openWordMore, gestureScroll, scrollPage } = require('./helpers');
+const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, trigger, dialog, launcher, selectText, requests, requestCount, close, openSettings, gestureScroll, scrollPage } = require('./helpers');
 
 const lookup = (page, term) => page.getByRole('button', { name: `查询选中的 ${term}`, exact: true });
 async function openFromSelection(page, term = 'apology') {
@@ -194,7 +194,7 @@ test('tapping a second marked word replaces a pending popup and ignores the firs
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'define', 'define']);
 });
 
-test('popover settings use a modal sheet while free selection returns to the original text', async ({ page }) => {
+test('direct popover settings use a modal sheet while phrase selection returns to original text', async ({ page }) => {
   await mount(page);
   await openFromSelection(page);
   await openSettings(page);
@@ -203,13 +203,13 @@ test('popover settings use a modal sheet while free selection returns to the ori
   await close(page);
   await unlocked(page);
   await openFromSelection(page);
-  await openWordMore(page);
-  await dialog(page).getByRole('button', { name: '自由选词', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'false');
   await expect(dialog(page)).toHaveClass(/inline-mode/);
   await unlocked(page);
-  await expect(dialog(page).getByRole('button', { name: '选词组', exact: true })).toBeVisible();
-  await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toHaveCount(0);
+  await expect(dialog(page).getByRole('button', { name: '点词即查', exact: true })).toBeVisible();
+  await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toBeEnabled();
+  expect(await requestCount(page)).toBe(1);
   await close(page);
   await unlocked(page);
 });

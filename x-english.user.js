@@ -33,9 +33,9 @@
   const VERSION = '0.15.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
-    zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '智谱官方免费模型 GLM-4.7-Flash。填写智谱的 API Key；调用频率以账户为准。' },
-    groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '填写 Groq 的 API Key。免费方案同时限制请求次数和 token 用量，以账户为准。' },
-    custom: { label: '自定义', endpoint: '', model: '', hint: '填写兼容 Chat Completions 的完整接口地址、模型和对应 Key。' },
+    zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
+    groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
+    custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
   const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, serviceProfiles: {} };
   function providerKind(endpoint) {
@@ -420,9 +420,9 @@
     .entry-term { font: 600 29px/1.25 Georgia, serif; color: var(--ink); overflow-wrap: anywhere; }
     .entry-definition { margin: 14px 0 18px; font-size: 18px; line-height: 1.6; }
     .gloss { font-size: 15px; color: var(--muted); margin: 10px 0 18px; }
-    .gloss-meaning { display: block; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+    .gloss-meaning { display: block; color: var(--ink); font-weight: 400; overflow-wrap: anywhere; }
     .gloss-note { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-    .word-metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+    .word-metadata { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 2px 0 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
     .word-pronunciation { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
     .word-dialect { flex: none; font-size: 11px; }
     .word-phonetic { min-width: 0; overflow-wrap: anywhere; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
@@ -443,7 +443,7 @@
     .error { color: var(--error); margin-bottom: 14px; white-space: pre-wrap; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
     .field { display: block; font-size: 14px; font-weight: 600; margin-top: 16px; }
-    input, textarea, select { display: block; width: 100%; min-width: 0; font: inherit; font-size: 16px; padding: 12px; min-height: 46px; margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-input); color: var(--ink); box-shadow: inset 0 1px 3px var(--control-inset); }
+    input, textarea, select { display: block; width: 100%; min-width: 0; font: inherit; font-size: 16px; font-weight: 400; padding: 12px; min-height: 46px; margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-input); color: var(--ink); box-shadow: inset 0 1px 3px var(--control-inset); }
     input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
     .display-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 15px; cursor: pointer; }
     .display-option + .display-option { border-top: 1px solid var(--control-border); }
@@ -465,10 +465,6 @@
     .launcher-selection { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .launcher[data-xenglish-selection]::after { display: none; }
     .launcher[data-paused]::after { content: '暂停'; font-size: 10px; opacity: .85; }
-    .welcome { padding: 8px 0 20px; }
-    .badge { display: inline-block; background: var(--soft); color: var(--accent); border-radius: 999px; padding: 4px 10px; font-size: 12px; margin-bottom: 12px; }
-    .welcome-title { font-size: 24px; line-height: 1.4; font-weight: 700; letter-spacing: -.03em; }
-    .welcome-text { font-size: 15px; color: var(--muted); margin-top: 8px; }
     .detection { background: var(--soft); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
     .detection-count { font-size: 15px; font-weight: 600; }
     .detection-hint { font-size: 13px; color: var(--muted); margin-top: 5px; }
@@ -483,14 +479,9 @@
     }
     details[open] > summary::before { transform: rotate(90deg); }
     .diagnostics { font: 12px/1.7 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-    .overlay:not(.word-mode):not(.inline-mode) .header { border-bottom-color: var(--control-border); padding: 8px 14px 12px 18px; }
+    .overlay:not(.word-mode):not(.inline-mode) .header { border-bottom-color: var(--control-border); padding: 8px 18px 12px; }
     .overlay:not(.word-mode):not(.inline-mode) h2 { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
-    .overlay:not(.word-mode):not(.inline-mode) .body { padding: 18px 16px 20px; }
-    .control-home .welcome { padding: 6px 2px 24px; }
-    .control-home .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--control-border); background: var(--control-surface); }
-    .control-home .badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-    .control-home .welcome-title { max-width: 12em; font-size: 27px; line-height: 1.3; letter-spacing: -.045em; }
-    .control-home .welcome-text { max-width: 36em; margin-top: 12px; font-size: 14px; line-height: 1.7; }
+    .overlay:not(.word-mode):not(.inline-mode) .body { padding: 18px 18px 20px; }
     .control-home .detection, .control-group { border: 1px solid var(--control-border); border-radius: 18px; background: var(--control-surface); }
     .control-home .detection { padding: 16px; border-left: 3px solid var(--accent); }
     .control-home > .actions { gap: 8px; }
@@ -551,10 +542,10 @@
       animation: none; isolation: isolate;
     }
     .word-mode .handle { display: none; }
-    .word-mode .header { padding: 6px 8px 0 18px; gap: 4px; border: 0; }
+    .word-mode .header { align-items: flex-start; padding: 6px 8px 0 18px; gap: 4px; border: 0; }
     .word-mode .heading { padding: 9px 0 8px; }
-    .word-mode h2 { font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.03em; overflow-wrap: anywhere; }
-    .word-mode .header > .button:first-of-type { display: none; }
+    .word-mode h2 { font-size: 21px; font-weight: 650; line-height: 1.25; letter-spacing: -.03em; overflow-wrap: anywhere; }
+    .word-mode .header > .button:first-of-type { flex: none; width: 44px; height: 44px; padding: 0; font-size: 12px; }
     .word-mode .header > .button:last-of-type { flex: none; width: 44px; height: 44px; padding: 0; font-size: 24px; font-weight: 300; color: var(--muted); line-height: 1; }
     .word-mode .body { padding: 0 18px 10px; border-radius: 0 0 22px 22px; }
     .word-mode .entry { padding: 0; }
@@ -567,14 +558,10 @@
     .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 8px; padding: 2px; border: 1px solid var(--control-border); border-radius: 13px; background: var(--action-well); }
     .word-mode .word-tools > .button { flex: 1 1 auto; min-width: 44px; padding: 8px 6px; border-radius: 10px; white-space: nowrap; }
     .word-mode .word-tools > .button[aria-expanded="true"] { background: var(--control-button); box-shadow: 0 1px 3px var(--control-inset); }
-    .word-mode .word-tools > .button:last-child { color: var(--muted); }
-    .word-mode .word-more { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 4px; }
-    .word-mode .word-more > .actions { gap: 20px; }
-    .word-mode .word-picking { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 2px; }
-    .word-picking > span { color: var(--muted); font-size: 11px; }
     .word-mode .status { padding: 4px 0 12px; font-size: 14px; }
     .word-mode .error { font-size: 14px; margin: 4px 0 8px; }
     .word-mode details { margin-top: 0; padding-top: 0; border: 0; }
+    .word-mode .word-reason { border-top: 1px solid var(--line); margin-top: 6px; }
     .word-mode summary { min-height: 44px; padding: 8px 0; gap: 7px; font-size: 13px; color: var(--muted); }
     .word-mode summary::before { width: 10px; height: 10px; flex-basis: 10px; }
     .word-mode .hint { margin: 0 0 8px; font-size: 12px; line-height: 1.6; }
@@ -1260,13 +1247,13 @@
     if (count) textFeedback(count, articleCount ? `识别到 ${articleCount} 段文章正文` : `识别到 ${detectedCount} 条英文正文`);
     const hint = body.querySelector('[data-detection-hint]');
     const dwell = automaticDwellMs() / 1000;
-    if (hint) textFeedback(hint, articleCount ? `读到哪段，就在停稳约 ${dwell} 秒后筛选那段。少而准，可以不标。当前偏好：${PROFILES[config.selectionProfile].label}。` : detectedCount ? `停稳约 ${dwell} 秒后筛选当前正文，数量随内容变化，可以不标。当前偏好：${PROFILES[config.selectionProfile].label}。` : '当前还没找到正文。等页面正文出现后，点「重新识别」。');
-    const welcome = body.querySelector('.welcome-text');
-    if (welcome) textFeedback(welcome, articleCount ? '文章也能边读边查。点左下角「选词」，直接点原文里的生词；词组可在原文选起止。长按选中后，也能点「查词」。' : '标记帮你发现表达；没标的也能查。长按选中正文，再点「查词」，或点推文旁的「选词」，直接在原文选择。');
+    if (hint) textFeedback(hint, !articleCount && !detectedCount ? '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
+    const readingHint = body.querySelector('.reading-hint');
+    if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点推文旁的「选词」，或长按正文后点「查词」。');
     const diagnostics = body.querySelector('.diagnostics');
     if (diagnostics) textFeedback(diagnostics, diagnosticText());
     const autoState = body.querySelector('[data-auto-state]');
-    if (autoState) textFeedback(autoState, autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : articleCount ? '自动筛选只发送当前停留的段落。点词时再解释，点「换个语境」时再生成例句。' : '自动筛选会发送停留阅读的正文；不会提前处理整条信息流。'));
+    if (autoState) textFeedback(autoState, autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
     const usageSummary = body.querySelector('[data-usage-summary]');
     if (usageSummary) textFeedback(usageSummary, usageSummaryText());
     const autoToggle = body.querySelector('[data-auto-toggle]');
@@ -1284,8 +1271,7 @@
     body.replaceChildren();
     body.scrollTop = 0;
     const home = el('div', 'control-home');
-    const welcome = el('div', 'welcome');
-    welcome.append(el('span', 'badge', '已启动'), el('p', 'welcome-title', '跟着好奇心读下去。'), el('p', 'welcome-text', '标记帮你发现表达；没标的也能查。长按选中正文，再点「查词」，或点推文旁的「选词」，直接在原文选择。'));
+    const readingHint = el('p', 'hint reading-hint');
     const detection = el('div', 'detection');
     const count = el('p', 'detection-count');
     count.setAttribute('data-detection-count', '');
@@ -1325,8 +1311,8 @@
     const usageSummary = el('p', 'hint');
     usageSummary.setAttribute('data-usage-summary', '');
     usageSummary.style.whiteSpace = 'pre-line';
-    usageDetails.append(el('summary', '', '本机今日用量'), usageSummary, el('p', 'hint', '统计实际发出的请求，失败也计入；缓存命中不计。token 仅记录服务返回的数据，不代表账户总用量或剩余额度。'));
-    home.append(welcome, detection, actions, autoStatus, usageDetails, diagnostics);
+    usageDetails.append(el('summary', '', '本机今日用量'), usageSummary, el('p', 'hint', '实际请求含失败，缓存不计；token 以服务返回为准，不代表账户余额。'));
+    home.append(detection, actions, readingHint, autoStatus, usageDetails, diagnostics);
     body.append(home);
     updateHomeStatus();
     void configReady.then(updateHomeStatus);
@@ -1382,9 +1368,7 @@
     preference.append(profile);
     const profileHint = el('p', 'hint', PROFILES[profile.value].description);
     profile.addEventListener('change', () => { textFeedback(profileHint, PROFILES[profile.value].description); });
-    const criteria = el('details');
-    criteria.append(el('summary', '', '如何筛选'), el('p', 'hint', '雅思 7.5 只用来设定起点，不代表知道你认识哪些词。先找语境中的词义与搭配，再按可复用性、用法差别筛选，排除基础直白用法和牵强解释。标记数量随正文长度与内容变化，不凑数；点进词卡可看推荐理由。三档调整发现范围，不是词汇量测评。'));
-    learning.append(preference, profileHint, criteria);
+    learning.append(preference, profileHint, el('p', 'hint', '以雅思 7.5 为起点，不是词汇量测评；没有合适表达时可以不标记。'));
     const savings = el('section', 'control-group');
     savings.append(el('h3', '', '把额度留给查词'));
     const paceField = el('label', 'field', '自动标记节奏');
@@ -1401,7 +1385,10 @@
       const option = el('option', '', value ? `${value} 次` : '不设上限'); option.value = String(value); dailyLimit.append(option);
     }
     dailyLimit.value = String(config.autoDailyLimit); limitField.append(dailyLimit);
-    savings.append(paceField, limitField, el('p', 'hint', '节省模式下，两次自动筛词至少间隔 15 秒。到达上限后仍可主动查词；上限按本机日期计算，不代表服务商剩余额度。'), el('p', 'hint', cacheStatusText()));
+    const savingsHint = el('p', 'hint');
+    const updateSavingsHint = () => { savingsHint.textContent = `${pace.value === 'saving' ? '自动标记至少间隔 15 秒。' : ''}达到上限仍可主动查词；按本机日期计数，不代表服务商余额。`; };
+    updateSavingsHint(); pace.addEventListener('change', updateSavingsHint);
+    savings.append(paceField, limitField, savingsHint, el('p', 'hint', cacheStatusText()));
     const display = el('section', 'control-group');
     display.append(el('h3', '', '词卡显示'));
     const displayFields = {};
@@ -1413,7 +1400,7 @@
       display.append(wrapper);
       displayFields[key] = input;
     }
-    display.append(el('p', 'hint', '音标采用常见美式读音。标签随释义一起返回；开关只改变显示，不另查一次。'));
+    display.append(el('p', 'hint', '常见美式读音；显示开关不增加请求。'));
     const connection = el('section', 'control-group');
     connection.append(el('h3', '', '连接你的 AI 服务'));
     const serviceField = el('label', 'field', 'AI 服务');
@@ -1470,7 +1457,7 @@
       service.value = activeService;
       textFeedback(serviceHint, SERVICES[activeService].hint);
     });
-    connection.append(el('p', 'hint', '自动标记会发送停留阅读的正文；点词才生成释义，点「换个语境」才生成例句。请使用服务商的 Free 计划，脚本不能核验账户是否计费。'));
+    connection.append(el('p', 'hint', '自动标记发送当前正文，点词和例句分别按需请求。请确认账户使用免费计划；脚本无法核验是否收费。'));
     form.append(connection, savings, display, learning);
     const notice = el('p', 'error');
     notice.setAttribute('role', 'alert');
@@ -1683,7 +1670,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function cacheStatusText() {
     pruneCache();
     return cacheStorageFailed ? `本次已缓存 ${cache.size} 条；设备存储暂不可用，刷新后可能需要重新查询。` :
-      `已缓存 ${cache.size} 条结果，保留 7 天；最多 400 条。重复查看相同语境优先使用缓存。`;
+      `已缓存 ${cache.size} 条；保留 7 天，最多 400 条。相同语境优先用缓存。`;
   }
 
   function pauseAutomatic(message) {
@@ -2098,17 +2085,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     title.textContent = item.term;
     title.lang = 'en';
     reveal(title, 'content');
-    settingsButton.hidden = true;
+    settingsButton.hidden = false;
     body.replaceChildren(); body.scrollTop = 0;
     const entry = el('div', 'entry');
     entry.hidden = true;
     body.append(entry);
-    let picking = null;
-    if (tweet.node) {
-      picking = el('div', 'word-picking');
-      picking.append(el('span', '', '点原文可继续查词'), button('选词组', () => renderInlinePicker(tweet, 'range', item), 'button quiet'));
-      body.append(picking);
-    }
     const start = Number.isInteger(item.start) ? item.start : tweet.text.indexOf(item.term);
     const end = Number.isInteger(item.end) ? item.end : start + item.term.length;
     const pending = status('读取这个用法…');
@@ -2182,30 +2163,20 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         }
       }, 'button quiet');
       const actions = el('div', 'actions word-tools');
-      const more = el('div', 'word-more');
-      more.hidden = true;
-      const moreToggle = button('更多', () => {
-        const expanded = more.dataset.expanded !== 'true';
-        moreToggle.setAttribute('aria-expanded', String(expanded));
-        setDisclosure(more, expanded);
-      }, 'button quiet');
-      moreToggle.setAttribute('aria-expanded', 'false');
       actions.append(chineseToggle);
       if (result.certainty === 'clear') actions.append(exampleButton);
-      actions.append(moreToggle);
+      if (tweet.node) actions.append(button('选词组', () => renderInlinePicker(tweet, 'range', item), 'button quiet'));
+      body.append(actions);
       if (item.reason && result.certainty === 'clear') {
-        const why = el('details');
-        why.append(el('summary', '', '为什么标记'), el('p', 'hint', `${({ rare: '低频词', sense: '熟词新义', phrase: '搭配与用法' })[item.kind] || '值得留意'} · ${item.reason}`));
-        more.append(why);
+        const why = el('details', 'word-reason');
+        why.append(el('summary', '', '为什么标记'), el('p', 'hint', item.reason));
+        body.append(why);
       }
-      const extra = el('div', 'actions');
-      extra.append(button('自由选词', () => renderInlinePicker(tweet), 'button quiet'), button('设置', () => { void showSettings(); }, 'button quiet'));
-      more.append(extra);
-      body.append(actions, exampleHost, glossHelp.host, more);
+      body.append(exampleHost, glossHelp.host);
       reveal(actions, 'content');
     } catch (error) {
       if (isOpen && turn === revision) { pending.remove(); uiError(error, () => { void showWord(tweet, item); }); }
-    } finally { if (turn === revision) { if (picking) body.append(picking); body.removeAttribute('aria-busy'); positionWordPopup(); } }
+    } finally { if (turn === revision) { body.removeAttribute('aria-busy'); positionWordPopup(); } }
   }
 
   function readTweet(article) {

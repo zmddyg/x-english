@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { CONFIG_KEY, SELECTION, recommendationTerms, mount, openSettings, openWordMore, trigger, analyzeTweet, dialog, termButton, requests, requestCount, close } = require('./helpers');
+const { CONFIG_KEY, SELECTION, recommendationTerms, mount, openSettings, trigger, analyzeTweet, dialog, termButton, requests, requestCount, close } = require('./helpers');
 
 const richText = 'Her perspicacious rejoinder exposed his equivocation and punctured the prevailing complacency.';
 const richItems = ['perspicacious', 'rejoinder', 'equivocation', 'complacency'].map((term, index) => ({
@@ -45,7 +45,6 @@ test('a marking reason is available without filling the initial English word car
   await termButton(page).click();
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toHaveCount(1);
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toBeHidden();
-  await openWordMore(page);
   await dialog(page).getByText('为什么标记', { exact: true }).click();
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toBeVisible();
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'define']);

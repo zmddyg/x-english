@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { webkit, devices, expect } = require('@playwright/test');
-const { mount, dialog, launcher, close, trigger, pickWord, MANUAL_CONFIG, DEFINITION } = require('./helpers');
+const { mount, dialog, launcher, close, trigger, pickWord, selectText, MANUAL_CONFIG, DEFINITION } = require('./helpers');
 
 // Render the installation script itself, on local mock content. No credentials,
 // production X data, traces, or service traffic belong in these review assets.
@@ -69,6 +69,19 @@ async function shot(page, name) {
       await close(page);
       await expect(dialog(page)).toBeHidden();
       await context.close();
+    }
+    for (const width of [320, 390]) {
+      for (const colorScheme of ['light', 'dark']) {
+        const context = await browser.newContext({ ...devices['iPhone 13'], viewport: { width, height: 844 }, deviceScaleFactor: 1, colorScheme, reducedMotion: 'reduce' });
+        const page = await context.newPage();
+        await mount(page, { config: MANUAL_CONFIG, responses: { define: { certainty: 'clear', sense: 'a small concession to appease criticism',
+          definition: 'A small concession intended to make critics less dissatisfied.', chinese: '安抚批评者的小让步', partOfSpeech: 'phrase' } } });
+        await selectText(page, 'a sop to his critics');
+        await page.getByRole('button', { name: '查询选中的 a sop to his critics', exact: true }).tap();
+        await expect(dialog(page).locator('.entry-definition')).toBeVisible();
+        await shot(page, `phrase-${width}-${colorScheme}`);
+        await context.close();
+      }
     }
     fs.writeFileSync(path.join(destination, 'review-info.json'), `${JSON.stringify(report, null, 2)}\n`);
     console.log(`Saved ${report.captures.length} verified-bounds WebKit review frames.`);

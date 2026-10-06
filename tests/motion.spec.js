@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const {
   DEFINITION, EXAMPLE, mount, trigger, dialog, launcher, pickWord,
-  requestCount, requests, close, openSettings, scrollPage
+  requestCount, requests, close, openSettings, scrollPage, analyzeTweet, termButton
 } = require('./helpers');
 
 // Exercise native WebKit animations, including their finish/cancel lifecycle.
@@ -421,7 +421,7 @@ test('pressing a disclosure holds its arrow row still and touch expansion rotate
   expect(await requestCount(page)).toBe(0);
 });
 
-test('details and more expose reversible expansion without animating the toggle or duplicating lookup', async ({ page }) => {
+test('usage and direct recommendation reason expose reversible expansion without extra requests', async ({ page }) => {
   await mountWithMotion(page);
   await launcher(page).tap();
   await settleMotion(page);
@@ -437,18 +437,20 @@ test('details and more expose reversible expansion without animating the toggle 
   await expect(dialog(page).locator('[data-usage-summary]')).toBeHidden();
   expect((await motionsOfKind(page, 'collapse')).length).toBeGreaterThan(collapsed);
   await close(page);
-  await openWord(page);
+  await analyzeTweet(page);
+  await termButton(page).tap();
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await settleMotion(page);
   expanded = (await motionsOfKind(page, 'expand')).length;
   collapsed = (await motionsOfKind(page, 'collapse')).length;
-  const more = dialog(page).getByRole('button', { name: '更多', exact: true });
+  const more = dialog(page).getByText('为什么标记', { exact: true });
   await more.tap();
-  await expect(dialog(page).locator('.word-more')).toBeVisible();
+  await expect(dialog(page).locator('.word-reason .hint')).toBeVisible();
   expect((await motionsOfKind(page, 'expand')).length).toBeGreaterThan(expanded);
   await more.tap();
-  await expect(dialog(page).locator('.word-more')).toBeHidden();
+  await expect(dialog(page).locator('.word-reason .hint')).toBeHidden();
   expect((await motionsOfKind(page, 'collapse')).length).toBeGreaterThan(collapsed);
-  expect(await requestCount(page)).toBe(1);
+  expect(await requestCount(page)).toBe(2);
 });
 
 test('a deferred native details toggle cannot undo a quick open then close', async ({ page }) => {
