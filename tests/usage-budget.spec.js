@@ -20,7 +20,8 @@ async function metered(page, { ledger, config = { ...DEFAULT_CONFIG, autoPace: '
     if (ledger !== undefined) await page.evaluate(async ({ key, value }) => GM.setValue(key, value), { key: USAGE_KEY, value: ledger });
     if (options.beforeInject) await options.beforeInject(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.clock.install({ time: NOW });
+    // Start before the freeze target so transport latency cannot overtake it.
+    await page.clock.install({ time: new Date(NOW.getTime() - 60_000) });
     await page.clock.pauseAt(NOW);
   } });
 }

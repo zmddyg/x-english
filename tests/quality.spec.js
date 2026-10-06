@@ -17,7 +17,8 @@ async function automatic(page, options = {}) {
     if (beforeInject) await beforeInject(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const now = new Date('2026-10-04T12:00:00Z');
-    await page.clock.install({ time: now });
+    // Start before the freeze target so transport latency cannot overtake it.
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
     await page.clock.pauseAt(now);
   } });
 }

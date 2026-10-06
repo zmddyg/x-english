@@ -39,7 +39,8 @@ async function automaticArticle(page, extra = {}) {
     await centerArticleParagraph(page, 'p-contrition');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const now = new Date('2026-10-05T12:00:00Z');
-    await page.clock.install({ time: now });
+    // Start before the freeze target so transport latency cannot overtake it.
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
     await page.clock.pauseAt(now);
   } });
 }
@@ -582,7 +583,25 @@ test('replacing the whole article body keeps its session but retires the old par
   await tapArticleWord(page, '#p-contrition', 'contrition');
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
   expect((await requests(page))[0].input.tweet).toBe(SENTENCE);
-  await close(page);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  await dialog(page).evaluate(async panel => {
+    await Promise.allSettled(panel.getAnimations({ subtree: true }).map(animation => animation.finished));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  // The close button is already on screen. Use the real touch point instead
+  // of locator.click's scroll-into-view heuristic on a zero-height Shadow host.
+  // Check the hit target first; this is not a forced or programmatic click.
+  const point = await dialog(page).getByRole('button', { name: '关闭', exact: true }).evaluate(button => {
+    const r = button.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2;
+    const hit = button.getRootNode().elementFromPoint(x, y);
+    return { x, y, receivesTouch: hit === button || button.contains(hit), scroll: scrollY };
+  });
+  expect(point.receivesTouch).toBe(true);
+  expect(point.x).toBeGreaterThan(0); expect(point.x).toBeLessThan(390);
+  expect(point.y).toBeGreaterThan(0); expect(point.y).toBeLessThan(844);
+  await page.touchscreen.tap(point.x, point.y);
+  await expect(dialog(page)).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(point.scroll, 0);
   await expect(articleEntry(page)).toBeVisible();
   await expect(page.locator('.inline-hit')).toHaveCount(0);
 });

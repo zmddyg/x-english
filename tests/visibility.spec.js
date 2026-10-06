@@ -162,7 +162,7 @@ test('home has no pasted text workflow and returns directly to original word loo
 test('unrecognized markup offers re-detection without a removed paste fallback or request', async ({ page }) => {
   await mount(page, { beforeInject: page => page.locator('main').evaluate(el => { el.innerHTML = '<p>The timeline markup has changed.</p>'; }) });
   await launcher(page).click();
-  await expect(dialog(page).getByText('当前还没找到正文。等页面正文出现后，点「重新识别」。', { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText('还没找到正文。页面加载后可重新识别。', { exact: true })).toBeVisible();
   await expect(dialog(page).locator('textarea')).toHaveCount(0);
   await expect(dialog(page).getByText(/粘贴/)).toHaveCount(0);
   await dialog(page).getByRole('button', { name: '重新识别', exact: true }).click();

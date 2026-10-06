@@ -43,7 +43,8 @@ test('an old key without its endpoint is never attached to the new default servi
     config: { apiKey: 'orphaned-old-provider-key', automatic: true },
     beforeInject: async page => {
       const now = new Date('2026-10-05T12:00:00Z');
-      await page.clock.install({ time: now });
+      // Start before the freeze target so transport latency cannot overtake it.
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
       await page.clock.pauseAt(now);
     }
   });
