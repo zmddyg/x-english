@@ -191,6 +191,28 @@ test('reduced-motion switch reversals settle immediately and cancelling discards
   expect(await requestCount(page)).toBe(0);
 });
 
+for (const colorScheme of ['light', 'dark']) {
+  test(`${colorScheme} display switches keep visible thumb contrast in both states`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await mount(page, { config: displayConfig });
+    await launcher(page).tap();
+    await openSettings(page);
+    const phonetic = checkbox(page, '显示音标');
+    await phonetic.scrollIntoViewIfNeeded();
+    await phonetic.focus();
+    for (const checked of [true, false]) {
+      if (!checked) await page.keyboard.press('Space');
+      const state = await readSwitch(phonetic);
+      expect(state.checked).toBe(checked);
+      assertSwitchPosition(state);
+      expect(contrastRatio(state.track, state.thumb)).toBeGreaterThanOrEqual(3);
+      expect(state.animations).toBe(0);
+      await expect(phonetic).toBeFocused();
+    }
+    expect(await requestCount(page)).toBe(0);
+  });
+}
+
 test('forced colors keeps both switch states visible and keyboard operable without glass', async () => {
   // Forced colors are a Chromium accessibility check, not an iOS emulation claim.
   const browser = await chromium.launch(chromiumOptions(chromium));

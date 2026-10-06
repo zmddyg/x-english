@@ -190,6 +190,10 @@ test('a multiword idiom can show its type without displaying a generated whole-p
 });
 
 test('IPA and POS settings are independent, keep cached definitions, and persist across reload', async ({ page }) => {
+  // Two save/lookup cycles plus a reload exercise real mobile controls. CI
+  // traces exhausted the overall 20s budget before the final settings click;
+  // retain actionability checks and give this compound scenario its own budget.
+  test.slow();
   await mountDefinition(page);
   await lookup(page);
   await expect(dialog(page).locator('.word-phonetic')).toBeVisible();

@@ -2,7 +2,7 @@
 
 ## 0.15.0：先看清，再操作
 
-本轮把词名、读音标签、英文释义和操作区拉开层次。词名 21 px，释义 16 px，水平留白 18 px；玻璃提高遮蔽度，保留冷蓝紫的轻微透色。中文、例句、更多归成一条低对比操作区，每个入口至少 44 px 宽/高，当前展开状态使用浅底标识。设置按原有四组保留内容，增加分组间距；显示选项使用整行可点的开关，保留原生 checkbox 语义和保存/取消规则。
+本轮把词名、读音标签、英文释义和操作区拉开层次。词名 21 px，释义 16 px，水平留白 18 px；玻璃提高遮蔽度，保留冷蓝紫的轻微透色。词卡使用 94% 底色、控制页 97%，即使浏览器声明支持滤镜但实际没有模糊底图，也尽量减少后方文字干扰。中文、例句、更多归成一条低对比操作区，每个入口至少 44 px 宽/高，当前展开状态使用浅底标识。设置按原有四组保留内容，增加分组间距；显示选项使用整行可点的开关，保留原生 checkbox 语义和保存/取消规则。
 
 参考 [Apple Layout](https://developer.apple.com/design/human-interface-guidelines/layout) 的对齐与操作分组、[Materials](https://developer.apple.com/design/human-interface-guidelines/materials) 的文字可读性、[Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles) 的位置加颜色反馈，以及 [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) 对短促、可取消和高频操作克制的要求。这些原则转化为本项目 CSS，并非系统原生组件或 Liquid Glass 复刻。
 
@@ -86,7 +86,7 @@
 | --- | --- | --- |
 | 背景 | `#fdfdff` | `#242434` |
 | 正文 | `#272637` | `#f1f0fa` |
-| 次要说明 | `#615c73` | `#c7c3d9` |
+| 次要说明 | `#5c566f` | `#c7c3d9` |
 | 分隔线 | `#e1dfed` | `#424057` |
 | 补充内容底色 | `#efedf8` | `#343047` |
 | 操作强调 | `#555099` | `#cfc7ff` |

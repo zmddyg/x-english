@@ -366,12 +366,12 @@
     :host { all: initial; color-scheme: light dark;
       --paper: #f8f8fe; --ink: #27263a; --muted: #625e77; --line: #dddcea;
       --soft: #eeeef9; --accent: #5553a0; --accent-ink: #fff; --error: #a33729;
-      --action-well: rgb(108 103 173 / 7%); --switch-track: #a7a4b8; --switch-thumb: #fff;
+      --action-well: rgb(108 103 173 / 7%); --switch-track: #888498; --switch-on: #5553a0; --switch-thumb: #fff;
       --control-surface: rgb(255 255 255 / 30%); --control-input: rgb(242 241 249 / 64%);
       --control-button: rgb(255 255 255 / 48%); --control-border: rgb(107 99 139 / 15%);
       --control-inset: rgb(91 75 122 / 4%); --focus: #8c80b4;
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
-      --glass-panel: rgb(247 248 255 / 90%); --glass-word: rgb(251 251 255 / 84%);
+      --glass-panel: rgb(247 248 255 / 97%); --glass-word: rgb(251 251 255 / 94%);
       --glass-launcher: rgb(245 246 255 / 76%); --glass-border: rgb(255 255 255 / 44%);
       --glass-rim: rgb(255 255 255 / 85%); --glass-edge: rgb(94 88 123 / 12%);
       --glass-sheen: linear-gradient(145deg, rgb(255 255 255 / 38%), rgb(255 255 255 / 4%) 42%, rgb(151 149 223 / 8%));
@@ -451,7 +451,7 @@
        thumb's position, not color alone, distinguishes the two states. */
     .display-option input { appearance: none; -webkit-appearance: none; position: relative; display: inline-block; flex: none; width: 48px; height: 28px; min-height: 28px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 999px; background: var(--switch-track); box-shadow: inset 0 1px 2px var(--control-inset); cursor: pointer; }
     .display-option input::before { content: ''; position: absolute; width: 22px; height: 22px; top: 2px; left: 2px; border-radius: 50%; background: var(--switch-thumb); box-shadow: 0 1px 3px #0003; transition: transform .24s cubic-bezier(.2,.8,.2,1); }
-    .display-option input:checked { background: var(--accent); }
+    .display-option input:checked { background: var(--switch-on); }
     .display-option input:checked::before { transform: translateX(20px); }
     textarea { min-height: 110px; resize: vertical; }
     .form-actions { margin-top: 22px; }
@@ -513,7 +513,7 @@
     .control-form .form-actions .primary { flex: 1; }
     .control-home .primary, .control-form .primary { box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 3px 8px var(--control-inset); }
     .overlay.word-mode, .overlay.inline-mode {
-      --paper: #fdfdff; --ink: #272637; --muted: #615c73; --line: #e1dfed;
+      --paper: #fdfdff; --ink: #272637; --muted: #5c566f; --line: #e1dfed;
       --soft: #efedf8; --accent: #555099; --accent-ink: #fff;
       --glass-panel: rgb(255 255 255 / 95%);
     }
@@ -587,10 +587,10 @@
         --paper: #242330; --ink: #f0eef7; --muted: #c2bdcf; --line: #494255; --soft: #343043; --accent: #c9bced; --accent-ink: #2a2340; --error: #ffb4a6;
         --control-surface: rgb(255 255 255 / 4%); --control-input: rgb(12 11 19 / 24%);
         --control-button: rgb(255 255 255 / 8%); --control-border: rgb(218 213 246 / 13%);
-        --action-well: rgb(170 159 233 / 9%); --switch-track: #625d76; --switch-thumb: #fbfaff;
+        --action-well: rgb(170 159 233 / 9%); --switch-track: #625d76; --switch-on: #7869c2; --switch-thumb: #fbfaff;
         --control-inset: rgb(0 0 0 / 10%); --focus: #b9a7e5;
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
-        --glass-panel: rgb(29 29 44 / 92%); --glass-word: rgb(29 29 43 / 88%);
+        --glass-panel: rgb(29 29 44 / 97%); --glass-word: rgb(29 29 43 / 94%);
         --glass-launcher: rgb(36 35 53 / 78%); --glass-border: rgb(229 225 250 / 12%);
         --glass-rim: rgb(255 255 255 / 22%); --glass-edge: rgb(0 0 0 / 20%);
         --glass-sheen: linear-gradient(155deg, rgb(224 231 255 / 10%), rgb(255 255 255 / 1%) 38%, rgb(149 139 210 / 3%) 75%, rgb(236 226 255 / 5%));

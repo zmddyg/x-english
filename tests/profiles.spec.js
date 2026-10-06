@@ -52,6 +52,10 @@ test('a marking reason is available without filling the initial English word car
 });
 
 test('changing marking preference re-evaluates the same text and persists its threshold', async ({ page }) => {
+  // This checks three analyses across two complete settings/save round trips.
+  // The baseline CI trace reached the second save with <400ms of its total
+  // budget left; do not bypass real controls or relax the result assertions.
+  test.slow();
   const items = [...SELECTION.items, { term: 'apology', sense: 'a statement expressing regret', kind: 'rare', scope: 'general', confidence: .99, value: 1, reason: '比较常见，拓展模式下供自行判断。' }];
   await mount(page, { responses: { select: { items } } });
   await analyzeTweet(page);

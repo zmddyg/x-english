@@ -9,7 +9,9 @@
 
 <img src="docs/assets/word-dark.png" width="260" alt="贴近原文短语的无尖角词卡">
 
-[浅色界面](docs/assets/word-light.png) · [动效示意](docs/assets/motion.mp4) · [预览来源](docs/assets/README.md)
+[历史浅色示意](docs/assets/word-light.png) · [历史动效示意](docs/assets/motion.mp4) · [预览来源](docs/assets/README.md)
+
+上方保留的是 0.13.0 视觉示例。0.15.0 的真实脚本审阅图与动效由 [本轮草稿 PR](https://github.com/zmddyg/x-english/pull/1) 的 CI 生成，见对应运行的 `visual-review` 附件。
 
 ## 安装到 iPhone
 
