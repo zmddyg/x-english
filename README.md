@@ -4,7 +4,7 @@
 
 用于 **iPhone Safari** 的个人英语学习 userscript。在 X 和 IEEE Spectrum 阅读时，发现低频词、熟词新义和有用搭配，也能直接点原文查词。释义贴近原词显示，英文优先，中文与新例句按需展开。
 
-**[下载脚本 · 0.17.0](https://github.com/zmddyg/x-english/raw/refs/heads/main/x-english.user.js)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
+**[下载脚本 · 0.17.1](https://github.com/zmddyg/x-english/raw/refs/heads/main/x-english.user.js)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
 
 <img src="docs/assets/word-v0.17.0-light.png" height="420" alt="原文短语旁的紧凑词卡，提供英文释义、中文与换个语境"> <img src="docs/assets/launcher-v0.17.0-dark.png" height="420" alt="深色阅读页中的选词入口与玻璃快捷菜单">
 
@@ -18,7 +18,7 @@
 2. [下载 x-english.user.js](https://github.com/zmddyg/x-english/raw/refs/heads/main/x-english.user.js)，保存到该文件夹。文件名以 `.user.js` 结束；更新时替换同名文件。
 3. 在「设置 → App → Safari → 扩展」启用 Userscripts，允许访问 `x.com`。部分 iOS 版本省略「App」这一层。
 4. 用 Safari 打开 X，从页面菜单打开 Userscripts 弹窗，等脚本列表加载后刷新网页。
-5. 点左下角「⋯ → 设置」填写 AI 配置；在「⋯ → 阅读控制 → 运行状态」确认 **0.17.0**。入口和选词模式无需 Key，主动查词需要配置服务。
+5. 点左下角「⋯ → 设置」填写 AI 配置；在「⋯ → 阅读控制 → 运行状态」确认 **0.17.1**。入口和选词模式无需 Key，主动查词需要配置服务。
 
 **支持 X 推文、X 文章与 IEEE Spectrum 文章。** Spectrum 默认关闭：先允许 Userscripts 访问 `spectrum.ieee.org`，再在文章页点「启用助读 → 启用 Spectrum 试用」。之后可从「⋯ → 阅读控制」停用。脚本只在 Safari 网页中运行，其他网站和原生 App 不在支持范围内。
 

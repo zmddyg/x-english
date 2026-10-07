@@ -37,7 +37,8 @@ test('selection has no compulsory lesson; definition and same-sense example are 
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select']);
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: '展开译文', exact: true })).toHaveCount(0);
-  await termButton(page).click();
+  // Keep word activation on touch input, including the faster cached reopen.
+  await termButton(page).tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeHidden();
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'define']);
@@ -55,7 +56,7 @@ test('selection has no compulsory lesson; definition and same-sense example are 
   expect(calls[2].input).toMatchObject({ term: 'contrition', sense: DEFINITION.sense, definition: DEFINITION.definition });
   await close(page);
   await analyzeTweet(page);
-  await termButton(page).click();
+  await termButton(page).tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   const exampleButton = page.getByRole('button', { name: '换个语境', exact: true });
   if (await exampleButton.isVisible()) await exampleButton.click();
