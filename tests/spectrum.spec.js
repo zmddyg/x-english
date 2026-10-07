@@ -175,7 +175,7 @@ test('native lookup preserves original paragraphs and links and sends only the s
   await expect(page.locator('#prose-b a')).toHaveAttribute('href', '/reference');
   await close(page);
   await selectText(page, 'the reference', { selector: '#prose-b' });
-  await expect(page.getByRole('button', { name: /^查询选中的 / })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '查询选中的 the reference', exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(1);
 });
 

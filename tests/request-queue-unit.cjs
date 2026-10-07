@@ -10,7 +10,7 @@ const responses = source.slice(source.indexOf('  function rateLimitMessage('), s
 const ENDPOINT = 'https://example.test/api';
 const NOW = Date.parse('2026-10-06T12:00:00Z');
 
-function harness({ slowFlush = false } = {}) {
+function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, retrySeconds = 60 } = {}) {
   let now = NOW;
   let timerId = 0;
   const timers = new Map();
@@ -31,9 +31,12 @@ function harness({ slowFlush = false } = {}) {
     const jobs = new Map(), requestQueue = [], providerCooldowns = new Map(), cache = new Map();
     let activeRequest = null, manualStreak = 0, revision = 1, configEpoch = 0, isOpen = true;
     let autoPauseReason = '', usageStorageIssue = false, configReadFailed = false;
-    const config = {endpoint:'${ENDPOINT}', model:'mock'}, location = {origin:'https://x.com', pathname:'/home'};
+    const config = {endpoint:'${ENDPOINT}', model:'mock', glmRetrySeconds:${retrySeconds}}, location = {origin:'https://x.com', pathname:'/home'};
     const cacheReady = Promise.resolve(), usageReady = Promise.resolve(), sent = [], counted = [];
-    const platformEnabled = () => true, configError = () => '', automaticBudgetReached = () => false;
+    const platformEnabled = () => true, configError = () => '';
+    const automaticBudgetReached = () => counted.filter(item => item.automatic).length >= ${autoLimit};
+    let fastMode = ${fastMode};
+    const glmFastEnabled = () => fastMode, document = { visibilityState: 'visible' };
     const cacheKey = (task, data) => JSON.stringify([task,data]);
     const storageWrites = [];
     const updateHomeStatus = () => {}, recordTokenUsage = () => {};
@@ -50,6 +53,9 @@ function harness({ slowFlush = false } = {}) {
     ${responses}\n${scheduler}
     this.api = {model,sent,counted,jobs,cache,requestQueue,providerCooldowns,rememberCooldown,retryAfterSeconds,decodeResponse,storageWrites,
       getAutoPause:()=>autoPauseReason, clearAutoPause:()=>{autoPauseReason='';}, discardStaleRequests,
+      setFastMode:value=>{fastMode=value;discardStaleRequests();drainRequestQueue();},
+      setRetrySeconds:value=>{config.glmRetrySeconds=value;},
+      setVisibility:value=>{document.visibilityState=value;discardStaleRequests();drainRequestQueue();},
       move:()=>{revision++;discardStaleRequests();}, setPath:p=>{location.pathname=p;},
       finish:(index,body={ok:true})=>sent[index].resolve({status:200,responseText:JSON.stringify({choices:[{message:{content:JSON.stringify(body)}}]})})};
   `, sandbox);
@@ -331,4 +337,102 @@ test('actual daily quota remains an error after manual retry rather than a promi
   h.advance(120_000);
   await tick();
   assert.equal(h.sent.length, 2);
+});
+
+
+test('fast retry waiting frees the transport for another manual consumer and preserves coalescing', async () => {
+  const h = harness({ fastMode: true });
+  const first = submit(h, 'first');
+  await tick();
+  h.sent[0].resolve(failure(429, '1305', ''));
+  await tick();
+  const shared = submit(h, 'first');
+  const second = submit(h, 'second');
+  await tick();
+  assert.deepEqual(sentTerms(h), ['first', 'second']);
+  h.finish(1); await second;
+  h.advance(2000); await tick();
+  assert.deepEqual(sentTerms(h), ['first', 'second', 'first']);
+  h.finish(2);
+  await Promise.all([first, shared]);
+  assert.equal(h.counted.length, 3);
+  assert.equal(h.jobs.size, 0);
+  assert.equal(h.timerCount(), 0);
+});
+
+for (const stop of ['mode off', 'hidden']) {
+  test(`stopping a valid fast retry (${stop}) settles its original error and clears timers`, async () => {
+    const h = harness({ fastMode: true });
+    const result = submit(h, 'first').catch(error => error);
+    await tick();
+    h.sent[0].resolve(failure(429, '1305', ''));
+    await tick();
+    assert.equal(h.requestQueue.length, 1);
+    if (stop === 'mode off') h.setFastMode(false); else h.setVisibility('hidden');
+    const error = await result;
+    assert.match(error.message, /1305/);
+    assert.ok(!error.cancelled);
+    h.advance(10000); await tick();
+    assert.equal(h.sent.length, 1);
+    assert.equal(h.timerCount(), 0);
+    assert.equal(h.jobs.size, 0);
+  });
+}
+
+test('automatic retries cannot overrun the remaining automatic daily budget', async () => {
+  const h = harness({ fastMode: true, autoLimit: 2 });
+  const result = submit(h, 'paragraph', true).catch(error => error);
+  await tick();
+  h.sent[0].resolve(failure(429, '1305', '')); await tick();
+  h.advance(2000); await tick();
+  assert.equal(h.sent.length, 2);
+  h.sent[1].resolve(failure(429, '1305', '')); await tick();
+  const error = await result;
+  assert.match(error.message, /1305/);
+  h.advance(10000); await tick();
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.counted.filter(item => item.automatic).length, 2);
+  assert.equal(h.timerCount(), 0);
+});
+
+
+test('a retry whose deadline passes behind another active request settles without transmitting', async () => {
+  const h = harness({ fastMode: true, retrySeconds: 30 });
+  const first = submit(h, 'first').catch(error => error);
+  await tick();
+  h.sent[0].resolve(failure(429, '1305', '')); await tick();
+  const second = submit(h, 'second'); await tick();
+  assert.deepEqual(sentTerms(h), ['first', 'second']);
+  h.advance(31000); await tick();
+  const error = await first;
+  assert.match(error.message, /1305/);
+  h.finish(1); await second;
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.timerCount(), 0);
+});
+
+test('changing retry duration cannot extend the captured deadline of a waiting operation', async () => {
+  const h = harness({ fastMode: true, retrySeconds: 30 });
+  const first = submit(h, 'first').catch(error => error);
+  await tick();
+  h.sent[0].resolve(failure(429, '1305', 'Retry-After: 29\r\n')); await tick();
+  h.setRetrySeconds(120);
+  h.advance(29000); await tick();
+  assert.equal(h.sent.length, 2);
+  h.sent[1].resolve(failure(429, '1305', '')); await tick();
+  assert.match((await first).message, /1305/);
+  h.advance(90000); await tick();
+  assert.equal(h.sent.length, 2);
+});
+
+test('an already transmitted retry may return a useful result beyond its retry window', async () => {
+  const h = harness({ fastMode: true, retrySeconds: 30 });
+  const first = submit(h, 'first'); await tick();
+  h.sent[0].resolve(failure(429, '1305', 'Retry-After: 29\r\n')); await tick();
+  h.advance(29000); await tick();
+  h.advance(30000); await tick();
+  h.finish(1, { recovered: true });
+  assert.equal((await first).recovered, true);
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.cache.size, 1);
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.17.2
+// @version      0.18.0
 // @description  在 iPhone Safari 阅读 X 和 IEEE Spectrum 文章时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://x.com/*
@@ -31,14 +31,14 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.17.2';
+  const VERSION = '0.18.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
     groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
     custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, spectrumEnabled: false, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, serviceProfiles: {} };
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
@@ -174,6 +174,7 @@
         if (typeof saved.endpoint !== 'string' || !saved.endpoint.trim()) config.apiKey = '';
         if (!Object.prototype.hasOwnProperty.call(PROFILES, config.selectionProfile)) config.selectionProfile = DEFAULTS.selectionProfile;
         if (!['saving', 'standard'].includes(config.autoPace)) config.autoPace = DEFAULTS.autoPace;
+        if (![30, 60, 120].includes(config.glmRetrySeconds)) config.glmRetrySeconds = DEFAULTS.glmRetrySeconds;
         if (![0, 50, 100, 200, 500].includes(config.autoDailyLimit)) config.autoDailyLimit = DEFAULTS.autoDailyLimit;
         config.serviceProfiles = serviceProfiles(config.serviceProfiles);
       }
@@ -347,11 +348,13 @@
     return config.autoDailyLimit > 0 && usageState.tasks.automatic >= config.autoDailyLimit;
   }
 
-  function automaticDwellMs() { return config.autoPace === 'standard' ? DWELL_MS : 2400; }
+  function glmFastEnabled() { return config.glmFastMode && providerKind(config.endpoint) === 'zhipu'; }
+
+  function automaticDwellMs() { return glmFastEnabled() || config.autoPace === 'standard' ? DWELL_MS : 2400; }
 
   function automaticCooldownMs() {
     ensureUsageDay();
-    return config.autoPace === 'standard' || !usageState.lastAutomaticAt ? 0 : Math.max(0, 15000 - (Date.now() - usageState.lastAutomaticAt));
+    return glmFastEnabled() || config.autoPace === 'standard' || !usageState.lastAutomaticAt ? 0 : Math.max(0, 15000 - (Date.now() - usageState.lastAutomaticAt));
   }
 
   function usageSummaryText() {
@@ -525,8 +528,8 @@
     .control-home > .hint { margin: 12px 2px 18px; }
     .control-home > details { margin-top: 10px; padding: 4px 2px 0; }
     .control-form { display: flex; flex-direction: column; gap: 16px; }
-    .control-form select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-    .control-form option { background: var(--paper); color: var(--ink); }
+    .control-form select, .glm-fast-control select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+    .control-form option, .glm-fast-control option { background: var(--paper); color: var(--ink); }
     .control-group { padding: 18px 15px; }
     .control-group h3 { margin-bottom: 16px; font-size: 15px; font-weight: 650; letter-spacing: -.015em; color: var(--ink); }
     .control-group > .field:first-of-type { margin-top: 0; }
@@ -1510,6 +1513,20 @@
     if (usageSummary) textFeedback(usageSummary, usageSummaryText());
     const autoToggle = body.querySelector('[data-auto-toggle]');
     if (autoToggle) textFeedback(autoToggle, autoPauseReason || !config.automatic ? '恢复自动标记' : '暂停自动标记');
+    const fastToggle = body.querySelector('[name="glmFastMode"]');
+    if (fastToggle && !fastToggle.hasAttribute('data-saving')) {
+      fastToggle.checked = config.glmFastMode;
+      fastToggle.disabled = configState === '正在读取' || configReadFailed || providerKind(config.endpoint) !== 'zhipu';
+    }
+    const fastHint = body.querySelector('[data-glm-fast-hint]');
+    if (fastHint) textFeedback(fastHint, providerKind(config.endpoint) !== 'zhipu' ? '切换到智谱 API 后可用。' : '停留 1.2 秒开始筛选；临时繁忙时每隔约 2 秒继续尝试，成功就停。加试也计入用量，沿用每日自动上限。');
+    const retryField = body.querySelector('[data-glm-retry-duration]');
+    if (retryField) retryField.hidden = !glmFastEnabled();
+    const retryDuration = body.querySelector('[name="glmRetrySeconds"]');
+    if (retryDuration && !retryDuration.hasAttribute('data-saving')) {
+      retryDuration.value = String(config.glmRetrySeconds);
+      retryDuration.disabled = configState === '正在读取' || configReadFailed || !glmFastEnabled();
+    }
   }
 
   function showHome() {
@@ -1564,7 +1581,42 @@
     usageSummary.setAttribute('data-usage-summary', '');
     usageSummary.style.whiteSpace = 'pre-line';
     usageDetails.append(el('summary', '', '本机今日用量'), usageSummary, el('p', 'hint', '实际请求含失败，缓存不计；token 以服务返回为准，不代表账户余额。'));
-    home.append(detection, actions, readingHint, autoStatus, usageDetails, diagnostics);
+    const fastMode = el('div', 'glm-fast-control');
+    const fastLabel = el('label', 'display-option');
+    const fastToggle = el('input');
+    fastToggle.type = 'checkbox'; fastToggle.name = 'glmFastMode';
+    fastToggle.setAttribute('aria-describedby', 'glm-fast-hint');
+    const fastHint = el('p', 'hint');
+    fastHint.id = 'glm-fast-hint'; fastHint.setAttribute('data-glm-fast-hint', '');
+    fastLabel.append(el('span', '', 'GLM 高频模式'), fastToggle);
+    const retryField = el('label', 'field', '连续重试时长');
+    retryField.setAttribute('data-glm-retry-duration', '');
+    const retryDuration = el('select');
+    retryDuration.name = 'glmRetrySeconds';
+    retryDuration.setAttribute('aria-label', '连续重试时长');
+    for (const seconds of [30, 60, 120]) {
+      const option = el('option', '', `${seconds} 秒`); option.value = String(seconds); retryDuration.append(option);
+    }
+    retryField.append(retryDuration);
+    fastMode.append(fastLabel, fastHint, retryField);
+    async function saveFastPreference(input, key, value) {
+      input.disabled = true; input.setAttribute('data-saving', '');
+      await configReady;
+      try {
+        if (configReadFailed || providerKind(config.endpoint) !== 'zhipu') throw new Error('unavailable');
+        await GM.setValue(STORAGE_KEY, { ...config, [key]: value });
+        config[key] = value;
+        stopDwell(); discardStaleRequests(); drainRequestQueue();
+      } catch (_) {
+        if (input.isConnected) status('高频模式未能保存，请稍后再试。', true);
+      } finally {
+        input.removeAttribute('data-saving');
+        if (input.isConnected) updateHomeStatus();
+      }
+    }
+    fastToggle.addEventListener('change', () => { void saveFastPreference(fastToggle, 'glmFastMode', fastToggle.checked); });
+    retryDuration.addEventListener('change', () => { void saveFastPreference(retryDuration, 'glmRetrySeconds', Number(retryDuration.value)); });
+    home.append(detection, actions, readingHint, autoStatus, fastMode, usageDetails, diagnostics);
     if (platform.id === 'spectrum') {
       const pilot = el('p', 'hint', 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。');
       const enable = button(config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用', async () => {
@@ -1659,7 +1711,7 @@
     }
     dailyLimit.value = String(config.autoDailyLimit); limitField.append(dailyLimit);
     const savingsHint = el('p', 'hint');
-    const updateSavingsHint = () => { savingsHint.textContent = `${pace.value === 'saving' ? '自动标记至少间隔 15 秒。' : ''}达到上限仍可主动查词；按本机日期计数，不代表服务商余额。`; };
+    const updateSavingsHint = () => { savingsHint.textContent = `${glmFastEnabled() ? '总控页的 GLM 高频模式已开启，暂用 1.2 秒停留且不设 15 秒间隔。' : pace.value === 'saving' ? '自动标记至少间隔 15 秒。' : ''}达到上限仍可主动查词；按本机日期计数，不代表服务商余额。`; };
     updateSavingsHint(); pace.addEventListener('change', updateSavingsHint);
     savings.append(paceField, limitField, savingsHint, el('p', 'hint', cacheStatusText()));
     const display = el('section', 'control-group');
@@ -1743,7 +1795,7 @@
     form.append(notice, actions);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       const error = configError(next);
       if (error) { textFeedback(notice, error, 'error'); return; }
       drafts[providerKind(next.endpoint)] = fieldValues();
@@ -1967,7 +2019,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         if (error) reject(error); else resolve(response);
       };
       timer = setTimeout(() => {
-        finish(new Error('请求超时，自动标记已暂停。请稍后手动重试。'));
+        finish(Object.assign(new Error('请求超时，自动标记已暂停。请稍后手动重试。'), { transient: true }));
         try { handle?.abort(); } catch (_) { /* Best effort only. */ }
       }, 45000);
       const input = task === 'select' ? { ...data, selection: { profile: config.selectionProfile, minimumValue: PROFILES[config.selectionProfile].minimum, maxItems: selectionLimit(data.tweet) } } : { ...data };
@@ -1993,12 +2045,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
           data: JSON.stringify(payload), timeout: 45000, responseType: 'text',
           onload: response => finish(null, response),
-          onerror: () => finish(new Error('连接失败。请检查网络、API 地址和 Userscripts 网站权限。')),
-          ontimeout: () => finish(new Error('请求超时，请稍后手动重试。')),
+          onerror: () => finish(Object.assign(new Error('连接失败。请检查网络、API 地址和 Userscripts 网站权限。'), { transient: true })),
+          ontimeout: () => finish(Object.assign(new Error('请求超时，请稍后手动重试。'), { transient: true })),
           onabort: () => finish(Object.assign(new Error('请求已取消。'), { cancelled: true })),
         });
         if (handle && typeof handle.then === 'function') {
-          handle.then(response => finish(null, response), () => finish(new Error('连接失败。请检查网络、API 地址和扩展权限。')));
+          handle.then(response => finish(null, response), () => finish(Object.assign(new Error('连接失败。请检查网络、API 地址和扩展权限。'), { transient: true })));
         }
       } catch (_) { finish(new Error('无法发起请求。请确认脚本运行在 Userscripts 中，并已允许网站访问。')); }
     });
@@ -2210,55 +2262,124 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function rememberCooldown(response, provider, endpoint) {
     const businessCode = provider === 'zhipu' ? zhipuErrorCode(response) : '';
     if (Number(response?.status) !== 429 && !['1302', '1305'].includes(businessCode)) return;
-    // A finite Retry-After (seconds or HTTP date) takes precedence. No scheduled
-    // retry: this protects automatic screening only; deliberate manual requests
+    // Terminal failures retain a finite Retry-After (seconds or HTTP date).
+    // This cooldown protects automatic screening only; deliberate manual requests
     // remain available and are still serialized/coalesced by the same queue.
     const seconds = retryAfterSeconds(response) ?? 30;
     providerCooldowns.set(endpoint, Math.max(providerCooldowns.get(endpoint) || 0, Date.now() + seconds * 1000));
   }
 
+  // A retry returns to the shared queue with a due time; waiting never holds
+  // the only transport slot or sends another request for a retired word card.
+  let requestWakeTimer = null;
+
+  function definiteQuotaError(response) {
+    try {
+      const raw = response?.responseText ?? response?.response;
+      if (typeof raw !== 'string' || raw.length > 16384) return false;
+      const error = JSON.parse(raw)?.error;
+      const detail = [error?.message, error?.type, error?.code]
+        .filter(value => typeof value === 'string' || typeof value === 'number').join(' ').slice(0, 8192);
+      return /insufficient[_ -]?quota|quota[_ -]?exceeded|\b(?:tpd|rpd|daily|weekly|monthly|credit|balance)\b|(?:tokens?|requests?)\s*(?:per|\/)\s*(?:day|week|month)|每日|每天|日请求|周期|每周|每月|欠费|余额/i.test(detail);
+    } catch (_) { return false; }
+  }
+
+  function fastRetryDelay(job, response, error) {
+    if (!glmFastEnabled() || job.transport?.provider !== 'zhipu' ||
+      document.visibilityState !== 'visible' || !job.consumers.some(consumer => consumer.valid())) return null;
+    const automatic = !job.consumers.some(consumer => !consumer.automatic && consumer.valid());
+    if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) return null;
+    const status = Number(response?.status);
+    const code = zhipuErrorCode(response);
+    const after = retryAfterSeconds(response);
+    if (response) {
+      if (status < 400 || status === 401 || status === 403) return null;
+      if (code) {
+        if (code !== '1305' && !(code === '1302' && after !== null)) return null;
+      } else if (status === 429) {
+        if (after === null || definiteQuotaError(response)) return null;
+      } else if (![500, 502, 503, 504].includes(status)) return null;
+    } else if (!error?.transient) return null;
+    // Capture one deadline at the first eligible failure. Later failures and
+    // control changes cannot reset or extend this reading operation's window.
+    if (!job.retryUntil) job.retryUntil = Date.now() + config.glmRetrySeconds * 1000;
+    const delay = Math.max(2000, (after || 0) * 1000);
+    return Date.now() + delay < job.retryUntil ? delay : null;
+  }
+
   function discardStaleRequests() {
     for (let index = requestQueue.length - 1; index >= 0; index -= 1) {
       const job = requestQueue[index];
-      if (job.consumers.some(consumer => consumer.valid())) continue;
+      const valid = job.consumers.some(consumer => consumer.valid());
+      const retryStopped = job.retryError && (!glmFastEnabled() || document.visibilityState !== 'visible' || Date.now() >= job.retryUntil);
+      if (valid && !retryStopped) continue;
       requestQueue.splice(index, 1);
       if (jobs.get(job.key) === job) jobs.delete(job.key);
-      job.reject(cancelledRequest());
+      if (valid && retryStopped) {
+        pauseAutomatic(job.retryError.message);
+        job.reject(job.retryError);
+      } else job.reject(cancelledRequest());
     }
+    if (!requestQueue.length) { clearTimeout(requestWakeTimer); requestWakeTimer = null; }
+  }
+
+  function scheduleRetryExpiry() {
+    const deadline = Math.min(...requestQueue.map(job => job.retryUntil || Infinity));
+    if (Number.isFinite(deadline)) requestWakeTimer = setTimeout(drainRequestQueue, Math.max(0, deadline - Date.now()));
   }
 
   function drainRequestQueue() {
     discardStaleRequests();
-    if (activeRequest || !requestQueue.length) return;
+    clearTimeout(requestWakeTimer); requestWakeTimer = null;
+    if (!requestQueue.length) return;
+    if (activeRequest) { scheduleRetryExpiry(); return; }
+    const now = Date.now();
+    const ready = requestQueue.filter(job => !job.readyAt || job.readyAt <= now);
+    if (!ready.length) {
+      requestWakeTimer = setTimeout(drainRequestQueue, Math.max(0, Math.min(...requestQueue.map(job => job.readyAt)) - now));
+      return;
+    }
     const isManual = job => job.consumers.some(consumer => !consumer.automatic && consumer.valid());
     // Manual work wins, but an eligible automatic paragraph gets a turn after
     // three manual requests. There is never more than one provider call per tab.
-    const preferred = requestQueue.findIndex(job => manualStreak >= 3 ? !isManual(job) : isManual(job));
-    const job = requestQueue.splice(preferred < 0 ? 0 : preferred, 1)[0];
+    const job = ready.find(job => manualStreak >= 3 ? !isManual(job) : isManual(job)) || ready[0];
+    requestQueue.splice(requestQueue.indexOf(job), 1);
     activeRequest = job;
+    scheduleRetryExpiry();
     const automatic = !isManual(job);
     manualStreak = automatic ? 0 : manualStreak + 1;
     void (async () => {
+      let deferred = false;
+      let response = null;
       try {
         const cooling = automatic ? cooldownError(job.endpoint) : null;
         if (cooling) throw cooling;
         if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) throw cancelledRequest();
         recordRequestUsage(job.task, automatic);
         job.transport = requestCompletion(job.task, job.data);
-        const response = await job.transport.promise;
+        response = await job.transport.promise;
         if (job.epoch !== configEpoch) throw cancelledRequest();
-        rememberCooldown(response, job.transport.provider, job.endpoint);
         const result = validateResult(job.task, decodeResponse(response, job.transport.provider), job.data);
         await cachePut(job.key, result);
         job.resolve(result);
       } catch (error) {
-        if (!error.cancelled && job.epoch === configEpoch) pauseAutomatic(error.message);
-        job.reject(error);
+        const delay = !error.cancelled && job.epoch === configEpoch ? fastRetryDelay(job, response, error) : null;
+        if (delay !== null) {
+          job.retryError = error;
+          job.readyAt = Date.now() + delay;
+          job.transport = null;
+          requestQueue.push(job);
+          deferred = true;
+        } else {
+          if (response) rememberCooldown(response, job.transport?.provider, job.endpoint);
+          if (!error.cancelled && job.epoch === configEpoch) pauseAutomatic(error.message);
+          job.reject(error);
+        }
       } finally {
-        // Storage bookkeeping must not hold a finished/failed transport in the
-        // in-flight map and accidentally swallow an immediate manual retry.
+        // Keep shared consumers attached across retries, but release the actual
+        // transport immediately. Every attempt, including failure, is metered.
         void flushUsage();
-        if (jobs.get(job.key) === job) jobs.delete(job.key);
+        if (!deferred && jobs.get(job.key) === job) jobs.delete(job.key);
         if (activeRequest === job) activeRequest = null;
         drainRequestQueue();
       }
@@ -2749,6 +2870,27 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return previous?.end ?? null;
   }
 
+  const LOOKUP_CONTROLS = 'button,[role="button"],code,pre,input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+  const LOOKUP_LINKS = 'a,[role="link"]';
+
+  function spectrumProseLink(link, root) {
+    // Inline editorial links are part of Spectrum's prose. A link card, site
+    // control, download, or non-web action must retain its original behavior.
+    if (platform.id !== 'spectrum' || !articleSourceNodes.has(root) || !root.contains(link) ||
+      !link.matches('a[href]:not([download])') || link.closest(`${SPECTRUM_EXCLUDED},nav,figure,${LOOKUP_CONTROLS}`) ||
+      link.querySelector('p,li,blockquote,h1,h2,h3,h4,figure,button,input,textarea,select')) return false;
+    try { return /^https?:$/.test(new URL(link.href, location.href).protocol); }
+    catch (_) { return false; }
+  }
+
+  function lookupBarrier(element, root, allowProseLinks = true) {
+    if (element.closest(LOOKUP_CONTROLS)) return true;
+    for (let link = element.closest(LOOKUP_LINKS); link; link = link.parentElement?.closest(LOOKUP_LINKS)) {
+      if (!allowProseLinks || !spectrumProseLink(link, root)) return true;
+    }
+    return false;
+  }
+
   function selectableSpan(tweet, start, end, knownSnapshot = null) {
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > tweet.text.length) return false;
     const term = tweet.text.slice(start, end);
@@ -2763,7 +2905,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const first = start + snapshot.leading;
     const last = end + snapshot.leading;
     return !snapshot.segments.some(segment => segment.end > first && segment.start < last &&
-      segment.node.parentElement.closest('a,button,[role="button"],[role="link"],code,pre,input,textarea,select,[contenteditable]:not([contenteditable="false"])'));
+      lookupBarrier(segment.node.parentElement, tweet.node));
   }
 
   function freshLookup(lookup) {
@@ -2797,8 +2939,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (!selectableSpan(tweet, start, end)) return null;
     // A native range may include controls that are deliberately absent from our
     // text snapshot. Do not silently turn such a selection into a different one.
-    const fragment = range.cloneContents();
-    if (fragment.querySelector('a,button,[role="button"],[role="link"],code,pre,input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return null;
+    // Inspect original nodes: detached clones cannot prove that a link belongs
+    // to a recognized prose paragraph, and may omit a containing anchor.
+    if ([...tweet.node.querySelectorAll(`${LOOKUP_LINKS},${LOOKUP_CONTROLS}`)].some(node =>
+      range.intersectsNode(node) && lookupBarrier(node, tweet.node))) return null;
     return { article, tweet, item: { term: tweet.text.slice(start, end), sense: '', kind: 'manual', start, end } };
   }
 
@@ -2959,7 +3103,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const adjustment = rangeWithToken(state, token);
     const next = adjustment.chosen;
     if (!selectableSpan(state.tweet, next.start, next.end)) {
-      inlineNotice(state, next.end - next.start > 120 ? '请选 120 个字符以内的词或短语。' : '请只选正文里的词，不跨过链接或页面按钮。', true);
+      inlineNotice(state, next.end - next.start > 120 ? '请选 120 个字符以内的词或短语。' : platform.id === 'spectrum' ? '请只选正文里的词，不跨过网址、代码或页面按钮。' : '请只选正文里的词，不跨过链接或页面按钮。', true);
       return;
     }
     cancelRequest();
@@ -3171,7 +3315,9 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const last = snapshot.segments.find(segment => end > segment.start && end <= segment.end);
     if (!first || !last) return null;
     const covered = snapshot.segments.filter(segment => segment.end > start && segment.start < end);
-    if (covered.some(segment => segment.node.parentElement.closest('a,button,[role="button"],[role="link"],code,pre'))) return null;
+    // Outside an explicit reading session automatic marks must not cover a
+    // site's normal links. Native selection can still start a lookup session.
+    if (covered.some(segment => lookupBarrier(segment.node.parentElement, node, articleSessionActive()))) return null;
     const range = document.createRange();
     range.setStart(first.node, start - first.start);
     range.setEnd(last.node, end - last.start);
@@ -3527,13 +3673,14 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function pickArticleAtPoint(x, y, target) {
     if (!articleSessionActive() || moving || selectionActive() || performance.now() < suppressClickUntil) return false;
     const element = target instanceof Element ? target : target?.parentElement;
-    if (!element || element.closest('a,button,[role="link"],[role="button"],code,pre,input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return false;
+    if (!element || element.closest(LOOKUP_CONTROLS)) return false;
     let source = sourceForNode(element);
     if (!source && element.closest(platform.bodySelector + (platform.viewSelector ? ',' + platform.viewSelector : ''))) {
       // React may have just replaced a paragraph before the delayed scan.
       scan(); source = sourceForNode(element);
     }
     if (!source || readingKind(source) !== articleSession.kind || source.text.length > MAX_TEXT) return false;
+    if (lookupBarrier(element, source.node)) return false;
     const bounds = visiblePost(source);
     if (!bounds || x < bounds.view.left || x > bounds.view.right || y < bounds.view.top || y > bounds.view.bottom) return false;
     const snapshot = snapshotText(source.node);
@@ -3572,7 +3719,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
             event.preventDefault(); event.stopImmediatePropagation(); return;
           }
           // Blank space, an image, or a missed glyph never ends reading mode.
-          // Native links keep working; a URL change retires the session.
+          // Non-prose links keep working. Spectrum's inline prose links are
+          // selectable only in this explicit session; closing restores them.
         } else close({ restoreFocus: false });
       }
     }
@@ -3626,6 +3774,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   document.addEventListener('selectionchange', () => { updateNativeSelection(); stopDwell(); paintMarks(); considerCandidate(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' && isOpen && !articleSessionActive() && (currentView === 'word' || currentView === 'inline-picker')) close({ restoreFocus: false });
+    discardStaleRequests(); drainRequestQueue();
     stopDwell(); lastMotion = performance.now(); paintMarks(); considerCandidate();
   });
   window.addEventListener('popstate', () => { scan(); });

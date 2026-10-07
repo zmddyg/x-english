@@ -30,10 +30,10 @@
 | 统一入口、快捷菜单与长按 | `syncArticleEntry`、`activateLauncher`、`setLauncherMenu`、`cancelLauncherPress` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
 | 正文识别 | `platform`、`readTweet`、`readArticleSources`、`refreshSource` |
-| 原生与原文选词 | `readNativeLookup`、`selectableSpan`、`renderInlinePicker`、`currentTapHits` |
+| 原生与原文选词 | `readNativeLookup`、`selectableSpan`、`lookupBarrier`、`spectrumProseLink`、`renderInlinePicker`、`currentTapHits` |
 | 触摸和滚动 | `readingPress`、`onMotion`、`touchstart` / `touchend` 监听 |
 | 模型提示与校验 | `TASK_PROMPTS`、`validateResult`、`model` |
-| 请求和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`rememberCooldown`、`decodeResponse` |
+| 请求和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`fastRetryDelay`、`discardStaleRequests`、`rememberCooldown`、`decodeResponse` |
 | 语境缓存 | `cacheKey`、`canonicalCacheData`、`loadSavedCache`、`cachePut` |
 | 本机用量 | `ensureUsageDay`、`queueUsageWrite`、`recordRequestUsage` |
 
@@ -78,7 +78,7 @@ Spectrum 的 `spectrumEnabled` 默认 false，首次启用提示发送目的地�
 
 `jobs` 保留语境键的在途合并；`requestQueue` 只串行调度新请求，实际发送时才记账。手动任务优先；连续三个手动请求后允许一个仍有效的自动任务，自动可见性/停留条件优先于公平性。排队任务带消费者有效性检查（设置、页面 URL、当前视图、正文节点/文本）；已经发送的旧请求不因关闭卡片而中断，成功结果照常缓存。设置变更仍取消旧传输。
 
-0.16.1 起，退避只用于自动标记，按 endpoint 保存在当前标签页内存中；HTTP 429 或智谱 1302/1305 设置自动退避，Retry-After 接受数字秒数和 HTTP 日期，最大 7 天，无有效值时 30 秒。主动查询和手动重试不经过本地时间锁，仍使用单次并发和相同语境在途合并。不同端点不会继承旧服务的冷却；同端点改模型不会绕过冷却。不会调度自动重试，自动退避结束后仍需显式恢复自动标记。手动请求随时可发起，服务商仍可能返回繁忙、频率或额度错误；脚本不绕开这些服务端限制。缓存读取不受退避影响。多标签页仍不具备跨进程原子队列；不把它当作服务商硬配额。
+0.16.1 起，退避只用于自动标记，按 endpoint 保存在当前标签页内存中；HTTP 429 或智谱 1302/1305 设置自动退避，Retry-After 接受数字秒数和 HTTP 日期，最大 7 天，无有效值时 30 秒。主动查询和手动重试不经过本地时间锁，仍使用单次并发和相同语境在途合并。不同端点不会继承旧服务的冷却；同端点改模型不会绕过冷却。默认不调度自动重试；0.18.0 的 GLM 高频模式是显式开启的例外，见下节。最终失败后，自动退避结束仍需显式恢复自动标记。手动请求随时可发起，服务商仍可能返回繁忙、频率或额度错误；脚本不绕开这些服务端限制。缓存读取不受退避影响。多标签页仍不具备跨进程原子队列；不把它当作服务商硬配额。
 
 Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成式光学 AI](https://spectrum.ieee.org/generative-optical-ai-nature-ucla)、[光学反向传播](https://spectrum.ieee.org/backpropagation-optical-ai)。测试 fixture 使用自编文字，仅保留所需结构；这不等于已验证水合后的网页、登录状态、iPhone Safari 或真实服务商请求。
 
@@ -91,3 +91,13 @@ Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成
 移动页面水合会在正文后插入多个同名容器的推荐摘要，须排除 `.js-update-url`、`.infinite_scroll`、`.feature_post_full` 和 `.after_main_article_content`，以及广告、图注和推荐列表。`spectrumTitle` 只关联相同 `elid` 的分离标题；标题可手动查词，`autoEligible` 为 false。`refreshSource` 重验正文归属和标题编号，不能沿用被移动或更换归属的旧节点。
 
 `spectrum-structure.spec.js` 覆盖无桌面外壳、分离标题、推荐后加载、隐藏正文重新显示、编号变更和 opt-in；`feed-session.spec.js` 覆盖统一入口后的信息流连续选词。fixture 不保存公开文章全文，实页 HTML 仅用于本地结构核对。公开移动浏览器观察不是 iPhone Safari 实机验收。
+
+## 0.18.0 正文链接与可选加试
+
+`lookupBarrier` 统一选词范围与点击命中的排除规则。`spectrumProseLink` 只放行已识别 Spectrum 正文内的普通 HTTP(S) 行内链接；下载、特殊协议、导航、按钮、代码和含块级卡片内容的链接仍排除。Range 可以覆盖同段链接的文字；原文不拆 DOM，也不删除链接样式或地址。只有有效的原文选词会话确实命中文字时拦截点击，退出会话后恢复正常导航。X 的链接规则不变。
+
+`glmFastMode` 保存在现有配置中，默认 false；`glmFastEnabled` 还要求 endpoint 识别为智谱官方接口。开关与 30 / 60 / 120 秒的尝试时长选项只在 `showHome` 的阅读控制页，默认 60 秒，词卡结构不变。开启后 `automaticDwellMs` 使用 1.2 秒，`automaticCooldownMs` 不再施加节省模式的 15 秒间隔；自动标记开关、可见性和每日自动上限照常判断，原有 `autoPace` 不被覆写。
+
+`fastRetryDelay` 只对智谱的临时传输、超时、1305 与 500/502/503/504 等适用错误安排持续尝试。窗口从首次失败开始，使用当时所选的 30 / 60 / 120 秒，不随重试自行延长；默认 60 秒。每次失败后等待至少 2 秒，服务要求更久时遵守 `Retry-After`；1302 和未分类 429 必须带有效等待建议。下一次发送需仍在本轮时限内，排队时到期也不再发出。明确账户、认证、额度及成功响应格式错误不加试。已发出的请求不因到期而强制取消，仍可返回成功并缓存；最终失败进入原有错误显示和自动退避流程。
+
+任务通过 `readyAt` 回到串行队列，等候时释放网络位置，仍复用同语境任务及缓存；其他可发出的手动查询不被倒计时阻塞。每次真正发送才增加 `attempts` 和用量，自动加试仍检查每日自动上限。消费者有效性判断、页面可见性和模式开关阻止过期任务继续加试；已发出的请求可以完成并缓存，不回写过期界面。不增加并发、预取或服务切换。
