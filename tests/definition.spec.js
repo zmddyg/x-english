@@ -160,6 +160,77 @@ test('contextual inflection retains the supplied past-tense pronunciation and pa
   expect(calls[0].input.occurrence.before).toBe('Yesterday I ');
 });
 
+const SPOOF = {
+  certainty: 'clear', sense: 'a humorous imitation',
+  definition: 'A humorous imitation of a serious work or event.',
+  chinese: '恶搞；戏仿', chineseNote: '', phonetic: '/suːf/', partOfSpeech: 'noun'
+};
+
+for (const [term, phonetic] of [['spoof', '/suːf/'], ['Spoof', '/suf/'], ['spoof', '']]) {
+  test(`a dictionary-checked ${term} repairs ${phonetic || 'missing IPA'} without another request`, async ({ page }) => {
+    await mountDefinition(page, { text: `The comedian performed a ${term} of the speech.`, response: { ...SPOOF, phonetic } });
+    await lookup(page, term);
+    await expect(dialog(page).locator('.word-phonetic')).toHaveText('/spuːf/');
+    await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', '已按 Cambridge 词典核对');
+    await expect(dialog(page).locator('.entry-definition')).toHaveText(SPOOF.definition);
+    await expect(dialog(page).locator('.word-pos')).toHaveText('n.');
+    await revealChinese(page);
+    await expect(dialog(page).locator('.gloss-meaning')).toHaveText(SPOOF.chinese);
+    expect((await requests(page)).map(call => call.input.task)).toEqual(['define']);
+  });
+}
+
+test('an old cached spoof error is corrected on reload without discarding other definitions or requesting AI', async ({ page }) => {
+  await mountDefinition(page, { autoRespond: false });
+  await lookup(page);
+  await expect.poll(() => requestCount(page)).toBe(1);
+  await page.evaluate(value => window.__gm.respond(0, value), PARADIGM);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(PARADIGM.definition);
+  await close(page);
+  const text = 'The comedian performed a spoof of the speech.';
+  await replaceText(text)(page);
+  await lookup(page, 'spoof');
+  await expect.poll(() => requestCount(page)).toBe(2);
+  await page.evaluate(value => window.__gm.respond(1, value), SPOOF);
+  await expect(dialog(page).locator('.word-phonetic')).toHaveText('/spuːf/');
+  await page.evaluate(async () => {
+    const key = 'xenglish.cache.v1';
+    const saved = window.__gm.store()[key];
+    saved.entries.find(entry => JSON.parse(entry.key)[5].term === 'spoof').value.phonetic = '/suːf/';
+    await window.GM.setValue(key, saved);
+  });
+
+  await page.reload();
+  await replaceText(text)(page);
+  await inject(page);
+  await lookup(page, 'spoof');
+  await expect(dialog(page).locator('.word-phonetic')).toHaveText('/spuːf/');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(SPOOF.definition);
+  await close(page);
+  await replaceText(PARADIGM_TEXT)(page);
+  await lookup(page);
+  await expect(dialog(page).locator('.word-phonetic')).toHaveText(PARADIGM.phonetic);
+  await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', '由 AI 提供，未经词典核对');
+  expect(await requestCount(page)).toBe(0);
+  expect(await page.evaluate(() => window.__gm.store()['xenglish.cache.v1'].entries.length)).toBe(2);
+});
+
+test('the exact-form correction does not replace an inflected pronunciation', async ({ page }) => {
+  await mountDefinition(page, { text: 'The comedian spoofed the speech.', response: { ...SPOOF, phonetic: '/spuːft/', partOfSpeech: 'verb' } });
+  await lookup(page, 'spoofed');
+  await expect(dialog(page).locator('.word-phonetic')).toHaveText('/spuːft/');
+  await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', '由 AI 提供，未经词典核对');
+  expect(await requestCount(page)).toBe(1);
+});
+
+test('a phrase containing spoof does not inherit the single-word correction', async ({ page }) => {
+  await mountDefinition(page, { text: 'We watched a spoof comedy last night.', response: { ...SPOOF, phonetic: '/spuːf/', partOfSpeech: 'noun_phrase' } });
+  await lookup(page, 'spoof comedy');
+  await expect(dialog(page).locator('.word-phonetic')).toHaveCount(0);
+  await expect(dialog(page).locator('.word-pos')).toHaveText('名词短语');
+  expect(await requestCount(page)).toBe(1);
+});
+
 for (const [term, phonetic, expected, partOfSpeech, chinese] of [
   ['method', '[ˈmɛθəd]', '/ˈmɛθəd/', 'noun', '方法'],
   ['another', '/əˈnʌðɚ/', '/əˈnʌðɚ/', 'determiner', '另一个']
