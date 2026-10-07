@@ -24,10 +24,14 @@ requiring a backend or build step just to install it.
 - Article picking survives paragraphs, scrolling and temporarily hidden cards
   until explicitly closed or the article changes.
 - Keep each article pilot separately opt-in. Wikipedia is limited to English
-  article reading pages on `en.wikipedia.org` and `en.m.wikipedia.org`; exclude
+  article reading pages plus the curated Main Page prose on `en.wikipedia.org`
+  and `en.m.wikipedia.org`. Main Page sources are manual-only; exclude
   citations, references, infoboxes, navigation, editing and hidden sections.
   Only intercept eligible inline prose links during active word picking; keep
-  normal navigation and section controls working. Do not auto-expand or fetch
+  normal navigation and section controls working. After enabling Wikipedia, enter
+  original-text picking directly. An offscreen but identified article source
+  may start a Wikipedia reading session; no source must show a waiting/unsupported state,
+  not silently open reading control. Do not auto-expand or fetch
   hidden/full articles, or widen site matching to arbitrary websites.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
   sharing, budgets and manual retries. GLM fast mode is opt-in from reading
