@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.19.0
+// @version      0.19.1
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -33,7 +33,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.19.0';
+  const VERSION = '0.19.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -81,6 +81,8 @@
   const SPECTRUM_BODY = '.current_post_content .article_post--body-and-tags article .body-description, article .js-listicle-body:not(.js-update-url) > .body-description';
   const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.photo-caption,.minibios-group,.snark-line,[class^="rblad-"],[class*=" rblad-"],.around-the-web,.article__comments,.post-author-list,.read_also_posts,.js-update-url,.infinite_scroll,.feature_post_full,.after_main_article_content,aside,footer,header';
   const WIKIPEDIA_BODY = '#mw-content-text .mw-parser-output';
+  const WIKIPEDIA_MAIN_PROSE = '#mp-tfa,#mp-dyk,#mp-itn,#mp-otd,#mp-tfl';
+  const WIKIPEDIA_MAIN_EXCLUDED = '.hlist,.tfa-recent,.tfl-recent,.itn-footer,.thumbinner,.thumbcaption,[role="figure"],#mp-tfa-img,#mp-tfl-img,#mp-otd-img,.dyk-img,.itn-img';
   const WIKIPEDIA_EXCLUDED = 'table,nav,aside,footer,figure,.thumb,.gallery,.hatnote,.shortdescription,.ambox,.metadata,.toc,.toclimit,.reflist,.references,.mw-references-wrap,.refbegin,.navbox,.vertical-navbox,.sistersitebox,.portalbox,.authority-control,.catlinks,.mw-editsection,.reference,.mw-cite-backlink,.noprint,.mw-empty-elt,.mwe-math-element,math,.section-heading';
   const WIKIPEDIA_INLINE_EXCLUDED = '.reference,.mw-editsection,.mw-cite-backlink,.noprint,.mw-empty-elt';
   const platform = location.hostname === 'spectrum.ieee.org' ? {
@@ -93,7 +95,7 @@
   };
   const siteTrial = {
     spectrum: { key: 'spectrumEnabled', label: 'Spectrum', hint: 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。' },
-    wikipedia: { key: 'wikipediaEnabled', label: '维基百科', hint: '英文维基百科试用：支持已展开的正文和正文链接。' },
+    wikipedia: { key: 'wikipediaEnabled', label: '维基百科', hint: '英文维基百科试用：支持首页精选、新闻与词条正文，正文链接也能查词。' },
   }[platform.id] || null;
   const platformEnabled = () => !siteTrial || config[siteTrial.key];
   const ARTICLE = '[data-testid="tweet"], article, [role="article"]';
@@ -1508,7 +1510,8 @@
     if (count) textFeedback(count, articleCount ? `识别到 ${articleCount} 段文章正文` : `识别到 ${detectedCount} 条英文正文`);
     const hint = body.querySelector('[data-detection-hint]');
     const dwell = automaticDwellMs() / 1000;
-    if (hint) textFeedback(hint, !platformEnabled() ? '此站点尚未启用，启用后即可原文查词。' : !articleCount && !detectedCount ? platform.id === 'wikipedia' ? '请打开英文条目或展开章节，再点选词。' : '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
+    const wikipediaHome = platform.id === 'wikipedia' && wikipediaMainPage();
+    if (hint) textFeedback(hint, !platformEnabled() ? '此站点尚未启用，启用后即可原文查词。' : !articleCount && !detectedCount ? platform.id === 'wikipedia' ? '等待正文加载；折叠的章节需先展开。' : '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : wikipediaHome ? '首页支持原文点词，正文链接也能查。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
     const readingHint = body.querySelector('.reading-hint');
     if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点左下角「选词」后直接点原文，滚动后可继续选。');
     const diagnostics = body.querySelector('.diagnostics');
@@ -1520,7 +1523,7 @@
       textFeedback(pilotToggle, configReadFailed ? '请先在设置中修复读取问题' : `${platformEnabled() ? '停用' : '启用'}${label}试用`);
     }
     const autoState = body.querySelector('[data-auto-state]');
-    if (autoState) textFeedback(autoState, !platformEnabled() ? '启用后沿用当前服务与自动标记偏好。' : autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
+    if (autoState) textFeedback(autoState, !platformEnabled() ? '启用后沿用当前服务与自动标记偏好。' : wikipediaHome ? '首页仅主动查词，不自动筛选；词条仍沿用你的自动标记偏好。' : autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
     const usageSummary = body.querySelector('[data-usage-summary]');
     if (usageSummary) textFeedback(usageSummary, usageSummaryText());
     const autoToggle = body.querySelector('[data-auto-toggle]');
@@ -1562,7 +1565,7 @@
     detection.append(count, hint);
     const actions = el('div', 'actions');
     const resume = button(longformSources.length ? '在原文选词' : '返回阅读', () => {
-      const articleSource = getReadingSource();
+      const articleSource = entryReadingSource();
       if (articleSource) { open(articleSource, launcher); syncArticleEntry(); }
       else close();
     }, 'button primary');
@@ -1645,7 +1648,14 @@
         try { await GM.setValue(STORAGE_KEY, { ...config }); }
         catch (_) { config[siteTrial.key] = previous; enable.removeAttribute('data-saving'); if (isOpen && currentView === 'home') { status('设置未能保存，请稍后再试。', true); updateHomeStatus(); } return; }
         stopDwell(); discardStaleRequests();
-        if (isOpen && currentView === 'home') showHome();
+        if (isOpen && currentView === 'home') {
+          if (platform.id === 'wikipedia' && !previous) {
+            scan();
+            const source = entryReadingSource();
+            if (source) { open(source, launcher); syncArticleEntry(); return; }
+          }
+          showHome();
+        }
       });
       enable.setAttribute(`data-${platform.id}-toggle`, '');
       home.prepend(pilot, enable);
@@ -2711,13 +2721,18 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       node.closest('article')?.getAttribute('elid') === id && !node.closest(SPECTRUM_EXCLUDED)) || null;
   }
 
+  function wikipediaMainPage() {
+    try { return decodeURIComponent(location.pathname.slice(6)).replace(/ /g, '_') === 'Main_Page'; }
+    catch (_) { return false; }
+  }
+
   function wikipediaArticlePage() {
     if (!/^\/wiki\/[^/]+/.test(location.pathname)) return false;
     const query = new URLSearchParams(location.search);
     if ((query.has('action') && query.get('action') !== 'view') || ['diff', 'oldid', 'search', 'veaction'].some(key => query.has(key))) return false;
     let name;
     try { name = decodeURIComponent(location.pathname.slice(6)); } catch (_) { return false; }
-    if (/^(?:Special|Talk|User(?:_talk)?|Wikipedia(?:_talk)?|File(?:_talk)?|MediaWiki(?:_talk)?|Template(?:_talk)?|Help(?:_talk)?|Category(?:_talk)?|Portal(?:_talk)?|Draft(?:_talk)?|Module(?:_talk)?|Book(?:_talk)?|TimedText(?:_talk)?|Media|Topic):/i.test(name) || name === 'Main_Page') return false;
+    if (/^(?:Special|Talk|User(?:_talk)?|Wikipedia(?:_talk)?|File(?:_talk)?|MediaWiki(?:_talk)?|Template(?:_talk)?|Help(?:_talk)?|Category(?:_talk)?|Portal(?:_talk)?|Draft(?:_talk)?|Module(?:_talk)?|Book(?:_talk)?|TimedText(?:_talk)?|Media|Topic):/i.test(name)) return false;
     return ![...document.body.classList].some(value => /^ns--?\d+$/.test(value) && value !== 'ns-0') &&
       ![...document.body.classList].some(value => /^action-/.test(value) && value !== 'action-view');
   }
@@ -2754,6 +2769,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       const wikipedia = platform.id === 'wikipedia';
       if (wikipedia) {
         if (!wikipediaArticlePage() || !root.matches(WIKIPEDIA_BODY) || node.closest(WIKIPEDIA_EXCLUDED)) return false;
+        // Main Page is a collection of summaries, not a single article. Keep
+        // manual lookup inside its editorial modules, away from navigation,
+        // recent-article footers and image captions. Tables remain excluded.
+        if (wikipediaMainPage() && (!node.closest(WIKIPEDIA_MAIN_PROSE) || node.closest(WIKIPEDIA_MAIN_EXCLUDED))) return false;
         if (!root.contains(node) && wikipediaTitle(root) !== node) return false;
         if (root.contains(node) && wikipediaAuxiliarySection(node, root)) return false;
         if (node.querySelector('table,.mwe-math-element,math')) return false;
@@ -2809,7 +2828,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
           Boolean(node.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')) || /longform-header/.test(node.className);
         const scope = node === titleNode && platform.id !== 'x' ? (platform.id === 'spectrum' ? node.closest('article') : node.parentElement) : view;
         const source = { kind: 'article', node, text, container: root, scope, article: node, isTitle: node === titleNode,
-          url: location.origin + location.pathname, blockIndex: sources.length, heading, autoEligible: !heading };
+          url: location.origin + location.pathname, blockIndex: sources.length, heading,
+          autoEligible: !heading && !(platform.id === 'wikipedia' && wikipediaMainPage()) };
         sources.push(source); nodes.set(node, source);
       }
     }
@@ -3016,20 +3036,39 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return { article, tweet, item: { term: tweet.text.slice(start, end), sense: '', kind: 'manual', start, end } };
   }
 
+  // Starting a reading session does not need an on-screen paragraph. A known
+  // Wikipedia passage can seed the mode at the masthead; only visible words
+  // receive hit targets, and entering the mode never sends a model request.
+  function entryReadingSource() {
+    const visible = getReadingSource();
+    if (visible || platform.id !== 'wikipedia') return visible;
+    let heading = null;
+    for (const source of longformSources) {
+      const fresh = refreshSource(source);
+      if (!fresh) continue;
+      if (!fresh.heading) return fresh;
+      heading ||= fresh;
+    }
+    return heading;
+  }
+
   function syncArticleEntry() {
-    const source = getReadingSource();
+    const source = entryReadingSource();
     const articleMode = source?.kind === 'article';
     const reading = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
     const term = nativeLookup?.item.term;
     const active = articleSessionActive();
     const needsEnable = Boolean(siteTrial) && !platformEnabled();
-    const nextEntry = term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : articleMode ? 'article' : 'feed';
+    const unavailable = platform.id === 'wikipedia' && !needsEnable && !term && !active && !source
+      ? wikipediaArticlePage() ? '等待正文' : '此页不支持' : '';
+    const nextEntry = term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : unavailable || (articleMode ? 'article' : 'feed');
     const changed = launcher.getAttribute('data-xenglish-entry') !== nextEntry;
     launcher.hidden = !reading;
     launcherCore.hidden = !reading;
+    launcher.disabled = Boolean(unavailable);
     articleDock.hidden = !reading && launcherMenu.hidden;
     articleDock.toggleAttribute('data-article', articleMode);
-    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : needsEnable ? (platform.id === 'wikipedia' ? '启用维基百科助读' : '启用 IEEE Spectrum 助读') : active ? '继续原文选词' : articleMode ? '在文章原文中选词' : '在原文中选词');
+    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : needsEnable ? (platform.id === 'wikipedia' ? '启用维基百科助读' : '启用 IEEE Spectrum 助读') : active ? '继续原文选词' : unavailable || (articleMode ? '在文章原文中选词' : '在原文中选词'));
     if (changed) {
       launcher.setAttribute('data-xenglish-entry', nextEntry);
       if (term) {
@@ -3037,7 +3076,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         launcher.replaceChildren(el('span', '', '查词'), el('span', 'launcher-selection', `· ${term}`));
       } else {
         launcher.removeAttribute('data-xenglish-selection');
-        launcher.replaceChildren(el('span', 'launcher-mark', 'Aa'), el('span', '', needsEnable ? '启用助读' : active ? '选词中' : '选词'));
+        launcher.replaceChildren(el('span', 'launcher-mark', 'Aa'), el('span', '', needsEnable ? '启用助读' : active ? '选词中' : unavailable || '选词'));
       }
       if (!launcherMenuOpen && !launcherAnimations.length) reveal(launcher, 'feedback');
     }
@@ -3062,7 +3101,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       scan();
       updateNativeSelection();
       if (articleSessionActive()) { continueArticlePicking(); return; }
-      const articleSource = getReadingSource();
+      const articleSource = entryReadingSource();
+      if (!articleSource && platform.id === 'wikipedia' && platformEnabled()) return;
       open(articleSource, launcher);
       syncArticleEntry();
       return;
@@ -3144,7 +3184,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     title.textContent = rangeMode ? '选词组' : '原文查词';
     textFeedback(state.hint, rangeMode
       ? (!state.chosen ? (state.tweet.kind === 'article' ? '在同一段原文点两个词，选中它们之间的词组。' : '在原文点两个词，选中它们之间的词组。') : state.anchor === state.endpoint ? (state.tweet.kind === 'article' ? '再点同一段里的另一个词，连成词组。' : '再点另一个词，连成词组。') : '点外侧扩选，点选区内缩选。')
-      : state.tweet.kind === 'article' ? '点可见段落里的词；滚动后可以继续选。' : '点任意推文里的词；滚动或换推文后可以继续选。');
+      : platform.id === 'wikipedia' ? '点正文或蓝色链接里的词；滚动后可继续选。' : state.tweet.kind === 'article' ? '点可见段落里的词；滚动后可以继续选。' : '点任意推文里的词；滚动或换推文后可以继续选。');
     state.summary.hidden = !rangeMode;
     textFeedback(state.summary, state.chosen ? state.tweet.text.slice(state.chosen.start, state.chosen.end) : '还没有选词');
     state.confirm.hidden = !rangeMode;
