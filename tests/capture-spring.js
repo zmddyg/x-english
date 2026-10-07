@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { chromium, devices, expect } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, dialog, DEFAULT_CONFIG, launcher, enterPicking, termButton, openHome } = require('./helpers');
+const { mount, dialog, DEFAULT_CONFIG, launcher, enterPicking, termButton, openHome, scrollPage } = require('./helpers');
 
 // The real userscript is rendered on a simulated X post. All service responses
 // are mocked, including the phrase taken from the reported visual issue.
@@ -28,7 +28,7 @@ async function decorate(page) {
   await page.addStyleTag({ content: `
     body { background:#fff;color:#131419;font-size:18px;line-height:1.48; }
     header { height:62px;display:flex;align-items:center;font-size:17px;background:transparent; }
-    .lead-space { height:42px;padding:14px 18px;color:#858590;font-size:11px;letter-spacing:.08em; }
+    .lead-space { height:220px;padding:14px 18px;color:#858590;font-size:11px;letter-spacing:.08em; }
     article { background:transparent;padding:18px;border-color:#e9e9ef;min-height:0; }
     [data-testid="User-Name"] { display:flex;align-items:center;gap:11px;font-size:15px;line-height:1.35;margin-bottom:20px;color:inherit; }
     .preview-avatar { width:38px;height:38px;flex:none;border-radius:50%;background:linear-gradient(135deg,#617494,#b9a6c7);display:grid;place-items:center;color:white;font-size:15px;font-weight:600; }
@@ -59,7 +59,16 @@ async function decorate(page) {
 }
 
 async function prepare(page) {
-  await mount(page, { config: DEFAULT_CONFIG, responses: { select: SELECTION, define: DEFINITION }, beforeInject: decorate });
+  await mount(page, { config: DEFAULT_CONFIG, responses: { select: SELECTION, define: DEFINITION }, beforeInject: async page => {
+    await decorate(page);
+    // Removing repeated post controls changes which post starts closest to the
+    // viewport centre. Read the intended post before waiting for its real dwell.
+    const y = await page.locator('#tweet-a [data-testid="tweetText"]').evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return Math.max(0, Math.round(scrollY + rect.top + rect.height / 2 - innerHeight * .45));
+    });
+    await scrollPage(page, y);
+  } });
   await expect(termButton(page, PHRASE)).toBeVisible();
 }
 

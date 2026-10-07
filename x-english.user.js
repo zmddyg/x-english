@@ -2835,6 +2835,9 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const lookup = pressed || nativeLookup;
     pressedLookup = null;
     if (!lookup || !freshLookup(lookup)) {
+      // The fixed launcher survives page-body replacement. A deliberate press
+      // must see newly rendered prose even before the debounced scan runs.
+      scan();
       updateNativeSelection();
       if (articleSessionActive()) { continueArticlePicking(); return; }
       const articleSource = getReadingSource();

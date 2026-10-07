@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { MANUAL_CONFIG, SENTENCE, ZERO, mount, openSettings, openHome, dialog, launcher, analyzeTweet, termButton, requestCount } = require('./helpers');
+const { MANUAL_CONFIG, SENTENCE, ZERO, mount, openSettings, openHome, dialog, launcher, analyzeTweet, termButton, pickWord, requestCount, requests } = require('./helpers');
 
 const sentence = SENTENCE;
 
@@ -125,6 +125,29 @@ test('continues recognizing new tweets after the site replaces its body', async 
   await expect(launcher(page)).toBeVisible();
   await analyzeTweet(page, 'replacement');
   await expect(termButton(page)).toBeVisible();
+});
+
+test('the shared launcher rescans a replaced body before choosing its source in the same task', async ({ page }) => {
+  await mount(page);
+  await expect(launcher(page)).toBeVisible();
+  const replacement = 'A trenchant reply can clarify the whole discussion.';
+  const openedPicker = await page.evaluate(text => {
+    const replacementBody = document.createElement('body');
+    replacementBody.innerHTML = '<main style="padding-top:120px"><article data-testid="tweet" id="replacement"><div data-testid="tweetText" lang="en"></div></article></main>';
+    replacementBody.querySelector('[data-testid="tweetText"]').textContent = text;
+    document.body.replaceWith(replacementBody);
+    const shadow = document.querySelector('#xenglish-root').shadowRoot;
+    // Keep replacement and activation in one task: MutationObserver and its
+    // delayed scan must not run first and conceal stale-source entry behaviour.
+    shadow.querySelector('.launcher').click();
+    return shadow.querySelector('[role="dialog"]').classList.contains('inline-mode');
+  }, replacement);
+  expect(openedPicker).toBe(true);
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  expect(await requestCount(page)).toBe(0);
+  await pickWord(page, 'trenchant').tap();
+  await expect(dialog(page).getByRole('heading', { name: 'trenchant', exact: true })).toBeVisible();
+  expect((await requests(page))[0].input).toMatchObject({ task: 'define', tweet: replacement, term: 'trenchant' });
 });
 
 test('an unresponsive settings read does not hide the entry or prevent manual configuration', async ({ page }) => {
