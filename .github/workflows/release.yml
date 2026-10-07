@@ -37,19 +37,18 @@ jobs:
           cp x-english.user.js "$assets_dir/x-english.user.js"
           zip -j -q "$assets_dir/x-english-$version.zip" "$assets_dir/x-english.user.js"
 
-          if release="$(gh api "repos/$GH_REPO/releases/tags/$tag" 2>"$assets_dir/lookup-error")"; then
+          # The tag endpoint omits drafts, so include draft releases in the lookup.
+          release="$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate \
+            --jq ".[] | select(.tag_name == \"$tag\")")"
+          if [[ -n "$release" ]]; then
             if ! jq -e '.draft == true' <<<"$release" >/dev/null; then
               echo "Release $tag is already published; refusing to replace it." >&2
               exit 1
             fi
           else
-            if ! grep -q 'HTTP 404' "$assets_dir/lookup-error"; then
-              cat "$assets_dir/lookup-error" >&2
-              exit 1
-            fi
             gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" \
               --notes 'iPhone：下载 ZIP，在「文件」中轻点解压，再将 x-english.user.js 移入 Userscripts 文件夹，更新时替换同名文件。打开一次 Userscripts 扩展弹窗，等列表加载后刷新网页。'
-            release="$(gh api "repos/$GH_REPO/releases/tags/$tag")"
+            release="$(gh api "$(gh release view "$tag" --json apiUrl --jq .apiUrl)")"
           fi
 
           # A failed draft upload can be retried; published releases are immutable here.
