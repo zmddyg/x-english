@@ -1,9 +1,11 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.18.0
-// @description  在 iPhone Safari 阅读 X 和 IEEE Spectrum 文章时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
+// @version      0.19.0
+// @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
+// @match        https://en.wikipedia.org/*
+// @match        https://en.m.wikipedia.org/*
 // @match        https://x.com/*
 // @match        https://*.x.com/*
 // @match        https://twitter.com/*
@@ -31,14 +33,14 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.18.0';
+  const VERSION = '0.19.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
     groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
     custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
@@ -78,13 +80,22 @@
   // reviewed adapter and metadata permission; no generic whole-page fallback.
   const SPECTRUM_BODY = '.current_post_content .article_post--body-and-tags article .body-description, article .js-listicle-body:not(.js-update-url) > .body-description';
   const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.photo-caption,.minibios-group,.snark-line,[class^="rblad-"],[class*=" rblad-"],.around-the-web,.article__comments,.post-author-list,.read_also_posts,.js-update-url,.infinite_scroll,.feature_post_full,.after_main_article_content,aside,footer,header';
+  const WIKIPEDIA_BODY = '#mw-content-text .mw-parser-output';
+  const WIKIPEDIA_EXCLUDED = 'table,nav,aside,footer,figure,.thumb,.gallery,.hatnote,.shortdescription,.ambox,.metadata,.toc,.toclimit,.reflist,.references,.mw-references-wrap,.refbegin,.navbox,.vertical-navbox,.sistersitebox,.portalbox,.authority-control,.catlinks,.mw-editsection,.reference,.mw-cite-backlink,.noprint,.mw-empty-elt,.mwe-math-element,math,.section-heading';
+  const WIKIPEDIA_INLINE_EXCLUDED = '.reference,.mw-editsection,.mw-cite-backlink,.noprint,.mw-empty-elt';
   const platform = location.hostname === 'spectrum.ieee.org' ? {
     id: 'spectrum', label: 'IEEE Spectrum 文章试用', bodySelector: SPECTRUM_BODY, viewSelector: null, tweetSelector: null,
+  } : ['en.wikipedia.org', 'en.m.wikipedia.org'].includes(location.hostname) ? {
+    id: 'wikipedia', label: '英文维基百科试用', bodySelector: WIKIPEDIA_BODY, viewSelector: null, tweetSelector: null,
   } : {
     id: 'x', label: 'X', bodySelector: '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], main .x-article-body',
     viewSelector: '[data-testid="twitterArticleReadView"]', tweetSelector: '[data-testid="tweet"], article, [role="article"]',
   };
-  const platformEnabled = () => platform.id !== 'spectrum' || config.spectrumEnabled;
+  const siteTrial = {
+    spectrum: { key: 'spectrumEnabled', label: 'Spectrum', hint: 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。' },
+    wikipedia: { key: 'wikipediaEnabled', label: '维基百科', hint: '英文维基百科试用：支持已展开的正文和正文链接。' },
+  }[platform.id] || null;
+  const platformEnabled = () => !siteTrial || config[siteTrial.key];
   const ARTICLE = '[data-testid="tweet"], article, [role="article"]';
   const LONGFORM_BODY = '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], main .x-article-body';
   const LONGFORM_VIEW = '[data-testid="twitterArticleReadView"]';
@@ -174,7 +185,7 @@
         if (typeof saved.endpoint !== 'string' || !saved.endpoint.trim()) config.apiKey = '';
         if (!Object.prototype.hasOwnProperty.call(PROFILES, config.selectionProfile)) config.selectionProfile = DEFAULTS.selectionProfile;
         if (!['saving', 'standard'].includes(config.autoPace)) config.autoPace = DEFAULTS.autoPace;
-        if (![30, 60, 120].includes(config.glmRetrySeconds)) config.glmRetrySeconds = DEFAULTS.glmRetrySeconds;
+        if (![0, 30, 60, 120].includes(config.glmRetrySeconds)) config.glmRetrySeconds = DEFAULTS.glmRetrySeconds;
         if (![0, 50, 100, 200, 500].includes(config.autoDailyLimit)) config.autoDailyLimit = DEFAULTS.autoDailyLimit;
         config.serviceProfiles = serviceProfiles(config.serviceProfiles);
       }
@@ -1497,18 +1508,19 @@
     if (count) textFeedback(count, articleCount ? `识别到 ${articleCount} 段文章正文` : `识别到 ${detectedCount} 条英文正文`);
     const hint = body.querySelector('[data-detection-hint]');
     const dwell = automaticDwellMs() / 1000;
-    if (hint) textFeedback(hint, !articleCount && !detectedCount ? '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
+    if (hint) textFeedback(hint, !platformEnabled() ? '此站点尚未启用，启用后即可原文查词。' : !articleCount && !detectedCount ? platform.id === 'wikipedia' ? '请打开英文条目或展开章节，再点选词。' : '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
     const readingHint = body.querySelector('.reading-hint');
     if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点左下角「选词」后直接点原文，滚动后可继续选。');
     const diagnostics = body.querySelector('.diagnostics');
     if (diagnostics) textFeedback(diagnostics, diagnosticText());
-    const pilotToggle = body.querySelector('[data-spectrum-toggle]');
+    const pilotToggle = siteTrial && body.querySelector(`[data-${platform.id}-toggle]`);
     if (pilotToggle && !pilotToggle.hasAttribute('data-saving')) {
       pilotToggle.disabled = configState === '正在读取' || configReadFailed;
-      textFeedback(pilotToggle, configReadFailed ? '请先在设置中修复读取问题' : config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用');
+      const label = platform.id === 'spectrum' ? ' Spectrum ' : siteTrial.label;
+      textFeedback(pilotToggle, configReadFailed ? '请先在设置中修复读取问题' : `${platformEnabled() ? '停用' : '启用'}${label}试用`);
     }
     const autoState = body.querySelector('[data-auto-state]');
-    if (autoState) textFeedback(autoState, autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
+    if (autoState) textFeedback(autoState, !platformEnabled() ? '启用后沿用当前服务与自动标记偏好。' : autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
     const usageSummary = body.querySelector('[data-usage-summary]');
     if (usageSummary) textFeedback(usageSummary, usageSummaryText());
     const autoToggle = body.querySelector('[data-auto-toggle]');
@@ -1519,7 +1531,7 @@
       fastToggle.disabled = configState === '正在读取' || configReadFailed || providerKind(config.endpoint) !== 'zhipu';
     }
     const fastHint = body.querySelector('[data-glm-fast-hint]');
-    if (fastHint) textFeedback(fastHint, providerKind(config.endpoint) !== 'zhipu' ? '切换到智谱 API 后可用。' : '停留 1.2 秒开始筛选；临时繁忙时每隔约 2 秒继续尝试，成功就停。加试也计入用量，沿用每日自动上限。');
+    if (fastHint) textFeedback(fastHint, providerKind(config.endpoint) !== 'zhipu' ? '切换到智谱 API 后可用。' : '停留 1.2 秒开始筛选；临时失败后隔 0.3～0.5 秒再试，成功就停。服务要求等待时按它的时间来，加试也计入用量。');
     const retryField = body.querySelector('[data-glm-retry-duration]');
     if (retryField) retryField.hidden = !glmFastEnabled();
     const retryDuration = body.querySelector('[name="glmRetrySeconds"]');
@@ -1594,8 +1606,8 @@
     const retryDuration = el('select');
     retryDuration.name = 'glmRetrySeconds';
     retryDuration.setAttribute('aria-label', '连续重试时长');
-    for (const seconds of [30, 60, 120]) {
-      const option = el('option', '', `${seconds} 秒`); option.value = String(seconds); retryDuration.append(option);
+    for (const seconds of [30, 60, 120, 0]) {
+      const option = el('option', '', seconds ? `${seconds} 秒` : '持续尝试'); option.value = String(seconds); retryDuration.append(option);
     }
     retryField.append(retryDuration);
     fastMode.append(fastLabel, fastHint, retryField);
@@ -1617,9 +1629,9 @@
     fastToggle.addEventListener('change', () => { void saveFastPreference(fastToggle, 'glmFastMode', fastToggle.checked); });
     retryDuration.addEventListener('change', () => { void saveFastPreference(retryDuration, 'glmRetrySeconds', Number(retryDuration.value)); });
     home.append(detection, actions, readingHint, autoStatus, fastMode, usageDetails, diagnostics);
-    if (platform.id === 'spectrum') {
-      const pilot = el('p', 'hint', 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。');
-      const enable = button(config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用', async () => {
+    if (siteTrial) {
+      const pilot = el('p', 'hint', platform.id === 'wikipedia' ? `${siteTrial.hint}查词或自动标记时，只将当前段落发送给已配置的 AI，沿用现有缓存和额度，不提前分析整篇条目。` : `${siteTrial.hint}启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。`);
+      const enable = button('', async () => {
         enable.disabled = true;
         enable.setAttribute('data-saving', '');
         await configReady;
@@ -1628,14 +1640,14 @@
           if (isOpen && currentView === 'home') { status('已有设置读取失败，请先打开设置核对，不会覆盖已保存的服务和 Key。', true); updateHomeStatus(); }
           return;
         }
-        const previous = config.spectrumEnabled;
-        config.spectrumEnabled = !previous;
+        const previous = config[siteTrial.key];
+        config[siteTrial.key] = !previous;
         try { await GM.setValue(STORAGE_KEY, { ...config }); }
-        catch (_) { config.spectrumEnabled = previous; enable.removeAttribute('data-saving'); if (isOpen && currentView === 'home') { status('设置未能保存，请稍后再试。', true); updateHomeStatus(); } return; }
+        catch (_) { config[siteTrial.key] = previous; enable.removeAttribute('data-saving'); if (isOpen && currentView === 'home') { status('设置未能保存，请稍后再试。', true); updateHomeStatus(); } return; }
         stopDwell(); discardStaleRequests();
         if (isOpen && currentView === 'home') showHome();
       });
-      enable.setAttribute('data-spectrum-toggle', '');
+      enable.setAttribute(`data-${platform.id}-toggle`, '');
       home.prepend(pilot, enable);
     }
     body.append(home);
@@ -1795,7 +1807,7 @@
     form.append(notice, actions);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       const error = configError(next);
       if (error) { textFeedback(notice, error, 'error'); return; }
       drafts[providerKind(next.endpoint)] = fieldValues();
@@ -2293,17 +2305,18 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const code = zhipuErrorCode(response);
     const after = retryAfterSeconds(response);
     if (response) {
-      if (status < 400 || status === 401 || status === 403) return null;
+      if (status < 400 || status === 401 || status === 403 || definiteQuotaError(response)) return null;
       if (code) {
         if (code !== '1305' && !(code === '1302' && after !== null)) return null;
       } else if (status === 429) {
-        if (after === null || definiteQuotaError(response)) return null;
+        if (after === null) return null;
       } else if (![500, 502, 503, 504].includes(status)) return null;
     } else if (!error?.transient) return null;
-    // Capture one deadline at the first eligible failure. Later failures and
-    // control changes cannot reset or extend this reading operation's window.
-    if (!job.retryUntil) job.retryUntil = Date.now() + config.glmRetrySeconds * 1000;
-    const delay = Math.max(2000, (after || 0) * 1000);
+    // Capture the policy at the first eligible failure. Zero means keep trying
+    // while this operation remains current; it never starts parallel requests.
+    // Later failures or duration changes do not reset a captured finite window.
+    if (job.retryUntil === undefined) job.retryUntil = config.glmRetrySeconds === 0 ? Infinity : Date.now() + config.glmRetrySeconds * 1000;
+    const delay = Math.max(300 + Math.floor(Math.random() * 201), (after || 0) * 1000);
     return Date.now() + delay < job.retryUntil ? delay : null;
   }
 
@@ -2698,12 +2711,58 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       node.closest('article')?.getAttribute('elid') === id && !node.closest(SPECTRUM_EXCLUDED)) || null;
   }
 
+  function wikipediaArticlePage() {
+    if (!/^\/wiki\/[^/]+/.test(location.pathname)) return false;
+    const query = new URLSearchParams(location.search);
+    if ((query.has('action') && query.get('action') !== 'view') || ['diff', 'oldid', 'search', 'veaction'].some(key => query.has(key))) return false;
+    let name;
+    try { name = decodeURIComponent(location.pathname.slice(6)); } catch (_) { return false; }
+    if (/^(?:Special|Talk|User(?:_talk)?|Wikipedia(?:_talk)?|File(?:_talk)?|MediaWiki(?:_talk)?|Template(?:_talk)?|Help(?:_talk)?|Category(?:_talk)?|Portal(?:_talk)?|Draft(?:_talk)?|Module(?:_talk)?|Book(?:_talk)?|TimedText(?:_talk)?|Media|Topic):/i.test(name) || name === 'Main_Page') return false;
+    return ![...document.body.classList].some(value => /^ns--?\d+$/.test(value) && value !== 'ns-0') &&
+      ![...document.body.classList].some(value => /^action-/.test(value) && value !== 'action-view');
+  }
+
+  function wikipediaTitle(root) {
+    return root.matches(WIKIPEDIA_BODY) ? document.querySelector('h1#firstHeading') : null;
+  }
+
+  function wikipediaAuxiliarySection(node, root) {
+    // Covers Parsoid <section>, legacy flat Vector headings and Minerva's
+    // mf-section containers. Section identifiers are more stable than labels.
+    const auxiliary = /^(?:references?(?:_and_notes)?|notes?(?:_and_references)?|footnotes|citations|bibliography|sources|further_reading|external_links|see_also|works_cited|selected_bibliography|general_and_cited_references)$/i;
+    const headingOf = element => element.matches('h1,h2,h3,h4,h5,h6') ? element
+      : element.matches('.mw-heading') ? element.querySelector('h1,h2,h3,h4,h5,h6') : null;
+    const excludedHeading = heading => heading && auxiliary.test((heading.id || heading.querySelector('.mw-headline')?.id || '').replace(/ /g, '_'));
+    let level = 7;
+    for (let branch = node; branch && branch !== root; branch = branch.parentElement) {
+      for (let sibling = branch; sibling; sibling = sibling.previousElementSibling) {
+        const heading = headingOf(sibling);
+        if (!heading) continue;
+        const current = Number(heading.tagName.slice(1));
+        if (current >= level) continue;
+        level = current;
+        if (excludedHeading(heading)) return true;
+        if (level <= 2) break;
+      }
+      if (level <= 2) break;
+    }
+    return false;
+  }
+
   function articleBlockAllowed(node, root) {
-    if (platform.id === 'spectrum') {
-      if (!root.matches(SPECTRUM_BODY) || node.closest(SPECTRUM_EXCLUDED)) return false;
-      if (!root.contains(node) && spectrumTitle(root) !== node) return false;
-      // Never reveal or extract hidden/gated DOM. Ancestors matter as well as
-      // the paragraph itself; snapshotText only sees descendants.
+    if (platform.id !== 'x') {
+      const wikipedia = platform.id === 'wikipedia';
+      if (wikipedia) {
+        if (!wikipediaArticlePage() || !root.matches(WIKIPEDIA_BODY) || node.closest(WIKIPEDIA_EXCLUDED)) return false;
+        if (!root.contains(node) && wikipediaTitle(root) !== node) return false;
+        if (root.contains(node) && wikipediaAuxiliarySection(node, root)) return false;
+        if (node.querySelector('table,.mwe-math-element,math')) return false;
+      } else {
+        if (!root.matches(SPECTRUM_BODY) || node.closest(SPECTRUM_EXCLUDED)) return false;
+        if (!root.contains(node) && spectrumTitle(root) !== node) return false;
+      }
+      // Collapsed Minerva sections and paywalled Spectrum ancestors must not
+      // become sources until visible. Opening a section causes a fresh scan.
       for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
         if (ancestor.matches('[hidden],[aria-hidden="true"],[inert]') && ancestor !== modalBodyState?.node) return false;
         const style = getComputedStyle(ancestor);
@@ -2722,7 +2781,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function readArticleSources() {
     const sources = [];
     const nodes = new WeakMap();
-    const bodies = [...document.querySelectorAll(platform.bodySelector)];
+    const bodies = platform.id === 'wikipedia' && !wikipediaArticlePage() ? [] : [...document.querySelectorAll(platform.bodySelector)];
     // Some layouts use one component per paragraph. Keep the encompassing
     // rich-text body when present, rather than treating each child as an essay.
     const roots = bodies.filter(root => !root.parentElement?.closest(platform.bodySelector));
@@ -2731,22 +2790,24 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     }
     for (const root of roots) {
       if (root.closest('a,[role="link"],[data-testid="card.wrapper"],[data-testid="quoteTweet"],[contenteditable]:not([contenteditable="false"])')) continue;
-      const blocks = [...root.querySelectorAll('[data-block="true"],p,li,blockquote,h1,h2,h3,h4,[role="heading"]')];
+      const blockSelector = '[data-block="true"],p,li,blockquote,h1,h2,h3,h4,h5,h6,[role="heading"]';
+      const blocks = [...root.querySelectorAll(blockSelector)];
       const candidates = blocks.filter(node => articleBlockAllowed(node, root));
       // Draft blocks sometimes wrap a semantic p; li/blockquote can do so too.
       // Keep only the leaf prose unit, so a passage is never analyzed twice.
       // Excluded child paragraphs still disqualify their wrapper: a link card
       // must not reappear as one big source after its own text was filtered.
-      const leaves = candidates.filter(node => !blocks.some(other => other !== node && node.contains(other)));
-      const view = platform.id === 'spectrum' ? root : root.closest(LONGFORM_VIEW) || (root.matches('.x-article-body') ? root.closest('article') : null) || root;
-      const titleNode = platform.id === 'spectrum' ? spectrumTitle(root) : view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
-      if (titleNode && (platform.id !== 'spectrum' || articleBlockAllowed(titleNode, root)) && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
+      const leaves = candidates.filter(node => !node.querySelector(blockSelector));
+      const view = platform.id !== 'x' ? root : root.closest(LONGFORM_VIEW) || (root.matches('.x-article-body') ? root.closest('article') : null) || root;
+      const titleNode = platform.id === 'spectrum' ? spectrumTitle(root) : platform.id === 'wikipedia' ? wikipediaTitle(root)
+        : view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
+      if (titleNode && (platform.id === 'x' || articleBlockAllowed(titleNode, root)) && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
       for (const node of leaves) {
         const text = snapshotText(node).text;
         if (!/[a-zA-Z]/.test(text)) continue;
-        const heading = node === titleNode || node.matches('h1,h2,h3,h4,[role="heading"]') ||
-          Boolean(node.querySelector('h1,h2,h3,h4,[role="heading"]')) || /longform-header/.test(node.className);
-        const scope = platform.id === 'spectrum' && node === titleNode ? node.closest('article') : view;
+        const heading = node === titleNode || node.matches('h1,h2,h3,h4,h5,h6,[role="heading"]') ||
+          Boolean(node.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')) || /longform-header/.test(node.className);
+        const scope = node === titleNode && platform.id !== 'x' ? (platform.id === 'spectrum' ? node.closest('article') : node.parentElement) : view;
         const source = { kind: 'article', node, text, container: root, scope, article: node, isTitle: node === titleNode,
           url: location.origin + location.pathname, blockIndex: sources.length, heading, autoEligible: !heading };
         sources.push(source); nodes.set(node, source);
@@ -2767,7 +2828,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       source.url !== location.origin + location.pathname) return null;
     const scope = source.scope || source.container;
     if (!scope.contains(source.node) || (!source.isTitle && !source.container.contains(source.node)) ||
-      !articleBlockAllowed(source.node, platform.id === 'spectrum' ? source.container : scope)) return null;
+      !articleBlockAllowed(source.node, platform.id !== 'x' ? source.container : scope)) return null;
     const text = snapshotText(source.node).text;
     return /[a-zA-Z]/.test(text) ? { ...live, text } : null;
   }
@@ -2841,9 +2902,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       if (node.matches('script,style,button,[hidden],[aria-hidden="true"]')) return;
+      if (platform.id === 'wikipedia' && node.matches(WIKIPEDIA_INLINE_EXCLUDED)) return;
       const computed = getComputedStyle(node);
       if (computed.display === 'none' || computed.visibility === 'hidden') return;
-      if (platform.id === 'spectrum' && (node.hasAttribute('inert') || computed.visibility === 'collapse' ||
+      if (platform.id !== 'x' && (node.hasAttribute('inert') || computed.visibility === 'collapse' ||
         computed.contentVisibility === 'hidden' || Number(computed.opacity) === 0)) return;
       if (node.tagName === 'BR') { raw += '\n'; return; }
       for (const child of node.childNodes) visit(child);
@@ -2873,20 +2935,28 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   const LOOKUP_CONTROLS = 'button,[role="button"],code,pre,input,textarea,select,[contenteditable]:not([contenteditable="false"])';
   const LOOKUP_LINKS = 'a,[role="link"]';
 
-  function spectrumProseLink(link, root) {
-    // Inline editorial links are part of Spectrum's prose. A link card, site
-    // control, download, or non-web action must retain its original behavior.
-    if (platform.id !== 'spectrum' || !articleSourceNodes.has(root) || !root.contains(link) ||
-      !link.matches('a[href]:not([download])') || link.closest(`${SPECTRUM_EXCLUDED},nav,figure,${LOOKUP_CONTROLS}`) ||
-      link.querySelector('p,li,blockquote,h1,h2,h3,h4,figure,button,input,textarea,select')) return false;
-    try { return /^https?:$/.test(new URL(link.href, location.href).protocol); }
-    catch (_) { return false; }
+  function supportedArticleProseLink(link, root) {
+    // Editorial links are prose only inside a recognized article source. Site
+    // controls, citation anchors and downloads retain their native behavior.
+    if (platform.id === 'x' || !articleSourceNodes.has(root) || !root.contains(link) ||
+      !link.matches('a[href]:not([download])') ||
+      link.closest(`${platform.id === 'wikipedia' ? WIKIPEDIA_EXCLUDED : SPECTRUM_EXCLUDED},nav,figure,${LOOKUP_CONTROLS}`) ||
+      link.querySelector('p,li,blockquote,h1,h2,h3,h4,h5,h6,figure,button,input,textarea,select')) return false;
+    try {
+      const url = new URL(link.href, location.href);
+      if (!/^https?:$/.test(url.protocol)) return false;
+      if (platform.id === 'wikipedia') {
+        if (link.matches('.new,.mw-file-description,.external.autonumber') || /^#(?:cite|ref)[_-]/i.test(url.hash)) return false;
+        if ((url.searchParams.has('action') && url.searchParams.get('action') !== 'view') || url.searchParams.has('veaction')) return false;
+      }
+      return true;
+    } catch (_) { return false; }
   }
 
   function lookupBarrier(element, root, allowProseLinks = true) {
-    if (element.closest(LOOKUP_CONTROLS)) return true;
+    if (element.closest(LOOKUP_CONTROLS) || (platform.id === 'wikipedia' && element.closest(WIKIPEDIA_EXCLUDED))) return true;
     for (let link = element.closest(LOOKUP_LINKS); link; link = link.parentElement?.closest(LOOKUP_LINKS)) {
-      if (!allowProseLinks || !spectrumProseLink(link, root)) return true;
+      if (!allowProseLinks || !supportedArticleProseLink(link, root)) return true;
     }
     return false;
   }
@@ -2952,14 +3022,14 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const reading = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
     const term = nativeLookup?.item.term;
     const active = articleSessionActive();
-    const needsEnable = platform.id === 'spectrum' && !platformEnabled();
+    const needsEnable = Boolean(siteTrial) && !platformEnabled();
     const nextEntry = term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : articleMode ? 'article' : 'feed';
     const changed = launcher.getAttribute('data-xenglish-entry') !== nextEntry;
     launcher.hidden = !reading;
     launcherCore.hidden = !reading;
     articleDock.hidden = !reading && launcherMenu.hidden;
     articleDock.toggleAttribute('data-article', articleMode);
-    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : needsEnable ? '启用 IEEE Spectrum 助读' : active ? '继续原文选词' : articleMode ? '在文章原文中选词' : '在原文中选词');
+    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : needsEnable ? (platform.id === 'wikipedia' ? '启用维基百科助读' : '启用 IEEE Spectrum 助读') : active ? '继续原文选词' : articleMode ? '在文章原文中选词' : '在原文中选词');
     if (changed) {
       launcher.setAttribute('data-xenglish-entry', nextEntry);
       if (term) {
@@ -3103,7 +3173,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const adjustment = rangeWithToken(state, token);
     const next = adjustment.chosen;
     if (!selectableSpan(state.tweet, next.start, next.end)) {
-      inlineNotice(state, next.end - next.start > 120 ? '请选 120 个字符以内的词或短语。' : platform.id === 'spectrum' ? '请只选正文里的词，不跨过网址、代码或页面按钮。' : '请只选正文里的词，不跨过链接或页面按钮。', true);
+      inlineNotice(state, next.end - next.start > 120 ? '请选 120 个字符以内的词或短语。' : platform.id !== 'x' ? '请只选正文里的词，不跨过网址、代码或页面按钮。' : '请只选正文里的词，不跨过链接或页面按钮。', true);
       return;
     }
     cancelRequest();
@@ -3719,7 +3789,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
             event.preventDefault(); event.stopImmediatePropagation(); return;
           }
           // Blank space, an image, or a missed glyph never ends reading mode.
-          // Non-prose links keep working. Spectrum's inline prose links are
+          // Non-prose links keep working. Supported article prose links are
           // selectable only in this explicit session; closing restores them.
         } else close({ restoreFocus: false });
       }
@@ -3794,7 +3864,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     scheduled = true;
     setTimeout(() => { scheduled = false; scan(); }, 180);
   });
-  observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-testid', 'data-block', 'data-contents', 'contenteditable', 'lang', 'dir', 'class', 'style', 'hidden'] });
+  observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-testid', 'data-block', 'data-contents', 'contenteditable', 'lang', 'dir', 'class', 'style', 'hidden', 'aria-hidden', 'aria-expanded', 'inert', 'open'] });
   scan();
   void Promise.all([configReady, cacheReady, usageReady]).then(() => { updateHomeStatus(); paintMarks(); considerCandidate(); });
   }

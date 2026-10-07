@@ -11,6 +11,7 @@
 | `tests/*.spec.js` | 浏览器行为回归，模拟正文与 API |
 | `tests/fixture.html`、`tests/article-fixture.html` | 推文和文章结构样例，不是完整的已登录页面快照 |
 | `tests/spectrum-fixture.html`、`tests/spectrum-split-fixture.html` | Spectrum 桌面外壳与移动分离文章结构，均使用原创正文 |
+| `tests/wikipedia*.html`、`tests/wikipedia*.spec.js` | 英文维基正文、手机章节和链接选词的结构与行为回归 |
 | `tests/capture-*.js` | 使用实际脚本生成示意图和录像（`capture-review.js` 为 WebKit 视觉审阅矩阵） |
 | `scripts/check.js` | 语法、版本与文档链接检查 |
 | `docs/assets/` | 选入 Git 的少量示意图及来源说明 |
@@ -30,7 +31,8 @@
 | 统一入口、快捷菜单与长按 | `syncArticleEntry`、`activateLauncher`、`setLauncherMenu`、`cancelLauncherPress` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
 | 正文识别 | `platform`、`readTweet`、`readArticleSources`、`refreshSource` |
-| 原生与原文选词 | `readNativeLookup`、`selectableSpan`、`lookupBarrier`、`spectrumProseLink`、`renderInlinePicker`、`currentTapHits` |
+| 原生与原文选词 | `readNativeLookup`、`selectableSpan`、`lookupBarrier`、`supportedArticleProseLink`、`renderInlinePicker`、`currentTapHits` |
+| 英文维基的正文与辅助区 | `wikipediaArticlePage`、`wikipediaTitle`、`wikipediaAuxiliarySection`、`WIKIPEDIA_EXCLUDED` |
 | 触摸和滚动 | `readingPress`、`onMotion`、`touchstart` / `touchend` 监听 |
 | 模型提示与校验 | `TASK_PROMPTS`、`validateResult`、`model` |
 | 请求和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`fastRetryDelay`、`discardStaleRequests`、`rememberCooldown`、`decodeResponse` |
@@ -49,7 +51,7 @@
 
 ## 前端边界
 
-- 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点进入当前正文的选词会话；长按或 `⋯` 展开快捷菜单。原生选区优先查词，Spectrum 未启用时先显示启用引导。
+- 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点进入当前正文的选词会话；长按或 `⋯` 展开快捷菜单。原生选区优先查词，Spectrum 与英文维基未启用时先显示各自启用引导。
 - 快捷菜单的三个选项与主按钮共用 456 ms 的 WAAPI 时间轴，选项错开 18 ms 起步但同时停稳；中途反向使用当前播放位置，不创建另一套从头开始的动画。拖动、多指、滚动、pointercancel、关闭与切后台会取消长按计时。减少动态效果时直接完成状态切换。
 - 词卡与原文共享文档滚动坐标。上方词卡用底边锚定，展开时向上长；同一词不随滑动反复翻边。
 - `--anchor-x` 只负责缩放中心。没有尖角，但保留所查词高亮和约 10px 间距。
@@ -74,7 +76,7 @@
 
 `platform` 按精确 Spectrum 主机选择窄正文选择器；X 保留原有识别规则。Spectrum 段落输出同一个 source 结构，复用 Range、高亮、选词和词卡。正文重渲染仍必须经过 `refreshSource` 与节点身份校验。正文容器以外不做通用 `article p` 回退。
 
-Spectrum 的 `spectrumEnabled` 默认 false，首次启用提示发送目的地和段落范围；保存服务设置保留这个站点开关。宿主权限仍仅 X/Twitter 和 spectrum.ieee.org，没有全网匹配。
+Spectrum 的 `spectrumEnabled` 默认 false，首次启用提示发送目的地和段落范围；保存服务设置保留这个站点开关。当时的宿主权限仅 X/Twitter 和 spectrum.ieee.org；0.19.0 增加两个精确英文维基域名，仍没有全网匹配。
 
 `jobs` 保留语境键的在途合并；`requestQueue` 只串行调度新请求，实际发送时才记账。手动任务优先；连续三个手动请求后允许一个仍有效的自动任务，自动可见性/停留条件优先于公平性。排队任务带消费者有效性检查（设置、页面 URL、当前视图、正文节点/文本）；已经发送的旧请求不因关闭卡片而中断，成功结果照常缓存。设置变更仍取消旧传输。
 
@@ -94,10 +96,26 @@ Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成
 
 ## 0.18.0 正文链接与可选加试
 
+以下记录 0.18.0 的实现；0.19.0 的等待间隔与持续选项见下节。
+
 `lookupBarrier` 统一选词范围与点击命中的排除规则。`spectrumProseLink` 只放行已识别 Spectrum 正文内的普通 HTTP(S) 行内链接；下载、特殊协议、导航、按钮、代码和含块级卡片内容的链接仍排除。Range 可以覆盖同段链接的文字；原文不拆 DOM，也不删除链接样式或地址。只有有效的原文选词会话确实命中文字时拦截点击，退出会话后恢复正常导航。X 的链接规则不变。
 
 `glmFastMode` 保存在现有配置中，默认 false；`glmFastEnabled` 还要求 endpoint 识别为智谱官方接口。开关与 30 / 60 / 120 秒的尝试时长选项只在 `showHome` 的阅读控制页，默认 60 秒，词卡结构不变。开启后 `automaticDwellMs` 使用 1.2 秒，`automaticCooldownMs` 不再施加节省模式的 15 秒间隔；自动标记开关、可见性和每日自动上限照常判断，原有 `autoPace` 不被覆写。
 
 `fastRetryDelay` 只对智谱的临时传输、超时、1305 与 500/502/503/504 等适用错误安排持续尝试。窗口从首次失败开始，使用当时所选的 30 / 60 / 120 秒，不随重试自行延长；默认 60 秒。每次失败后等待至少 2 秒，服务要求更久时遵守 `Retry-After`；1302 和未分类 429 必须带有效等待建议。下一次发送需仍在本轮时限内，排队时到期也不再发出。明确账户、认证、额度及成功响应格式错误不加试。已发出的请求不因到期而强制取消，仍可返回成功并缓存；最终失败进入原有错误显示和自动退避流程。
 
-任务通过 `readyAt` 回到串行队列，等候时释放网络位置，仍复用同语境任务及缓存；其他可发出的手动查询不被倒计时阻塞。每次真正发送才增加 `attempts` 和用量，自动加试仍检查每日自动上限。消费者有效性判断、页面可见性和模式开关阻止过期任务继续加试；已发出的请求可以完成并缓存，不回写过期界面。不增加并发、预取或服务切换。
+任务通过 `readyAt` 回到串行队列，等候时释放网络位置，仍复用同语境任务及缓存；其他可发出的手动查询不被倒计时阻塞。每次真正发送才记录用量，自动加试仍检查每日自动上限。消费者有效性判断、页面可见性和模式开关阻止过期任务继续加试；已发出的请求可以完成并缓存，不回写过期界面。不增加并发、预取或服务切换。
+
+## 0.19.0 英文维基试用
+
+`platform` 增加精确主机 `en.wikipedia.org` 与 `en.m.wikipedia.org`，只接入英文词条阅读正文；不扩大到所有维基子域名或任意网页。`wikipediaEnabled` 默认 false，与 `spectrumEnabled` 分别保存在既有配置中；保存服务设置必须保留两个开关，升级不清空 Key 或缓存。阅读控制使用该站的启用说明与「启用维基百科试用」，不在词卡新增站点控件。
+
+适配限定 `#mw-content-text .mw-parser-output`，输出既有文章 source。`wikipediaArticlePage` 检查 `/wiki/` 词条路由，排除首页、命名空间及编辑、搜索、历史、差异和旧版本参数；`wikipediaAuxiliarySection` 排除参考文献、延伸阅读、外部链接等辅助章节。正文段落、列表、引用块以及文章标题和普通章节标题复用 Range、命中校验和连续选词；标题 `autoEligible` 为 false。带 `role="button"` 的手机章节标题保留原生开合，不截获其文字点击。
+
+只处理可见文字，手机折叠章节展开后再重新发现来源；不主动展开或抓取缺失正文。引文标记在文本快照中跳过，网页 DOM 不改写。信息框、表格、图注、导航、编辑操作和包含公式的段落不加入来源。来源刷新仍须校验所属正文与当前可见性，不能让收起章节的旧词卡覆盖新操作。
+
+`supportedArticleProseLink` 从原 `spectrumProseLink` 扩展普通正文链接规则：仅有效会话确实命中文字时拦截跳转，可纳入同段短语；退出会话后恢复导航。引文编号和页面操作保持原行为，不能把维基所有链接视为学习正文。维基同样使用现有节奏、7 天缓存、串行队列和每日自动上限，不因站点或章节增多而预取词义。
+
+结构依据来自 2026-10-07 读取的公开 [Cochlear implant](https://en.wikipedia.org/wiki/Cochlear_implant) 与 [Paradigm](https://en.wikipedia.org/wiki/Paradigm) HTML；后者核对桌面与手机布局。手机域名可能重定向至普通域名上的 Minerva 皮肤，适配兼顾现代 `section[data-mw-section-id]`、`.mw-heading` 与旧式 Vector / Minerva 章节结构。fixture 使用原创正文，不保存百科全文；这些结构核对不等于 iPhone Safari 实机验证。
+
+本版也更新 GLM 高频模式：临时失败后等待约 0.3–0.5 秒，服务要求更久时继续遵守等待建议；阅读控制增加「持续尝试」，不设固定截止时长。默认仍为 60 秒，也可选 30 / 120 秒。有时限的选项继续从首次失败计时；持续模式不靠重置短窗口来实现。两者都保留消费者有效性、页面可见性、明确错误分类和每日自动上限；成功后停止，不复制尚未完成的请求，不增加并发。当前操作说明见[GLM 高频模式](usage.md#glm-高频模式)。
