@@ -77,6 +77,8 @@ npm run dev -- --host 0.0.0.0 --port 4173
 
 ## 文档
 
+想了解它怎样识别正文、选词、省额度，以及这次开发走过哪些弯路，可读[技术原理与开发复盘](docs/how-it-works-and-retrospective.md)。
+
 | 使用 | 开发 |
 | --- | --- |
 | [安装、配置与排查](docs/usage.md) | [DOTS 交接](docs/dots-handoff.md) · [GitHub 同步](docs/github.md) |
