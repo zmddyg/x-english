@@ -1,8 +1,8 @@
 {
   "name": "x-english-userscript",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "private": true,
-  "description": "Personal iPhone Safari userscript for studying English while reading X.",
+  "description": "Personal iPhone Safari English reader for X, with IEEE Spectrum and English Wikipedia pilots.",
   "scripts": {
     "check": "node scripts/check.js",
     "test": "playwright test",

@@ -1,7 +1,8 @@
 # Working on X English
 
-This is a personal iPhone Safari userscript for learning English on X. The source
-and installation artifact is `x-english.user.js`; keep it self-contained, without
+This is a personal iPhone Safari userscript for learning English on X, with
+opt-in IEEE Spectrum and English Wikipedia article pilots. The source and
+installation artifact is `x-english.user.js`; keep it self-contained, without
 requiring a backend or build step just to install it.
 
 ## Start here
@@ -13,7 +14,7 @@ requiring a backend or build step just to install it.
 
 ## Preserve product behavior
 
-- Keep original X text intact. Use Range offsets and native highlights; do not
+- Keep original page text intact. Use Range offsets and native highlights; do not
   copy the paragraph into another word-picking panel.
 - Keep word cards on the document scrolling plane, preserving placement. Never
   animate `top`, `left`, `bottom`, or marker coordinates to follow scrolling.
@@ -22,10 +23,19 @@ requiring a backend or build step just to install it.
   transition; disclosure heights do not overshoot. Respect reduced motion.
 - Article picking survives paragraphs, scrolling and temporarily hidden cards
   until explicitly closed or the article changes.
+- Keep each article pilot separately opt-in. Wikipedia is limited to English
+  article reading pages on `en.wikipedia.org` and `en.m.wikipedia.org`; exclude
+  citations, references, infoboxes, navigation, editing and hidden sections.
+  Only intercept eligible inline prose links during active word picking; keep
+  normal navigation and section controls working. Do not auto-expand or fetch
+  hidden/full articles, or widen site matching to arbitrary websites.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
   sharing, budgets and manual retries. GLM fast mode is opt-in from reading
-  control only: serial requests, a fixed retry window (30/60/120 seconds,
-  default 60), provider wait times and daily automatic limits still apply. Do not add prefetching/provider fallback.
+  control only: serial requests, optional retry windows (30/60/120 seconds,
+  default 60) or explicit continuous retries. A retry waits 0.3–0.5 seconds after
+  eligible failure, longer when required by the provider. Stale/hidden consumers,
+  disabling the mode, non-retryable errors and daily automatic limits still stop
+  retries; never duplicate an active request or add prefetching/provider fallback.
 - Render model output as text, not HTML. Never commit real credentials, personal
   reading data, full test traces or local configuration.
 - Check 320 px, light/dark, shortened Safari viewports and accessibility modes.

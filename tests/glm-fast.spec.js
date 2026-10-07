@@ -15,6 +15,7 @@ async function setup(page, config = ZHIPU, beforeInject = null) {
     await page.clock.install({ time: new Date(NOW.getTime() - 60000) });
     await page.clock.pauseAt(NOW);
     await page.evaluate(() => {
+      Math.random = () => .5;
       const original = GM.xmlHttpRequest.bind(GM);
       const stats = window.__fastTransport = { active: 0, maximum: 0 };
       GM.xmlHttpRequest = options => {
@@ -38,27 +39,33 @@ async function lookup(page, term = 'apology') {
   await expect(dialog(page).getByRole('heading', { name: term, exact: true })).toBeVisible();
 }
 
-test('busy GLM retries every two seconds within one default sixty-second window and counts every send', async ({ page }) => {
+test('busy GLM retries in 400 ms after failures, remains serial, and stops at the captured sixty-second window', async ({ page }) => {
   await setup(page); await lookup(page);
-  for (let attempt = 0; attempt < 29; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     await reject(page, attempt);
-    await tick(page, 1999);
+    await tick(page, 399);
     expect(await requestCount(page)).toBe(attempt + 1);
     await tick(page, 2);
     expect(await requestCount(page)).toBe(attempt + 2);
     await expect(dialog(page).locator('.error')).toHaveCount(0);
   }
-  await reject(page, 29); await tick(page, 60000);
-  expect(await requestCount(page)).toBe(30);
+  // A pending request must not trigger extra sends, even after the retry
+  // window ends. Keep each transport below the separate 45 s timeout.
+  await tick(page, 35000); expect(await requestCount(page)).toBe(5);
+  await reject(page, 4); await tick(page, 401);
+  expect(await requestCount(page)).toBe(6);
+  await tick(page, 30000); expect(await requestCount(page)).toBe(6);
+  await reject(page, 5); await tick(page, 60000);
+  expect(await requestCount(page)).toBe(6);
   await expect(dialog(page).getByRole('alert')).toContainText('1305');
   await expect(dialog(page)).not.toContainText('PRIVATE_PROVIDER_TEXT');
-  expect(await page.evaluate(() => window.__gm.store()['xenglish.usage.v1'].tasks.define)).toBe(30);
+  expect(await page.evaluate(() => window.__gm.store()['xenglish.usage.v1'].tasks.define)).toBe(6);
   expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
 });
 
 test('a recovered request caches one result and does not alter the word-card controls', async ({ page }) => {
   await setup(page); await lookup(page);
-  await reject(page, 0); await tick(page, 2001); await respond(page, 1); await tick(page);
+  await reject(page, 0); await tick(page, 401); await respond(page, 1); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await expect(dialog(page).locator('.word-tools')).toContainText('查看中文');
   await expect(dialog(page).locator('.word-tools')).toContainText('选词组');
@@ -94,6 +101,7 @@ for (const [label, response] of [
   ['invalid parameter', failure('1214', { status: 500, after: '1' })],
   ['content filter', failure('1301', { after: '1' })],
   ['generic daily limit', failure('insufficient_quota', { after: '1', message: 'daily token quota exceeded' })],
+  ['quota reported with a server error', failure('', { status: 503, message: 'daily token quota exceeded' })],
   ['malformed successful JSON', { status: 200, responseText: 'not json' }],
   ['invalid completion', { status: 200, responseText: JSON.stringify({ choices: [{ message: { content: '{}' } }] }) }]
 ]) test(`fast mode does not repeat ${label}`, async ({ page }) => {
@@ -113,7 +121,7 @@ for (const transportError of ['network', 'server']) test(`${transportError} tran
   await setup(page); await lookup(page);
   if (transportError === 'network') await page.evaluate(() => window.__gm.fail(0));
   else await reject(page, 0, failure('', { status: 503 }));
-  await tick(page, 2001); expect(await requestCount(page)).toBe(2);
+  await tick(page, 401); expect(await requestCount(page)).toBe(2);
   await respond(page, 1); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
 });
@@ -128,8 +136,8 @@ test('changing words discards the old delayed retry and sends the new word immed
   expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
 });
 
-for (const action of ['hidden', 'navigation', 'source changed', 'close']) test(`${action} retires a delayed repeat`, async ({ page }) => {
-  await setup(page); await lookup(page); await reject(page, 0, failure('1305', { after: '10' })); await tick(page);
+for (const action of ['hidden', 'navigation', 'source changed', 'close']) test(`${action} retires a continuous delayed repeat`, async ({ page }) => {
+  await setup(page, { ...ZHIPU, glmRetrySeconds: 0 }); await lookup(page); await reject(page, 0, failure('1305', { after: '10' })); await tick(page);
   if (action === 'hidden') await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
   if (action === 'navigation') await page.evaluate(() => { history.pushState(null, '', '/elsewhere'); window.dispatchEvent(new Event('popstate')); });
   if (action === 'source changed') await page.locator('#tweet-a [data-testid="tweetText"]').evaluate(node => { node.textContent += ' This source has changed.'; });
@@ -149,7 +157,7 @@ test('a timed-out transport is aborted before retry and its late callback cannot
   await setup(page); await lookup(page);
   await tick(page, 45000);
   expect((await requests(page))[0].aborted).toBe(true);
-  await tick(page, 2001); expect(await requestCount(page)).toBe(2);
+  await tick(page, 401); expect(await requestCount(page)).toBe(2);
   await respond(page, 0, { ...DEFINITION, definition: 'Obsolete late transport output.' });
   await tick(page);
   await expect(dialog(page)).not.toContainText('Obsolete late transport output.');
@@ -163,7 +171,7 @@ test('automatic fast retries recover under saving pace and paint one cached sele
   await setup(page, { ...ZHIPU, automatic: true, autoPace: 'saving' });
   await tick(page, 1700);
   expect(await requestCount(page)).toBe(1);
-  await reject(page, 0); await tick(page, 1999);
+  await reject(page, 0); await tick(page, 399);
   expect(await requestCount(page)).toBe(1);
   await tick(page, 2);
   expect(await requestCount(page)).toBe(2);
@@ -188,7 +196,7 @@ test('an automatic fast retry stops exactly at the remaining daily allowance wit
     tokens: { input: 0, output: 0, total: 0 }, reported: 0
   })));
   await tick(page, 1700); expect(await requestCount(page)).toBe(1);
-  await reject(page, 0); await tick(page, 2001); expect(await requestCount(page)).toBe(2);
+  await reject(page, 0); await tick(page, 401); expect(await requestCount(page)).toBe(2);
   await reject(page, 1); await tick(page, 60000);
   expect(await requestCount(page)).toBe(2);
   expect(await recommendationTerms(page)).toEqual([]);
@@ -222,4 +230,22 @@ test('an expired waiting example stops showing loading while another inline look
   await respond(page, 2, { certainty: 'clear', chinese: '真诚的' }); await tick(page);
   await expect(dialog(page).locator('.gloss-help')).toContainText('真诚的');
   expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
+});
+
+
+test('continuous mode survives a wait longer than two minutes, retries quickly afterward, and stops on success', async ({ page }) => {
+  await setup(page, { ...ZHIPU, glmRetrySeconds: 0 }); await lookup(page);
+  await reject(page, 0, failure('1305', { after: '150' }));
+  await tick(page, 149999); expect(await requestCount(page)).toBe(1);
+  await tick(page, 2); expect(await requestCount(page)).toBe(2);
+  await reject(page, 1); await tick(page, 399);
+  expect(await requestCount(page)).toBe(2);
+  await tick(page, 2); expect(await requestCount(page)).toBe(3);
+  await respond(page, 2); await tick(page, 180000);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect(await requestCount(page)).toBe(3);
+  expect(await page.evaluate(() => window.__gm.store()['xenglish.usage.v1'].tasks.define)).toBe(3);
+  expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
+  await close(page); await lookup(page);
+  expect(await requestCount(page)).toBe(3);
 });

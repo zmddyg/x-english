@@ -10,7 +10,7 @@ const responses = source.slice(source.indexOf('  function rateLimitMessage('), s
 const ENDPOINT = 'https://example.test/api';
 const NOW = Date.parse('2026-10-06T12:00:00Z');
 
-function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, retrySeconds = 60 } = {}) {
+function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, retrySeconds = 60, random = .5 } = {}) {
   let now = NOW;
   let timerId = 0;
   const timers = new Map();
@@ -19,7 +19,7 @@ function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, re
     static now() { return now; }
   }
   const sandbox = {
-    Date: ClockDate, URL,
+    Date: ClockDate, URL, Math: Object.assign(Object.create(Math), { random: () => random }),
     setTimeout(callback, delay = 0) {
       const id = ++timerId;
       timers.set(id, { callback, deadline: now + Number(delay) });
@@ -351,7 +351,7 @@ test('fast retry waiting frees the transport for another manual consumer and pre
   await tick();
   assert.deepEqual(sentTerms(h), ['first', 'second']);
   h.finish(1); await second;
-  h.advance(2000); await tick();
+  h.advance(400); await tick();
   assert.deepEqual(sentTerms(h), ['first', 'second', 'first']);
   h.finish(2);
   await Promise.all([first, shared]);
@@ -384,7 +384,7 @@ test('automatic retries cannot overrun the remaining automatic daily budget', as
   const result = submit(h, 'paragraph', true).catch(error => error);
   await tick();
   h.sent[0].resolve(failure(429, '1305', '')); await tick();
-  h.advance(2000); await tick();
+  h.advance(400); await tick();
   assert.equal(h.sent.length, 2);
   h.sent[1].resolve(failure(429, '1305', '')); await tick();
   const error = await result;
@@ -415,9 +415,9 @@ test('changing retry duration cannot extend the captured deadline of a waiting o
   const h = harness({ fastMode: true, retrySeconds: 30 });
   const first = submit(h, 'first').catch(error => error);
   await tick();
-  h.sent[0].resolve(failure(429, '1305', 'Retry-After: 29\r\n')); await tick();
+  h.sent[0].resolve(failure(429, '1305', 'Retry-After: 29.8\r\n')); await tick();
   h.setRetrySeconds(120);
-  h.advance(29000); await tick();
+  h.advance(29800); await tick();
   assert.equal(h.sent.length, 2);
   h.sent[1].resolve(failure(429, '1305', '')); await tick();
   assert.match((await first).message, /1305/);
@@ -435,4 +435,101 @@ test('an already transmitted retry may return a useful result beyond its retry w
   assert.equal((await first).recovered, true);
   assert.equal(h.sent.length, 2);
   assert.equal(h.cache.size, 1);
+});
+
+for (const [random, delay] of [[0, 300], [.999, 500]]) {
+  test(`fast mode waits ${delay} ms at the jitter boundary and never duplicates a pending transport`, async () => {
+    const h = harness({ fastMode: true, random });
+    const pending = submit(h, 'first'); await tick();
+    h.advance(3000); await tick();
+    assert.equal(h.sent.length, 1);
+    h.sent[0].resolve(failure(429, '1305', '')); await tick();
+    h.advance(delay - 1); await tick();
+    assert.equal(h.sent.length, 1);
+    h.advance(1); await tick();
+    assert.equal(h.sent.length, 2);
+    h.advance(3000); await tick();
+    assert.equal(h.sent.length, 2);
+    h.finish(1); await pending;
+    assert.equal(h.counted.length, 2);
+    assert.equal(h.timerCount(), 0);
+  });
+}
+
+test('continuous retries wait for provider advice beyond finite windows, then recover and reuse the cache', async () => {
+  const h = harness({ fastMode: true, retrySeconds: 0 });
+  const pending = submit(h, 'first'); await tick();
+  h.sent[0].resolve(failure(429, '1305', 'Retry-After: 150\r\n')); await tick();
+  h.advance(149999); await tick();
+  assert.equal(h.sent.length, 1);
+  h.advance(1); await tick();
+  assert.equal(h.sent.length, 2);
+  h.sent[1].resolve(failure(429, '1305', '')); await tick();
+  h.advance(400); await tick();
+  assert.equal(h.sent.length, 3);
+  h.finish(2, { recovered: true });
+  assert.equal((await pending).recovered, true);
+  assert.equal((await submit(h, 'first')).recovered, true);
+  assert.equal(h.sent.length, 3);
+  assert.equal(h.counted.length, 3);
+  assert.equal(h.timerCount(), 0);
+});
+
+test('continuous waiting creates no infinite expiry timer while another manual request owns the transport', async () => {
+  const h = harness({ fastMode: true, retrySeconds: 0 });
+  let current = true;
+  const first = submit(h, 'first', false, () => current).catch(error => error);
+  await tick();
+  h.sent[0].resolve(failure(429, '1305', '')); await tick();
+  const second = submit(h, 'second'); await tick();
+  h.advance(180000); await tick();
+  assert.deepEqual(sentTerms(h), ['first', 'second']);
+  assert.equal(h.timerCount(), 0);
+  current = false; h.discardStaleRequests();
+  assert.equal((await first).cancelled, true);
+  h.finish(1); await second;
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.timerCount(), 0);
+});
+
+test('continuous automatic retries still stop at the daily automatic budget', async () => {
+  const h = harness({ fastMode: true, retrySeconds: 0, autoLimit: 2 });
+  const pending = submit(h, 'paragraph', true).catch(error => error);
+  await tick();
+  h.sent[0].resolve(failure(429, '1305', '')); await tick();
+  h.advance(400); await tick();
+  h.sent[1].resolve(failure(429, '1305', '')); await tick();
+  assert.match((await pending).message, /1305/);
+  h.advance(180000); await tick();
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.counted.filter(item => item.automatic).length, 2);
+  assert.equal(h.timerCount(), 0);
+});
+
+test('switching to continuous cannot extend an already captured finite window', async () => {
+  const h = harness({ fastMode: true, retrySeconds: 30 });
+  const pending = submit(h, 'first').catch(error => error); await tick();
+  h.sent[0].resolve(failure(429, '1305', 'Retry-After: 29.8\r\n')); await tick();
+  h.setRetrySeconds(0);
+  h.advance(29800); await tick();
+  h.sent[1].resolve(failure(429, '1305', '')); await tick();
+  assert.match((await pending).message, /1305/);
+  h.advance(180000); await tick();
+  assert.equal(h.sent.length, 2);
+});
+
+for (const [label, response] of [
+  ['quota', failure(429, '1308', 'Retry-After: 1\r\n')],
+  ['quota reported with a server error', failure(503, '', '', 'daily token quota exceeded')],
+  ['authentication', failure(401, '1000', '')],
+  ['unadvised rate limit', failure(429, '1302', '')],
+  ['unclassified 429', failure(429, '', '')]
+]) test(`continuous mode stops on ${label}`, async () => {
+  const h = harness({ fastMode: true, retrySeconds: 0 });
+  const pending = submit(h, 'first').catch(error => error); await tick();
+  h.sent[0].resolve(response);
+  assert.ok((await pending).message); await tick();
+  h.advance(180000); await tick();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.timerCount(), 0);
 });
