@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const {
-  DEFINITION, EXAMPLE, mount, trigger, dialog, launcher, pickWord,
-  requestCount, requests, close, openSettings, scrollPage
+  DEFINITION, EXAMPLE, mount, enterPicking, dialog, launcher, pickWord,
+  requestCount, requests, close, openSettings, scrollPage, analyzeTweet, termButton, openHome
 } = require('./helpers');
 
 // Exercise native WebKit animations, including their finish/cancel lifecycle.
@@ -75,7 +75,7 @@ async function settleMotion(page) {
 }
 
 async function openWord(page) {
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, 'apology').tap();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
 }
@@ -99,7 +99,7 @@ async function sampleMotion(page, kind, fraction = 0.5) {
 
 test('home, settings, inline picker and word card visibly enter and settle without moving their layout anchors', async ({ page }) => {
   await mountWithMotion(page, { hold: true });
-  await launcher(page).tap();
+  await openHome(page);
   expect((await sheetMotions(page)).at(-1).state).toBe('paused');
   const homeSample = await sampleMotion(page, 'panel', 0.2);
   expect(homeSample.opacity).toBeGreaterThan(0);
@@ -115,7 +115,7 @@ test('home, settings, inline picker and word card visibly enter and settle witho
   await settleMotion(page);
 
   await holdMotion(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await expect(dialog(page)).toHaveClass(/inline-mode/);
   const entering = await dialog(page).boundingBox();
   expect(entering.x + entering.width / 2).toBeCloseTo(195, 0);
@@ -162,7 +162,7 @@ for (const width of [390, 320]) {
           node.style.height = placement === 'above' ? '220px' : '0px';
         }, placement)
       });
-      await trigger(page).tap();
+      await enterPicking(page);
       await finishMotion(page);
       await holdMotion(page);
       await pickWord(page, 'apology').tap();
@@ -229,7 +229,7 @@ for (const width of [390, 320]) {
 
 test('scroll cancels word entry without animating source marks or replaying entry when the source returns', async ({ page }) => {
   await mountWithMotion(page, { hold: true, autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await finishMotion(page);
   await holdMotion(page);
   await pickWord(page, 'apology').tap();
@@ -259,7 +259,7 @@ test('reduced motion keeps controls, lookup and expandable aids usable with no a
     reducedMotion: 'reduce',
     responses: { gloss: { certainty: 'clear', chinese: '真诚的' } }
   });
-  await launcher(page).tap();
+  await openHome(page);
   const usage = dialog(page).getByText('本机今日用量', { exact: true });
   await usage.tap();
   await expect(dialog(page).locator('[data-usage-summary]')).toBeVisible();
@@ -287,7 +287,7 @@ test('reduced motion keeps controls, lookup and expandable aids usable with no a
 
 test('enabling reduced motion immediately settles an entering panel and removes a departing snapshot', async ({ page }) => {
   await mountWithMotion(page, { hold: true });
-  await launcher(page).tap();
+  await openHome(page);
   expect((await sheetMotions(page)).at(-1).state).toBe('paused');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(async () => (await sheetMotions(page)).at(-1).state).toBe('idle');
@@ -301,7 +301,7 @@ test('enabling reduced motion immediately settles an entering panel and removes 
   await expect(page.locator('.motion-exit')).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await launcher(page).tap();
+  await openHome(page);
   await finishMotion(page);
   await holdMotion(page);
   await close(page);
@@ -348,8 +348,11 @@ test('translations, examples and one-level word aids animate both expansion and 
 });
 
 test('pressing a disclosure holds its arrow row still and touch expansion rotates without a sideways jump', async ({ page }) => {
+  // Multiple real touch flows and frame samples share this test budget. Keep
+  // each assertion's timeout unchanged; loaded CI runners can exceed 20s total.
+  test.setTimeout(40_000);
   await mountWithMotion(page);
-  await launcher(page).tap();
+  await openHome(page);
   await settleMotion(page);
   const summary = dialog(page).getByText('本机今日用量', { exact: true });
   const before = await summary.boundingBox();
@@ -421,9 +424,12 @@ test('pressing a disclosure holds its arrow row still and touch expansion rotate
   expect(await requestCount(page)).toBe(0);
 });
 
-test('details and more expose reversible expansion without animating the toggle or duplicating lookup', async ({ page }) => {
+test('usage and direct recommendation reason expose reversible expansion without extra requests', async ({ page }) => {
+  // Multiple real touch flows and frame samples share this test budget. Keep
+  // each assertion's timeout unchanged; loaded CI runners can exceed 20s total.
+  test.setTimeout(40_000);
   await mountWithMotion(page);
-  await launcher(page).tap();
+  await openHome(page);
   await settleMotion(page);
   let expanded = (await motionsOfKind(page, 'expand')).length;
   let collapsed = (await motionsOfKind(page, 'collapse')).length;
@@ -437,23 +443,25 @@ test('details and more expose reversible expansion without animating the toggle 
   await expect(dialog(page).locator('[data-usage-summary]')).toBeHidden();
   expect((await motionsOfKind(page, 'collapse')).length).toBeGreaterThan(collapsed);
   await close(page);
-  await openWord(page);
+  await analyzeTweet(page);
+  await termButton(page).tap();
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await settleMotion(page);
   expanded = (await motionsOfKind(page, 'expand')).length;
   collapsed = (await motionsOfKind(page, 'collapse')).length;
-  const more = dialog(page).getByRole('button', { name: '更多', exact: true });
+  const more = dialog(page).getByText('为什么标记', { exact: true });
   await more.tap();
-  await expect(dialog(page).locator('.word-more')).toBeVisible();
+  await expect(dialog(page).locator('.word-reason .hint')).toBeVisible();
   expect((await motionsOfKind(page, 'expand')).length).toBeGreaterThan(expanded);
   await more.tap();
-  await expect(dialog(page).locator('.word-more')).toBeHidden();
+  await expect(dialog(page).locator('.word-reason .hint')).toBeHidden();
   expect((await motionsOfKind(page, 'collapse')).length).toBeGreaterThan(collapsed);
-  expect(await requestCount(page)).toBe(1);
+  expect(await requestCount(page)).toBe(2);
 });
 
 test('a deferred native details toggle cannot undo a quick open then close', async ({ page }) => {
   await mountWithMotion(page);
-  await launcher(page).tap();
+  await openHome(page);
   await settleMotion(page);
   const summary = dialog(page).getByText('本机今日用量', { exact: true });
   await holdMotion(page);
@@ -493,7 +501,7 @@ test('rapidly reopening a collapsing translation keeps the final requested state
 
 test('reusing a collapsing word-aid slot cancels its old clear callback and ignores a late answer', async ({ page }) => {
   await mountWithMotion(page, { autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, 'apology').tap();
   await expect.poll(() => requestCount(page)).toBe(1);
   await page.evaluate(() => window.__gm.respond(0));
@@ -505,11 +513,13 @@ test('reusing a collapsing word-aid slot cancels its old clear callback and igno
   await activate(dialog(page).getByRole('button', { name: '收起词内提示', exact: true }));
   expect((await motionsOfKind(page, 'collapse')).at(-1).state).toBe('paused');
   await activate(dialog(page).getByRole('button', { name: '查看 regret 的简短中文提示', exact: true }));
+  await expect(dialog(page).locator('.gloss-help')).toContainText('regret · 查询中');
+  expect(await requestCount(page)).toBe(2);
+  await page.evaluate(() => window.__gm.respond(1, { certainty: 'clear', chinese: '过时的回答' }));
   await expect.poll(() => requestCount(page)).toBe(3);
-  await page.evaluate(() => {
-    window.__gm.respond(2, { certainty: 'clear', chinese: '悔意' });
-    window.__gm.respond(1, { certainty: 'clear', chinese: '过时的回答' });
-  });
+  await expect(dialog(page).locator('.gloss-help')).toContainText('regret · 查询中');
+  await expect(dialog(page).locator('.gloss-help')).not.toContainText('过时的回答');
+  await page.evaluate(() => window.__gm.respond(2, { certainty: 'clear', chinese: '悔意' }));
   await expect(dialog(page).locator('.gloss-help')).toContainText('regret · 悔意');
   await finishMotion(page);
   const help = dialog(page).locator('.gloss-help');
@@ -526,7 +536,7 @@ test('reusing a collapsing word-aid slot cancels its old clear callback and igno
 
 test('close shows a noninteractive animated echo while retiring the real dialog and all sensitive inputs immediately', async ({ page }) => {
   await mountWithMotion(page);
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   await settleMotion(page);
@@ -552,7 +562,7 @@ test('close shows a noninteractive animated echo while retiring the real dialog 
 
 test('a new word cancels an old exit snapshot and old animation callbacks or responses cannot close or overwrite it', async ({ page }) => {
   await mountWithMotion(page, { autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, 'apology').tap();
   await expect.poll(() => requestCount(page)).toBe(1);
   await settleMotion(page);
@@ -560,14 +570,18 @@ test('a new word cancels an old exit snapshot and old animation callbacks or res
   await activate(dialog(page).getByRole('button', { name: '关闭', exact: true }));
   await expect(dialog(page)).toBeHidden();
   await expect(page.locator('.motion-exit')).toHaveCount(1);
-  await trigger(page).tap();
+  await enterPicking(page);
   await expect(page.locator('.motion-exit')).toHaveCount(0);
   await pickWord(page, 'contrition').tap();
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(1);
+  await page.evaluate(() => window.__gm.respond(0, { certainty: 'clear', sense: 'old', definition: 'Obsolete answer.', chinese: '旧结果' }));
   await expect.poll(() => requestCount(page)).toBe(2);
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+  await expect(dialog(page).getByText('Obsolete answer.', { exact: true })).toHaveCount(0);
   await page.evaluate(() => window.__gm.respond(1));
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-  await page.evaluate(() => window.__gm.respond(0, { certainty: 'clear', sense: 'old', definition: 'Obsolete answer.', chinese: '旧结果' }));
   await finishMotion(page);
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
@@ -578,29 +592,35 @@ test('a new word cancels an old exit snapshot and old animation callbacks or res
 
 test('continuous source lookup has content feedback without replaying the card or letting an older result replace the new word', async ({ page }) => {
   await mountWithMotion(page, { autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, 'apology').tap();
   await expect.poll(() => requestCount(page)).toBe(1);
   await settleMotion(page);
   const sheetCount = (await sheetMotions(page)).length;
   const switchCount = (await motionsOfKind(page, 'switch')).length;
   await pickWord(page, 'contrition').tap();
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(1);
+  expect((await motionsOfKind(page, 'switch')).length).toBeGreaterThan(switchCount);
+  expect((await sheetMotions(page)).length).toBe(sheetCount);
+  await page.evaluate(() => window.__gm.respond(0, { certainty: 'clear', sense: 'old', definition: 'Obsolete answer.', chinese: '旧结果' }));
   await expect.poll(() => requestCount(page)).toBe(2);
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
-  expect((await motionsOfKind(page, 'switch')).length).toBeGreaterThan(switchCount);
+  await expect(dialog(page).getByText('Obsolete answer.', { exact: true })).toHaveCount(0);
   expect((await sheetMotions(page)).length).toBe(sheetCount);
   await page.evaluate(() => window.__gm.respond(1));
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-  await page.evaluate(() => window.__gm.respond(0, { certainty: 'clear', sense: 'old', definition: 'Obsolete answer.', chinese: '旧结果' }));
   await settleMotion(page);
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  await expect(dialog(page).getByText('Obsolete answer.', { exact: true })).toHaveCount(0);
   expect((await motionLog(page)).some(record => record.isTextTarget)).toBe(false);
   expect((await requests(page)).map(call => [call.input.task, call.input.term])).toEqual([['define', 'apology'], ['define', 'contrition']]);
 });
 
 test('browsers without Element.animate still open, close and toggle meanings without leaving a snapshot', async ({ page }) => {
   await mountWithMotion(page, { disable: true });
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   await close(page);
@@ -617,7 +637,7 @@ test('browsers without Element.animate still open, close and toggle meanings wit
 
 test('changing selection mode and extending a phrase animate the controls while original-text targets stay still', async ({ page }) => {
   await mountWithMotion(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await settleMotion(page);
   const sheetCount = (await sheetMotions(page)).length;
   const switchCount = (await motionsOfKind(page, 'switch')).length;
@@ -643,7 +663,7 @@ test('changing selection mode and extending a phrase animate the controls while 
 
 test('loading, failure and retry feedback stop when work settles and never issue requests by themselves', async ({ page }) => {
   await mountWithMotion(page, { autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '检查词汇', exact: true }).tap();
   await expect.poll(() => requestCount(page)).toBe(1);
   const pending = dialog(page).locator('.inline-status');
@@ -674,12 +694,13 @@ for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width: 320, height: 844 });
     await page.emulateMedia({ colorScheme });
     await mountWithMotion(page, { reducedMotion: 'reduce' });
-    await launcher(page).tap();
+    await openHome(page);
     const control = await dialog(page).evaluate(node => {
       const style = getComputedStyle(node);
       const accent = getComputedStyle(node.querySelector('.primary')).backgroundColor.match(/[\d.]+/g).map(Number);
       const glass = style.getPropertyValue('--glass-panel').trim().match(/[\d.]+/g).map(Number);
-      return { accent, glass, background: style.backgroundColor };
+      const face = getComputedStyle(node, '::after');
+      return { accent, glass, background: style.backgroundColor, face: face.display === 'none' ? 'rgba(0, 0, 0, 0)' : face.backgroundColor };
     });
     // Blue/purple channels exceed green, rejecting the old green control theme.
     expect(control.accent[2]).toBeGreaterThan(control.accent[1]);
@@ -699,8 +720,50 @@ for (const colorScheme of ['light', 'dark']) {
     }
     await close(page);
     await openWord(page);
-    const wordGlass = await dialog(page).evaluate(node => getComputedStyle(node).backgroundColor);
-    const opacity = color => Number(color.match(/,\s*([\d.]+)\)$/)?.[1] || 1);
-    expect(opacity(wordGlass)).toBeLessThan(opacity(control.background));
+    const wordGlass = await dialog(page).evaluate(node => {
+      const face = getComputedStyle(node, '::after');
+      return { background: getComputedStyle(node).backgroundColor, face: face.display === 'none' ? 'rgba(0, 0, 0, 0)' : face.backgroundColor };
+    });
+    const opacity = color => Number(color.match(/,\s*([\d.]+)\)$/)?.[1] ?? 1);
+    // Read the composed material: the clear perimeter and reading face now
+    // have separate paint layers; controls still shield more than word cards.
+    const readingOpacity = surface => 1 - (1 - opacity(surface.background)) * (1 - opacity(surface.face));
+    expect(readingOpacity(wordGlass)).toBeLessThan(readingOpacity(control));
+  });
+}
+
+for (const reducedMotion of ['no-preference', 'reduce']) {
+  test(`large-sheet button material preserves pending save feedback and retry (${reducedMotion})`, async ({ page }) => {
+    await mountWithMotion(page, { reducedMotion });
+    await openHome(page);
+    await openSettings(page);
+    const save = dialog(page).getByRole('button', { name: '保存并返回', exact: true });
+    await save.scrollIntoViewIfNeeded();
+    const idleGradient = await save.evaluate(node => getComputedStyle(node).backgroundImage);
+    await page.evaluate(() => {
+      const original = window.GM.setValue;
+      window.GM.setValue = async (key, value) => {
+        if (key !== 'xenglish.config.v1') return original(key, value);
+        await new Promise((resolve, reject) => { window.__rejectSave = reject; });
+      };
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await save.tap();
+      await expect(save).toBeDisabled();
+      await expect(save).toHaveAttribute('aria-busy', 'true');
+      const busy = await save.evaluate(node => {
+        const style = getComputedStyle(node);
+        return { gradient: style.backgroundImage, animation: style.animationName };
+      });
+      expect(busy.gradient, 'The pending-save sheen must remain distinct from the resting material').not.toBe(idleGradient);
+      if (reducedMotion === 'reduce') expect(busy.animation).toBe('none');
+      else expect(busy.animation).not.toBe('none');
+      await page.evaluate(() => window.__rejectSave(new Error('simulated save failure')));
+      await expect(save).toBeEnabled();
+      await expect(save).toHaveAttribute('aria-busy', 'false');
+      await expect(dialog(page).getByRole('alert')).toContainText('保存失败');
+      expect(await save.evaluate(node => getComputedStyle(node).backgroundImage)).toBe(idleGradient);
+    }
+    expect(await requestCount(page)).toBe(0);
   });
 }

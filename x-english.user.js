@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.14.1
-// @description  在 iPhone Safari 阅读 X 时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
+// @version      0.17.0
+// @description  在 iPhone Safari 阅读 X 和 IEEE Spectrum 文章时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
+// @match        https://spectrum.ieee.org/*
 // @match        https://x.com/*
 // @match        https://*.x.com/*
 // @match        https://twitter.com/*
@@ -30,14 +31,14 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.14.1';
+  const VERSION = '0.17.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
-    zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '智谱官方免费模型 GLM-4.7-Flash。填写智谱的 API Key；调用频率以账户为准。' },
-    groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '填写 Groq 的 API Key。免费方案同时限制请求次数和 token 用量，以账户为准。' },
-    custom: { label: '自定义', endpoint: '', model: '', hint: '填写兼容 Chat Completions 的完整接口地址、模型和对应 Key。' },
+    zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
+    groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
+    custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, spectrumEnabled: false, serviceProfiles: {} };
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
@@ -68,6 +69,17 @@
     balanced: { label: '适中', minimum: 2, description: '兼顾低频词、熟词新义和可复用的表达。' },
     explore: { label: '拓展', minimum: 1, description: '多留意自然搭配和表达细节，仍跳过基础直白用法。' },
   };
+  // Host-specific discovery is deliberately narrow. New sites require their own
+  // reviewed adapter and metadata permission; no generic whole-page fallback.
+  const SPECTRUM_BODY = '.current_post_content .article_post--body-and-tags article .body-description, article .js-listicle-body:not(.js-update-url) > .body-description';
+  const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.photo-caption,.minibios-group,.snark-line,[class^="rblad-"],[class*=" rblad-"],.around-the-web,.article__comments,.post-author-list,.read_also_posts,.js-update-url,.infinite_scroll,.feature_post_full,.after_main_article_content,aside,footer,header';
+  const platform = location.hostname === 'spectrum.ieee.org' ? {
+    id: 'spectrum', label: 'IEEE Spectrum 文章试用', bodySelector: SPECTRUM_BODY, viewSelector: null, tweetSelector: null,
+  } : {
+    id: 'x', label: 'X', bodySelector: '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], main .x-article-body',
+    viewSelector: '[data-testid="twitterArticleReadView"]', tweetSelector: '[data-testid="tweet"], article, [role="article"]',
+  };
+  const platformEnabled = () => platform.id !== 'spectrum' || config.spectrumEnabled;
   const ARTICLE = '[data-testid="tweet"], article, [role="article"]';
   const LONGFORM_BODY = '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], main .x-article-body';
   const LONGFORM_VIEW = '[data-testid="twitterArticleReadView"]';
@@ -90,6 +102,10 @@
   let revision = 0;
   let configEpoch = 0;
   const jobs = new Map();
+  const requestQueue = [];
+  const providerCooldowns = new Map();
+  let activeRequest = null;
+  let manualStreak = 0;
   let posts = [];
   let longformSources = [];
   let articleSourceNodes = new WeakMap();
@@ -118,8 +134,8 @@
   let popupFrame = null;
   let inlinePicker = null;
   let quickPicker = null;
-  // A reading session belongs to the article URL, never its first paragraph.
-  // Paragraph identity still guards every individual lookup and selected range.
+  // A reading session belongs to the open page, never its first paragraph or
+  // tweet. Source identity still guards each lookup and selected phrase.
   let articleSession = null;
   let readingPress = null;
   let handledArticleTap = null;
@@ -364,17 +380,17 @@
   const style = el('style');
   style.textContent = `
     :host { all: initial; color-scheme: light dark;
-      --paper: #fafaff; --ink: #292737; --muted: #686279; --line: #dcd9e9;
-      --soft: #f0eef8; --accent: #5f578e; --accent-ink: #fff; --error: #a33729;
+      --paper: #f8f8fe; --ink: #27263a; --muted: #625e77; --line: #dddcea;
+      --soft: #eeeef9; --accent: #5553a0; --accent-ink: #fff; --error: #a33729;
+      --action-well: rgb(108 103 173 / 7%); --switch-track: #888498; --switch-on: #5553a0; --switch-thumb: #fff;
       --control-surface: rgb(255 255 255 / 30%); --control-input: rgb(242 241 249 / 64%);
       --control-button: rgb(255 255 255 / 48%); --control-border: rgb(107 99 139 / 15%);
       --control-inset: rgb(91 75 122 / 4%); --focus: #8c80b4;
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
-      --glass-panel: rgb(247 247 253 / 80%); --glass-word: rgb(253 253 255 / 76%);
-      --glass-launcher: rgb(250 249 255 / 65%); --glass-border: rgb(255 255 255 / 44%);
-      --glass-rim: rgb(255 255 255 / 85%); --glass-edge: rgb(94 88 123 / 12%);
-      --glass-sheen: linear-gradient(155deg, rgb(255 255 255 / 28%), rgb(255 255 255 / 2%) 38%, rgb(168 171 224 / 5%) 75%, rgb(255 255 255 / 12%));
-      --glass-contour: linear-gradient(140deg, rgb(255 255 255 / 94%) 0%, rgb(255 255 255 / 24%) 24%, rgb(109 108 146 / 14%) 48%, rgb(255 255 255 / 10%) 64%, rgb(255 255 255 / 70%) 100%);
+      --glass-panel: rgb(247 249 255 / 66%); --glass-word: rgb(249 251 255 / 58%);
+      --glass-launcher: rgb(245 249 255 / 58%); --glass-border: rgb(113 119 146 / 9%);
+      --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 8%), transparent 40%, rgb(132 148 213 / 2%));
+      --glass-edge-light: rgb(255 255 255 / 38%); --glass-edge-shade: rgb(89 103 145 / 13%);
       --launcher-paper: #f8f7fb; --launcher-ink: #3c3547; --launcher-line: #e3dfe9;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -398,9 +414,34 @@
     h3 { font-size: 14px; margin: 0 0 10px; color: var(--accent); }
     p { margin: 0; }
     .body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 18px 18px 24px; min-height: 0; }
-    .button { appearance: none; -webkit-appearance: none; font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-button); color: var(--ink); cursor: pointer; touch-action: manipulation; }
+    .button { appearance: none; -webkit-appearance: none; font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--control-button); color: var(--ink); cursor: pointer; touch-action: manipulation; }
     .quiet { border-color: transparent; padding: 10px; background: transparent; }
     .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    /* Soft button volume belongs only to the large control/settings sheet.
+       Keep glass, word-card actions, geometry, and touch targets unchanged. */
+    .overlay:not(.word-mode):not(.inline-mode) .button {
+      --button-light: rgb(255 255 255 / 44%); --button-shade: rgb(73 63 116 / 5%);
+      --button-edge: rgb(110 101 143 / 12%); --button-rim: rgb(255 255 255 / 62%);
+      --button-foot: rgb(59 48 94 / 8%);
+      border-color: var(--button-edge);
+      box-shadow: inset 0 1px 1px var(--button-rim), inset 0 -1px 2px var(--button-shade), 0 1px 2px var(--button-foot), 0 3px 7px rgb(59 48 94 / 3%);
+    }
+    /* Low specificity lets the existing busy indicator keep its gradient. */
+    :where(.overlay:not(.word-mode):not(.inline-mode)) .button { background-image: linear-gradient(180deg, var(--button-light), transparent 48%, var(--button-shade)); }
+    .overlay:not(.word-mode):not(.inline-mode) .button.quiet { background-color: rgb(255 255 255 / 17%); --button-light: rgb(255 255 255 / 22%); --button-rim: rgb(255 255 255 / 40%); }
+    .overlay:not(.word-mode):not(.inline-mode) .button.primary { --button-light: rgb(255 255 255 / 10%); --button-shade: rgb(34 24 72 / 8%); --button-edge: rgb(66 55 113 / 14%); --button-rim: rgb(255 255 255 / 21%); }
+    .overlay:not(.word-mode):not(.inline-mode) .button:not(:disabled):active { box-shadow: inset 0 1px 3px var(--button-foot), inset 0 -1px 1px var(--button-rim); }
+    @media (prefers-color-scheme: dark) {
+      .overlay:not(.word-mode):not(.inline-mode) .button { --button-light: rgb(255 255 255 / 7%); --button-shade: rgb(0 0 0 / 7%); --button-edge: rgb(219 211 245 / 12%); --button-rim: rgb(239 232 255 / 13%); --button-foot: rgb(0 0 0 / 18%); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.quiet { background-color: rgb(255 255 255 / 4%); --button-light: rgb(255 255 255 / 5%); --button-rim: rgb(239 232 255 / 10%); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.primary { --button-light: rgb(255 255 255 / 14%); --button-shade: rgb(66 42 103 / 7%); --button-rim: rgb(255 255 255 / 32%); }
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+      .overlay:not(.word-mode):not(.inline-mode) .button { background-image: none; box-shadow: none; border-color: var(--muted); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.quiet { background-color: var(--paper); }
+      .overlay:not(.word-mode):not(.inline-mode) .button.primary { border-color: var(--accent); }
+      .overlay:not(.word-mode):not(.inline-mode) .button:not(:disabled):active { box-shadow: none; }
+    }
     .button:disabled { opacity: .55; cursor: wait; }
     button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
     .source-label { color: var(--muted); font-size: 11px; letter-spacing: .08em; margin-bottom: 7px; }
@@ -419,13 +460,13 @@
     .entry-term { font: 600 29px/1.25 Georgia, serif; color: var(--ink); overflow-wrap: anywhere; }
     .entry-definition { margin: 14px 0 18px; font-size: 18px; line-height: 1.6; }
     .gloss { font-size: 15px; color: var(--muted); margin: 10px 0 18px; }
-    .gloss-meaning { display: block; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+    .gloss-meaning { display: block; color: var(--ink); font-weight: 400; overflow-wrap: anywhere; }
     .gloss-note { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-    .word-metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+    .word-metadata { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 2px 0 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
     .word-pronunciation { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
     .word-dialect { flex: none; font-size: 11px; }
     .word-phonetic { min-width: 0; overflow-wrap: anywhere; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-    .word-pos { padding: 1px 6px; border-radius: 6px; background: var(--soft); color: var(--accent); }
+    .word-pos { padding: 2px 7px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--action-well); color: var(--accent); font-size: 11px; font-weight: 600; }
     .gloss-word { appearance: none; -webkit-appearance: none; display: inline; font: inherit; letter-spacing: inherit; line-height: inherit; color: inherit; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 3px; vertical-align: baseline; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .gloss-word[aria-pressed="true"] { background: var(--mark-selected); }
     .gloss-word:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
@@ -442,10 +483,16 @@
     .error { color: var(--error); margin-bottom: 14px; white-space: pre-wrap; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
     .field { display: block; font-size: 14px; font-weight: 600; margin-top: 16px; }
-    input, textarea, select { display: block; width: 100%; min-width: 0; font: inherit; font-size: 16px; padding: 12px; min-height: 46px; margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-input); color: var(--ink); box-shadow: inset 0 1px 3px var(--control-inset); }
+    input, textarea, select { display: block; width: 100%; min-width: 0; font: inherit; font-size: 16px; font-weight: 400; padding: 12px; min-height: 46px; margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-input); color: var(--ink); box-shadow: inset 0 1px 3px var(--control-inset); }
     input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
-    .display-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 14px; cursor: pointer; }
-    .display-option input { display: inline-block; flex: none; width: 20px; height: 20px; min-height: 20px; margin: 0; padding: 0; border-radius: 5px; box-shadow: none; accent-color: var(--accent); cursor: pointer; }
+    .display-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 15px; cursor: pointer; }
+    .display-option + .display-option { border-top: 1px solid var(--control-border); }
+    /* Retain the native checkbox semantics and whole-row label target. The
+       thumb's position, not color alone, distinguishes the two states. */
+    .display-option input { appearance: none; -webkit-appearance: none; position: relative; display: inline-block; flex: none; width: 48px; height: 28px; min-height: 28px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 999px; background: var(--switch-track); box-shadow: inset 0 1px 2px var(--control-inset); cursor: pointer; }
+    .display-option input::before { content: ''; position: absolute; width: 22px; height: 22px; top: 2px; left: 2px; border-radius: 50%; background: var(--switch-thumb); box-shadow: 0 1px 3px #0003; transition: transform .24s cubic-bezier(.2,.8,.2,1); }
+    .display-option input:checked { background: var(--switch-on); }
+    .display-option input:checked::before { transform: translateX(20px); }
     textarea { min-height: 110px; resize: vertical; }
     .form-actions { margin-top: 22px; }
     .launcher, .article-menu { pointer-events: auto; position: fixed; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 2147483646; min-height: 48px; padding: 10px 16px; display: flex; gap: 8px; align-items: center; border-radius: 999px; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 600 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; box-shadow: 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 10%); cursor: pointer; touch-action: manipulation; }
@@ -458,10 +505,6 @@
     .launcher-selection { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .launcher[data-xenglish-selection]::after { display: none; }
     .launcher[data-paused]::after { content: '暂停'; font-size: 10px; opacity: .85; }
-    .welcome { padding: 8px 0 20px; }
-    .badge { display: inline-block; background: var(--soft); color: var(--accent); border-radius: 999px; padding: 4px 10px; font-size: 12px; margin-bottom: 12px; }
-    .welcome-title { font-size: 24px; line-height: 1.4; font-weight: 700; letter-spacing: -.03em; }
-    .welcome-text { font-size: 15px; color: var(--muted); margin-top: 8px; }
     .detection { background: var(--soft); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
     .detection-count { font-size: 15px; font-weight: 600; }
     .detection-hint { font-size: 13px; color: var(--muted); margin-top: 5px; }
@@ -476,26 +519,21 @@
     }
     details[open] > summary::before { transform: rotate(90deg); }
     .diagnostics { font: 12px/1.7 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-    .overlay:not(.word-mode):not(.inline-mode) .header { border-bottom-color: var(--control-border); padding: 8px 14px 12px 18px; }
+    .overlay:not(.word-mode):not(.inline-mode) .header { border-bottom-color: var(--control-border); padding: 8px 18px 12px; }
     .overlay:not(.word-mode):not(.inline-mode) h2 { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
-    .overlay:not(.word-mode):not(.inline-mode) .body { padding: 18px 16px 20px; }
-    .control-home .welcome { padding: 2px 2px 20px; }
-    .control-home .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--control-border); background: var(--control-surface); }
-    .control-home .badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-    .control-home .welcome-title { font-size: 25px; letter-spacing: -.04em; }
-    .control-home .welcome-text { font-size: 14px; line-height: 1.65; }
-    .control-home .detection, .control-group { border: 1px solid var(--control-border); border-radius: 14px; background: var(--control-surface); box-shadow: inset 0 1px 0 var(--glass-edge); }
-    .control-home .detection { padding: 15px; }
+    .overlay:not(.word-mode):not(.inline-mode) .body { padding: 18px 18px 20px; }
+    .control-home .detection, .control-group { border: 1px solid var(--control-border); border-radius: 18px; background: var(--control-surface); }
+    .control-home .detection { padding: 16px; border-left: 3px solid var(--accent); }
     .control-home > .actions { gap: 8px; }
     .control-home > .actions .button { flex: 1 1 auto; }
     .control-home > .actions .primary { flex-basis: 100%; }
     .control-home > .hint { margin: 12px 2px 18px; }
     .control-home > details { margin-top: 10px; padding: 4px 2px 0; border-color: var(--control-border); }
-    .control-form { display: flex; flex-direction: column; gap: 14px; }
+    .control-form { display: flex; flex-direction: column; gap: 16px; }
     .control-form select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
     .control-form option { background: var(--paper); color: var(--ink); }
-    .control-group { padding: 16px 14px; }
-    .control-group h3 { margin-bottom: 12px; font-size: 13px; font-weight: 650; letter-spacing: .01em; }
+    .control-group { padding: 18px 15px; }
+    .control-group h3 { margin-bottom: 16px; font-size: 15px; font-weight: 650; letter-spacing: -.015em; color: var(--ink); }
     .control-group > .field:first-of-type { margin-top: 0; }
     .control-group > .hint { margin: 9px 0 0; }
     .control-group > h3 + .hint { margin: -3px 0 16px; }
@@ -506,8 +544,8 @@
     .control-form .form-actions .primary { flex: 1; }
     .control-home .primary, .control-form .primary { box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 3px 8px var(--control-inset); }
     .overlay.word-mode, .overlay.inline-mode {
-      --paper: #fff; --ink: #292832; --muted: #56515e; --line: #e9e7ed;
-      --soft: #f5f4f8; --accent: #5b4b6b; --accent-ink: #fff;
+      --paper: #fdfdff; --ink: #181b2c; --muted: #333347; --line: #e1dfed;
+      --soft: #efedf8; --accent: #343075; --accent-ink: #fff;
       --glass-panel: rgb(255 255 255 / 95%);
     }
     .overlay.word-mode, .overlay.inline-mode {
@@ -517,15 +555,15 @@
     .inline-mode .sheet {
       position: absolute; pointer-events: auto; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
       width: calc(100% - 24px); max-width: 360px; max-height: calc(100% - env(safe-area-inset-bottom, 0px) - 96px); transform: translateX(-50%);
-      border: 1px solid var(--line); border-radius: 18px; padding: 0; overflow: hidden; animation: none;
+      border: 1px solid var(--line); border-radius: 22px; padding: 0; overflow: hidden; animation: none;
       box-shadow: 0 3px 8px rgb(35 28 50 / 4%), 0 12px 38px rgb(35 28 50 / 13%);
     }
     .inline-mode .handle { display: none; }
-    .inline-mode .header { padding: 0 5px 0 12px; border: 0; gap: 4px; }
+    .inline-mode .header { padding: 2px 6px 0 14px; border: 0; gap: 4px; }
     .inline-mode h2 { font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--muted); }
     .inline-mode .header > .button:first-of-type { display: none; }
     .inline-mode .header > .button:last-of-type { width: 44px; height: 44px; flex: none; padding: 0; border: 0; font-size: 24px; line-height: 1; font-weight: 300; background: transparent; color: var(--muted); }
-    .inline-mode .body { padding: 0 12px 10px; }
+    .inline-mode .body { padding: 0 14px 12px; }
     .inline-hint { font-size: 12px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .inline-selection { font-size: 16px; font-weight: 600; line-height: 24px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .inline-status { margin: 4px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
@@ -539,38 +577,35 @@
     .inline-mode .button:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
     .word-mode .sheet {
       position: absolute; pointer-events: auto; width: 320px; max-width: calc(100vw - 24px);
-      border: 1px solid var(--line); border-radius: 20px; padding: 0; overflow: visible;
+      border: 1px solid var(--line); border-radius: 23px; padding: 0; overflow: visible;
       box-shadow: 0 3px 8px rgb(35 28 50 / 4%), 0 12px 38px rgb(35 28 50 / 13%);
       animation: none; isolation: isolate;
     }
     .word-mode .handle { display: none; }
-    .word-mode .header { padding: 5px 6px 0 16px; gap: 4px; border: 0; }
-    .word-mode .heading { padding: 8px 0 6px; }
-    .word-mode h2 { font-size: 19px; font-weight: 650; line-height: 1.3; letter-spacing: -.02em; overflow-wrap: anywhere; }
-    .word-mode .header > .button:first-of-type { display: none; }
+    .word-mode .header { align-items: flex-start; padding: 6px 8px 0 18px; gap: 4px; border: 0; }
+    .word-mode .heading { padding: 9px 0 8px; }
+    .word-mode h2 { font-size: 21px; font-weight: 650; line-height: 1.25; letter-spacing: -.03em; overflow-wrap: anywhere; }
+    .word-mode .header > .button:first-of-type { flex: none; width: 44px; height: 44px; padding: 0; font-size: 12px; }
     .word-mode .header > .button:last-of-type { flex: none; width: 44px; height: 44px; padding: 0; font-size: 24px; font-weight: 300; color: var(--muted); line-height: 1; }
-    .word-mode .body { padding: 0 16px 12px; border-radius: 0 0 19px 19px; }
+    .word-mode .body { padding: 0 18px 10px; border-radius: 0 0 22px 22px; }
     .word-mode .entry { padding: 0; }
-    .word-mode .entry-definition { margin: 3px 0 7px; font-size: 16px; line-height: 1.5; }
+    .word-mode .entry-definition { margin: 3px 0 13px; font-size: 16px; line-height: 1.55; }
     .word-mode .button { background: transparent; border-color: transparent; padding: 8px 0; min-height: 44px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--accent); }
     .word-mode .button:active { background: var(--soft); }
     .word-mode .button:focus-visible, .word-mode summary:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
     .word-mode .gloss { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.55; }
     .word-mode .actions { gap: 20px; align-items: center; }
-    .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 8px; }
-    .word-mode .word-tools > .button { white-space: nowrap; }
-    .word-mode .word-tools > .button:last-child { color: var(--muted); }
-    .word-mode .word-more { border-top: 1px solid var(--line); margin-top: 2px; padding-top: 4px; }
-    .word-mode .word-more > .actions { gap: 20px; }
-    .word-mode .word-picking { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 4px; }
-    .word-picking > span { color: var(--muted); font-size: 11px; }
+    .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 8px; padding: 2px; border: 1px solid var(--control-border); border-radius: 13px; background: var(--action-well); }
+    .word-mode .word-tools > .button { flex: 1 1 auto; min-width: 44px; padding: 8px 6px; border-radius: 10px; white-space: nowrap; }
+    .word-mode .word-tools > .button[aria-expanded="true"] { background: var(--control-button); box-shadow: 0 1px 3px var(--control-inset); }
     .word-mode .status { padding: 4px 0 12px; font-size: 14px; }
     .word-mode .error { font-size: 14px; margin: 4px 0 8px; }
     .word-mode details { margin-top: 0; padding-top: 0; border: 0; }
+    .word-mode .word-reason { border-top: 1px solid var(--line); margin-top: 6px; }
     .word-mode summary { min-height: 44px; padding: 8px 0; gap: 7px; font-size: 13px; color: var(--muted); }
     .word-mode summary::before { width: 10px; height: 10px; flex-basis: 10px; }
     .word-mode .hint { margin: 0 0 8px; font-size: 12px; line-height: 1.6; }
-    .word-mode .example { margin-top: 4px; padding: 12px; border-radius: 10px; }
+    .word-mode .example { margin-top: 4px; padding: 13px; border: 1px solid var(--control-border); border-radius: 13px; }
     .word-mode .source-label { margin-bottom: 5px; font-size: 9px; letter-spacing: .09em; }
     .word-mode .example-text { font-size: 15px; line-height: 1.5; }
     .word-mode .example .button { min-height: 44px; }
@@ -578,52 +613,55 @@
       :host {
         --paper: #242330; --ink: #f0eef7; --muted: #c2bdcf; --line: #494255; --soft: #343043; --accent: #c9bced; --accent-ink: #2a2340; --error: #ffb4a6;
         --control-surface: rgb(255 255 255 / 4%); --control-input: rgb(12 11 19 / 24%);
-        --control-button: rgb(255 255 255 / 7%); --control-border: rgb(218 213 246 / 13%);
+        --control-button: rgb(255 255 255 / 8%); --control-border: rgb(218 213 246 / 13%);
+        --action-well: rgb(170 159 233 / 9%); --switch-track: #625d76; --switch-on: #7869c2; --switch-thumb: #fbfaff;
         --control-inset: rgb(0 0 0 / 10%); --focus: #b9a7e5;
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
-        --glass-panel: rgb(30 29 39 / 80%); --glass-word: rgb(29 28 36 / 78%);
-        --glass-launcher: rgb(36 34 45 / 66%); --glass-border: rgb(229 225 250 / 12%);
-        --glass-rim: rgb(255 255 255 / 22%); --glass-edge: rgb(0 0 0 / 20%);
-        --glass-sheen: linear-gradient(155deg, rgb(224 231 255 / 10%), rgb(255 255 255 / 1%) 38%, rgb(149 139 210 / 3%) 75%, rgb(236 226 255 / 5%));
-        --glass-contour: linear-gradient(140deg, rgb(238 243 255 / 40%) 0%, rgb(255 255 255 / 5%) 24%, rgb(0 0 0 / 15%) 48%, rgb(255 255 255 / 2%) 64%, rgb(237 224 255 / 24%) 100%);
+        --glass-panel: rgb(27 30 43 / 72%); --glass-word: rgb(25 29 42 / 64%);
+        --glass-launcher: rgb(29 34 50 / 64%); --glass-border: rgb(214 224 255 / 7%);
+        --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 3%), transparent 40%, rgb(128 145 208 / 1%));
+        --glass-edge-light: rgb(222 234 255 / 22%); --glass-edge-shade: rgb(0 0 0 / 18%);
         --launcher-paper: #29272f; --launcher-ink: #eeebf4; --launcher-line: #45414d;
       }
-      .overlay.word-mode, .overlay.inline-mode { --paper: #25242b; --ink: #eeedf2; --muted: #d8d3df; --line: #3e3b47; --soft: #302d38; --accent: #e0d0f4; --glass-panel: rgb(37 36 43 / 95%); }
+      .overlay.word-mode, .overlay.inline-mode { --paper: #242434; --ink: #fbfaff; --muted: #f0edff; --line: #424057; --soft: #343047; --accent: #f2ebff; --glass-panel: rgb(37 36 43 / 95%); }
       .overlay:not(.word-mode):not(.inline-mode) { background: rgb(9 7 16 / 36%); }
       .word-mode .sheet { box-shadow: 0 4px 12px #0003, 0 16px 44px #0005; }
     }
     @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
       .overlay:not([hidden]) .sheet {
         background-color: var(--glass-panel); background-image: var(--glass-sheen); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%);
-        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 6px 18px rgb(29 23 49 / 8%), 0 20px 60px rgb(29 23 49 / 18%);
+        -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
+        box-shadow: 0 2px 6px rgb(29 35 58 / 5%), 0 18px 48px rgb(29 35 58 / 14%);
       }
       .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet {
         background-color: var(--glass-word); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(20px) saturate(145%); backdrop-filter: blur(20px) saturate(145%);
-        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 2px 5px rgb(29 23 41 / 5%), 0 12px 34px rgb(29 23 41 / 16%);
+        -webkit-backdrop-filter: blur(14px) saturate(145%); backdrop-filter: blur(14px) saturate(145%);
+        box-shadow: 0 1px 3px rgb(29 35 58 / 5%), 0 10px 28px rgb(29 35 58 / 12%);
       }
       .launcher:not([hidden]), .article-menu:not([hidden]) {
         background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: var(--glass-border);
         -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
-        box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 12%);
+        box-shadow: 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 12%);
       }
       @media (prefers-color-scheme: dark) {
-        .overlay:not(.word-mode):not(.inline-mode):not([hidden]) .sheet { box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 6px 18px #0003, 0 20px 60px #0005; }
-        .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 4px 12px #0003, 0 16px 44px #0005; }
-        .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: inset 0 1px 0 var(--glass-rim), inset 0 -1px 0 var(--glass-edge), 0 3px 8px #0003, 0 8px 24px #0004; }
+        .overlay:not(.word-mode):not(.inline-mode):not([hidden]) .sheet { box-shadow: 0 3px 8px #0002, 0 18px 48px #0004; }
+        .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { box-shadow: 0 2px 6px #0003, 0 12px 34px #0004; }
+        .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; }
       }
     }
-    /* One backdrop per floating surface. The narrow, static contour adds an
-       illuminated edge without another blur, per-frame script, or distortion
-       filter. These are tuned web values, not Apple's native material metrics. */
-    @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and ((mask-composite: exclude) or (-webkit-mask-composite: xor)) {
+    /* One continuous backdrop and one native hairline. Do not stack a mask,
+       inset shadow, or reading plate over the same rounded edge: their raster
+       boundaries can look like a thick double rim on high-density screens. */
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+      .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet,
+      .launcher:not([hidden]), .article-menu:not([hidden]) { border-color: transparent; }
       .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before {
-        content: ''; position: absolute; inset: 0; padding: 1px; border-radius: inherit;
-        background: var(--glass-contour); pointer-events: none; z-index: 2;
-        -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor; mask-composite: exclude;
+        content: ''; position: absolute; inset: 0; border-radius: inherit;
+        border: 1px solid var(--glass-edge-shade); border-top-color: var(--glass-edge-light); border-left-color: var(--glass-edge-light);
+        background: none; pointer-events: none; z-index: 2;
+      }
+      @media (min-resolution: 2dppx) {
+        .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before { border-width: .5px; }
       }
     }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -634,7 +672,7 @@
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { background-color: var(--paper); }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { border-color: var(--muted); box-shadow: 0 4px 18px #0002; }
       .launcher:not([hidden]), .article-menu:not([hidden]) { background-color: var(--launcher-paper); border-color: var(--launcher-ink); color: var(--launcher-ink); box-shadow: 0 3px 12px #0002; }
-      .sheet::before, .launcher::before, .article-menu::before { display: none; }
+      .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
       .overlay.word-mode, .overlay.inline-mode { --muted: var(--ink); --accent: var(--ink); }
     }
     @media (forced-colors: active) {
@@ -644,7 +682,11 @@
       }
       .overlay.word-mode, .overlay.inline-mode { --paper: Canvas; --ink: CanvasText; --muted: CanvasText; --line: CanvasText; --soft: Canvas; --accent: LinkText; }
       summary::before { background: CanvasText; forced-color-adjust: none; }
-      .sheet::before, .launcher::before, .article-menu::before { display: none; }
+      .display-option input { border-color: ButtonText; background: Canvas; forced-color-adjust: none; }
+      .display-option input:checked { background: Highlight; }
+      .display-option input::before { background: ButtonText; box-shadow: none; }
+      .display-option input:checked::before { background: HighlightText; }
+      .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
       .mark, .mark[data-active] { background: transparent; outline: 1px solid Highlight; outline-offset: 1px; }
       .inline-hit[aria-pressed="true"], .inline-hit.inline-recommendation { background: transparent; outline: 2px solid Highlight; outline-offset: 1px; }
     }
@@ -676,11 +718,41 @@
     @keyframes xenglish-wait { 0%,100% { opacity: .35; transform: translateY(0); } 50% { opacity: .9; transform: translateY(-2px); } }
     @keyframes xenglish-busy { from { background-position: 180% 0; } to { background-position: -80% 0; } }
     @media (prefers-reduced-motion: reduce) {
-      .sheet .button, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, summary, summary::before, input, textarea, select { transition: none; }
+      /* Match the switch rule's specificity so reduced motion also disables
+         its thumb transition immediately, including keyboard reversals. */
+      .sheet .button, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, summary, summary::before, input, .display-option input::before, textarea, select { transition: none; }
       .sheet .button:active, .launcher:active, .article-menu:active, .gloss-dismiss:active, .gloss-retry:active, summary:active { transform: none; }
       [data-loading], [data-loading]::before { animation: none !important; }
     }
   `.replace(/\.sheet\b/g, ':is(.sheet, .motion-echo)').replace(/\.overlay\b/g, ':is(.overlay, .motion-exit)');
+  style.textContent += `
+    /* One connected control, with its menu surfaces sharing the same material. */
+    .article-dock { height: 48px; gap: 0; max-width: calc(100vw - 28px); isolation: isolate; }
+    .launcher-core { position: relative; display: flex; align-items: stretch; height: 48px; max-width: calc(100vw - 28px); border-radius: 26px; pointer-events: auto; background: var(--launcher-paper); color: var(--launcher-ink); border: 1px solid var(--launcher-line); box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; }
+    .article-dock .launcher, .article-dock .article-menu { position: relative; left: auto; bottom: auto; min-height: 46px; height: 46px; background: transparent; background-image: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .article-dock .launcher { padding: 8px 13px; min-width: 104px; max-width: calc(100vw - 76px); border-radius: 25px 0 0 25px; }
+    .article-dock .article-menu { width: 44px; min-width: 44px; border-radius: 0 25px 25px 0; }
+    .article-dock .launcher::before, .article-dock .article-menu::before { display: none; }
+    .article-dock .article-menu::after { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--launcher-ink); opacity: .12; pointer-events: none; }
+    .article-dock .launcher:active, .article-dock .article-menu:active { transform: none; background: rgb(127 115 170 / 12%); }
+    .launcher-menu { position: absolute; left: 0; bottom: 60px; display: flex; flex-direction: column-reverse; gap: 10px; width: 190px; max-width: calc(100vw - 28px); pointer-events: none; }
+    .launcher-option { position: relative; display: flex; align-items: center; justify-content: flex-start; min-height: 48px; width: 100%; padding: 11px 19px; border-radius: 25px; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 550 15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; transform-origin: 24px 50%; box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; -webkit-tap-highlight-color: transparent; }
+    .launcher-menu[inert] .launcher-option { pointer-events: none; }
+    .launcher-option:active { background-color: var(--soft); }
+    .launcher-option:disabled { opacity: .55; cursor: default; }
+    .launcher-option:focus-visible, .article-dock button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+      .launcher-core, .launcher-option { background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: transparent; -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); }
+      .launcher-core::before, .launcher-option::before { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1px solid var(--glass-edge-shade); border-top-color: var(--glass-edge-light); border-left-color: var(--glass-edge-light); pointer-events: none; }
+      @media (min-resolution: 2dppx) { .launcher-core::before, .launcher-option::before { border-width: .5px; } }
+    }
+    @media (prefers-color-scheme: dark) { .launcher-core, .launcher-option { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; } }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .launcher-core, .launcher-option { background: var(--launcher-paper); border-color: var(--launcher-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+      .launcher-core::before, .launcher-option::before { display: none; }
+    }
+    @media (max-height: 430px) { .launcher-menu { gap: 6px; bottom: 54px; } .launcher-option { min-height: 44px; padding-block: 8px; } }
+  `;
   shadow.append(style);
   const markerLayer = el('div', 'markers');
   shadow.append(markerLayer);
@@ -709,14 +781,6 @@
     `;
     document.documentElement.append(highlightStyle);
   }
-  const triggerStyle = el('style');
-  triggerStyle.id = 'xenglish-control-motion';
-  triggerStyle.textContent = `
-    [data-xenglish-trigger] { transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .18s ease; -webkit-tap-highlight-color: transparent; }
-    [data-xenglish-trigger]:active { transform: scale(.94); background-color: rgb(155 136 188 / 12%) !important; transition-duration: .075s; }
-    @media (prefers-reduced-motion: reduce) { [data-xenglish-trigger] { transition: none; } [data-xenglish-trigger]:active { transform: none; } }
-  `;
-  document.documentElement.append(triggerStyle);
   const launcher = button('', activateLauncher, 'launcher');
   launcher.setAttribute('aria-label', '打开英文助读');
   launcher.append(el('span', 'launcher-mark', 'Aa'), el('span', '', '助读'));
@@ -728,12 +792,188 @@
   });
   launcher.addEventListener('pointercancel', () => { pressedLookup = null; });
   launcher.addEventListener('touchcancel', () => { pressedLookup = null; }, { passive: true });
-  const articleMenu = button('⋯', () => { pressedLookup = null; open(null, articleMenu); syncArticleEntry(); }, 'article-menu');
-  articleMenu.setAttribute('aria-label', '打开英文助读设置与控制');
-  articleMenu.hidden = true;
+  const articleMenu = button('⋯', () => { pressedLookup = null; setLauncherMenu(!launcherMenuOpen, { focus: true }); }, 'article-menu');
+  articleMenu.setAttribute('aria-label', '更多阅读操作');
+  articleMenu.setAttribute('aria-haspopup', 'menu');
+  articleMenu.setAttribute('aria-expanded', 'false');
   const articleDock = el('div', 'article-dock');
-  articleDock.append(launcher, articleMenu);
+  const launcherCore = el('div', 'launcher-core');
+  launcherCore.append(launcher, articleMenu);
+  const launcherMenu = el('div', 'launcher-menu');
+  launcherMenu.id = 'xenglish-launcher-menu';
+  launcherMenu.setAttribute('role', 'menu');
+  launcherMenu.setAttribute('aria-label', '阅读快捷操作');
+  launcherMenu.hidden = true; launcherMenu.inert = true;
+  articleMenu.setAttribute('aria-controls', launcherMenu.id);
+  const menuHome = button('阅读控制', () => { setLauncherMenu(false); open(null, articleMenu); }, 'launcher-option');
+  const menuSettings = button('设置', () => { setLauncherMenu(false); open(null, articleMenu); void showSettings(); }, 'launcher-option');
+  const menuAutomatic = button('暂停自动标记', async () => {
+    if (launcherAutoSaving) return;
+    launcherAutoSaving = true; menuAutomatic.disabled = true;
+    try {
+      await configReady;
+      if (configReadFailed) { setLauncherMenu(false); open(null, articleMenu); void showSettings(); return; }
+      const previous = config.automatic;
+      const resume = !previous || Boolean(autoPauseReason);
+      config.automatic = resume;
+      try { await GM.setValue(STORAGE_KEY, { ...config }); }
+      catch (_) {
+        config.automatic = previous; setLauncherMenu(false);
+        open(null, articleMenu); status('设置未能保存，请稍后再试。', true); return;
+      }
+      if (resume) autoPauseReason = '';
+      stopDwell(); discardStaleRequests();
+      // Storage may complete after the user has dismissed the menu and resumed
+      // interacting with the page. Do not take focus back from that interaction.
+      const restoreFocus = launcherMenuOpen && articleDock.contains(shadow.activeElement);
+      setLauncherMenu(false, { focus: restoreFocus }); updateHomeStatus(); considerCandidate();
+    } finally {
+      launcherAutoSaving = false;
+      syncLauncherMenuLabel();
+    }
+  }, 'launcher-option');
+  for (const option of [menuHome, menuSettings, menuAutomatic]) { option.setAttribute('role', 'menuitem'); launcherMenu.append(option); }
+  articleDock.append(launcherCore, launcherMenu);
   shadow.append(articleDock);
+  let launcherMenuOpen = false;
+  let launcherAnimations = [];
+  let launcherGesture = null;
+  let launcherIgnoreClickUntil = 0;
+  let launcherAutoSaving = false;
+  // The dock's menu owns a reversible shared timeline, separate from content
+  // feedback animations. Repeated taps reverse the current pose, never reset it.
+  function syncLauncherMenuLabel() {
+    menuAutomatic.textContent = !config.automatic || autoPauseReason ? '恢复自动标记' : '暂停自动标记';
+    menuAutomatic.disabled = launcherAutoSaving || configReadFailed || !platformEnabled();
+  }
+  function finishLauncherMenu() {
+    if (launcherMenuOpen) return;
+    for (const animation of launcherAnimations) animation.cancel();
+    launcherAnimations = [];
+    launcherMenu.hidden = true;
+    syncArticleEntry();
+  }
+  function setLauncherMenu(open, { immediate = false, focus = false } = {}) {
+    const changed = launcherMenuOpen !== open;
+    launcherMenuOpen = open;
+    launcherMenu.inert = !open;
+    launcherMenu.setAttribute('aria-hidden', String(!open));
+    articleMenu.setAttribute('aria-expanded', String(open));
+    articleDock.toggleAttribute('data-expanded', open);
+    if (open) {
+      pressedLookup = null; stopDwell(); syncLauncherMenuLabel();
+      launcherMenu.hidden = false; articleDock.hidden = false;
+    }
+    if (immediate || reducedMotion.matches || typeof launcherMenu.animate !== 'function') {
+      for (const animation of launcherAnimations) animation.cancel();
+      launcherAnimations = [];
+      launcherMenu.hidden = !open;
+      if (!open) syncArticleEntry();
+    } else if (changed) {
+      if (!launcherAnimations.length && open) {
+        const core = launcherCore.getBoundingClientRect();
+        const started = document.timeline.currentTime;
+        for (const [index, option] of [...launcherMenu.children].entries()) {
+          const rect = option.getBoundingClientRect();
+          const travel = core.top + core.height / 2 - (rect.top + rect.height / 2);
+          const frames = springSamples.map(({ offset }) => {
+            // Higher damping limits overshoot without clipping a spring curve.
+            // Every surface starts on this clock and reaches rest at 456 ms.
+            const damping = .8; const frequency = 10.8; const damped = .6;
+            const p = offset === 1 ? 1 : 1 - Math.exp(-damping * frequency * offset) *
+              (Math.cos(frequency * damped * offset) + damping / damped * Math.sin(frequency * damped * offset));
+            return { offset, opacity: Math.min(1, offset / .28), transform: `translateY(${travel * (1 - p)}px) scale(${.82 + .18 * p}, ${.62 + .38 * p})` };
+          });
+          const animation = option.animate(frames, { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
+          animation.id = 'xenglish-launcher-split'; animation.startTime = started;
+          launcherAnimations.push(animation);
+        }
+        const coreAnimation = launcherCore.animate(springSamples.map(({ offset }) => {
+          const pressure = Math.sin(Math.PI * offset) * Math.exp(-offset * 4);
+          return { offset, transform: `scale(${1 + .065 * pressure}, ${1 - .07 * pressure})` };
+        }), { duration: 456, easing: 'linear', fill: 'both' });
+        coreAnimation.id = 'xenglish-launcher-core'; coreAnimation.startTime = started;
+        launcherAnimations.push(coreAnimation);
+      } else if (launcherAnimations.length) {
+        for (const animation of launcherAnimations) {
+          // Set the sign synchronously before play(): a pending rate update on
+          // a finished animation can otherwise make WebKit seek back to zero.
+          const time = animation.currentTime;
+          animation.playbackRate = open ? 1 : -1.8;
+          animation.currentTime = time;
+          animation.play();
+        }
+      }
+      const tail = launcherAnimations[launcherAnimations.length - 1];
+      if (tail) tail.onfinish = finishLauncherMenu;
+      else if (!open) finishLauncherMenu();
+    }
+    if (focus) (open ? menuHome : articleMenu).focus({ preventScroll: true });
+    if (!open) { lastMotion = performance.now(); considerCandidate(); }
+  }
+  function cancelLauncherPress() {
+    if (!launcherGesture) return;
+    clearTimeout(launcherGesture.timer);
+    launcherGesture = null;
+  }
+  launcher.addEventListener('pointerdown', event => {
+    cancelLauncherPress();
+    if (event.button !== 0 || event.isPrimary === false) return;
+    launcherIgnoreClickUntil = 0;
+    const gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, fired: false };
+    gesture.timer = setTimeout(() => {
+      if (launcherGesture !== gesture || launcher.hidden) return;
+      gesture.fired = true; pressedLookup = null;
+      launcherIgnoreClickUntil = performance.now() + 1200;
+      setLauncherMenu(true);
+    }, 440);
+    launcherGesture = gesture;
+  });
+  document.addEventListener('pointermove', event => {
+    if (launcherGesture?.id === event.pointerId && Math.hypot(event.clientX - launcherGesture.x, event.clientY - launcherGesture.y) > 8) {
+      launcherIgnoreClickUntil = performance.now() + 700;
+      cancelLauncherPress(); pressedLookup = null;
+    }
+  }, { passive: true, capture: true });
+  document.addEventListener('pointerup', event => {
+    if (launcherGesture?.id !== event.pointerId) return;
+    if (launcherGesture.fired) launcherIgnoreClickUntil = performance.now() + 700;
+    cancelLauncherPress();
+  }, { passive: true, capture: true });
+  document.addEventListener('pointercancel', () => { cancelLauncherPress(); pressedLookup = null; }, { passive: true, capture: true });
+  launcher.addEventListener('contextmenu', event => event.preventDefault());
+  articleDock.addEventListener('keydown', event => {
+    if (event.key === 'Tab') {
+      // Touch focus can briefly leave the shadow root before its synthetic
+      // click. Only keyboard departure should close a menu on focus change.
+      setTimeout(() => { if (launcherMenuOpen && !articleDock.contains(shadow.activeElement)) setLauncherMenu(false); }, 0);
+      return;
+    }
+    if (event.key === 'Escape' && launcherMenuOpen) {
+      event.preventDefault(); event.stopPropagation(); setLauncherMenu(false, { focus: true }); return;
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault(); event.stopPropagation();
+      if (!launcherMenuOpen) { setLauncherMenu(true, { focus: true }); return; }
+      const items = [...launcherMenu.children].filter(node => !node.disabled);
+      const index = items.indexOf(shadow.activeElement);
+      items[(index + (event.key === 'ArrowUp' ? 1 : items.length - 1)) % items.length]?.focus({ preventScroll: true });
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!launcherMenuOpen || event.composedPath().includes(articleDock)) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    setLauncherMenu(false);
+  }, true);
+  document.addEventListener('touchstart', event => {
+    if (event.touches?.length > 1) { launcherIgnoreClickUntil = performance.now() + 700; cancelLauncherPress(); pressedLookup = null; }
+  }, { passive: true, capture: true });
+  document.addEventListener('touchcancel', () => { cancelLauncherPress(); pressedLookup = null; }, { passive: true, capture: true });
+  document.addEventListener('scroll', () => {
+    if (launcherGesture) launcherIgnoreClickUntil = performance.now() + 700;
+    cancelLauncherPress(); if (launcherMenuOpen) setLauncherMenu(false);
+  }, { passive: true, capture: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { cancelLauncherPress(); setLauncherMenu(false, { immediate: true }); } });
   const overlay = el('div', 'overlay');
   overlay.hidden = true;
   const sheet = el('section', 'sheet');
@@ -823,9 +1063,9 @@
     const entrance = word || panel || toolbar || kind === 'launcher';
     // Word cards expand away from the source edge, which stays fixed throughout
     // the spring. They never dip back over the highlighted text as they appear.
-    const distance = node === launcher || word ? 0 : panel ? 28 : toolbar ? 16 : kind === 'switch' ? 3 : 2;
-    const startX = word ? .92 : panel ? .97 : toolbar ? .96 : .94;
-    const startY = word ? .86 : panel ? .95 : toolbar ? .90 : .90;
+    const distance = node === launcher || word ? 0 : panel ? 22 : toolbar ? 12 : kind === 'switch' ? 2 : 2;
+    const startX = word ? .94 : panel ? .975 : toolbar ? .97 : .96;
+    const startY = word ? .89 : panel ? .96 : toolbar ? .92 : .92;
     const origin = word ? `${sheet.style.getPropertyValue('--anchor-x') || '50%'} ${placement === 'above' ? '100%' : placement === 'below' ? '0%' : '50%'}` : '50% 100%';
     const transform = (y, x, sy = x) => `${base}translateY(${y}px) scale(${x}, ${sy})`;
     const frames = entrance ? springSamples.map(({ offset, progress }) => ({
@@ -837,7 +1077,7 @@
       { opacity: kind === 'feedback' || kind === 'switch' ? .65 : 0, transform: transform(distance, 1) },
       { opacity: 1, transform: transform(0, 1) }
     ];
-    return motion(node, frames, { duration: panel ? 500 : word ? 480 : toolbar ? 440 : entrance ? 420 : kind === 'feedback' ? 180 : 200, easing: entrance ? 'linear' : 'cubic-bezier(.18,.75,.22,1)' }, kind);
+    return motion(node, frames, { duration: panel ? 460 : word ? 440 : toolbar ? 400 : entrance ? 380 : kind === 'feedback' ? 180 : 200, easing: entrance ? 'linear' : 'cubic-bezier(.18,.75,.22,1)' }, kind);
   }
   function textFeedback(node, nextText, kind = 'feedback') {
     if (node.textContent === nextText) return;
@@ -936,7 +1176,9 @@
       motion(overlay, [{ backgroundColor: 'transparent' }, { backgroundColor: getComputedStyle(overlay).backgroundColor }], { duration: 260 }, 'backdrop');
     }
   }
-  reducedMotion.addEventListener?.('change', () => { if (reducedMotion.matches) stopAllMotions(); });
+  reducedMotion.addEventListener?.('change', () => {
+    if (reducedMotion.matches) { stopAllMotions(); setLauncherMenu(launcherMenuOpen, { immediate: true }); }
+  });
   reveal(launcher, 'launcher');
 
   // iOS keeps the layout viewport tall when its keyboard opens. Follow the visible
@@ -968,6 +1210,7 @@
   function cancelRequest() {
     // In-flight work may finish into the cache; only the current panel may render it.
     revision += 1;
+    discardStaleRequests();
   }
 
   function setModalPageBody(node) {
@@ -1038,13 +1281,13 @@
     if (tweet.node) {
       const fresh = refreshSource(tweet);
       if (!fresh || fresh.node !== tweet.node || fresh.text !== tweet.text) {
-        if (tweet.kind === 'article' && articleSessionActive()) continueArticlePicking();
+        if (articleSessionActive()) continueArticlePicking();
         else close({ restoreFocus: false });
         return;
       }
       const range = occurrenceRange(tweet, item);
       if (!range) {
-        if (tweet.kind === 'article' && articleSessionActive()) continueArticlePicking();
+        if (articleSessionActive()) continueArticlePicking();
         else close({ restoreFocus: false });
         return;
       }
@@ -1184,6 +1427,7 @@
   }, true);
 
   function open(tweet, trigger) {
+    cancelLauncherPress(); setLauncherMenu(false);
     cancelRequest();
     selected = tweet;
     returnFocus = trigger;
@@ -1195,7 +1439,7 @@
     overlay.hidden = false;
     syncViewport();
     closeButton.focus({ preventScroll: true });
-    if (tweet) renderInlinePicker(tweet); else showHome();
+    if (tweet && platformEnabled()) renderInlinePicker(tweet); else showHome();
   }
 
   function close({ restoreFocus = true } = {}) {
@@ -1230,12 +1474,17 @@
 
   function diagnosticText() {
     const available = typeof GM !== 'undefined' && ['getValue', 'setValue', 'xmlHttpRequest'].every(key => typeof GM[key] === 'function');
-    return `版本：${VERSION}\n页面：${location.hostname}${location.pathname}\n页面状态：${document.readyState}\n识别英文正文：${detectedCount}\n文章段落：${longformSources.length}\n扩展接口：${available ? '可用' : '不可用，请在 Userscripts 中运行'}\n读取设置：${configState}\n自动标记：${autoPauseReason || (config.automatic ? '已开启' : '已暂停')}`;
+    const surface = getComputedStyle(sheet);
+    const filter = surface.backdropFilter || surface.webkitBackdropFilter || 'none';
+    const transparency = matchMedia('(prefers-reduced-transparency: reduce)').matches;
+    const contrast = matchMedia('(prefers-contrast: more)').matches;
+    return `版本：${VERSION}\n材质设置：${filter === 'none' ? '实色回退' : '连续玻璃'} · ${surface.backgroundColor}\n背景滤镜：${filter}\n减少透明度：${transparency ? '是' : '否'} · 增强对比度：${contrast ? '是' : '否'}\n平台：${platform.label}${platformEnabled() ? '' : '（尚未启用）'}\n页面：${location.hostname}${location.pathname}\n页面状态：${document.readyState}\n识别英文正文：${detectedCount}\n文章段落：${longformSources.length}\n扩展接口：${available ? '可用' : '不可用，请在 Userscripts 中运行'}\n请求：${activeRequest ? 1 : 0} 个发送中 · ${requestQueue.length} 个等待\n读取设置：${configState}\n自动标记：${!platformEnabled() ? '站点试用尚未启用' : autoPauseReason || (config.automatic ? '已开启' : '已暂停')}`;
   }
 
   function updateHomeStatus() {
+    syncLauncherMenuLabel();
     const wasPaused = launcher.hasAttribute('data-paused');
-    if (autoPauseReason || !config.automatic || automaticBudgetReached() || usageStorageIssue) launcher.setAttribute('data-paused', 'true');
+    if (!platformEnabled() || autoPauseReason || !config.automatic || automaticBudgetReached() || usageStorageIssue) launcher.setAttribute('data-paused', 'true');
     else launcher.removeAttribute('data-paused');
     if (wasPaused !== launcher.hasAttribute('data-paused')) reveal(launcher, 'feedback');
     syncArticleEntry();
@@ -1245,13 +1494,18 @@
     if (count) textFeedback(count, articleCount ? `识别到 ${articleCount} 段文章正文` : `识别到 ${detectedCount} 条英文正文`);
     const hint = body.querySelector('[data-detection-hint]');
     const dwell = automaticDwellMs() / 1000;
-    if (hint) textFeedback(hint, articleCount ? `读到哪段，就在停稳约 ${dwell} 秒后筛选那段。少而准，可以不标。当前偏好：${PROFILES[config.selectionProfile].label}。` : detectedCount ? `停稳约 ${dwell} 秒后筛选当前正文，数量随内容变化，可以不标。当前偏好：${PROFILES[config.selectionProfile].label}。` : '当前还没找到正文。等页面正文出现后，点「重新识别」。');
-    const welcome = body.querySelector('.welcome-text');
-    if (welcome) textFeedback(welcome, articleCount ? '文章也能边读边查。点左下角「选词」，直接点原文里的生词；词组可在原文选起止。长按选中后，也能点「查词」。' : '标记帮你发现表达；没标的也能查。长按选中正文，再点「查词」，或点推文旁的「选词」，直接在原文选择。');
+    if (hint) textFeedback(hint, !articleCount && !detectedCount ? '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
+    const readingHint = body.querySelector('.reading-hint');
+    if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点左下角「选词」后直接点原文，滚动后可继续选。');
     const diagnostics = body.querySelector('.diagnostics');
     if (diagnostics) textFeedback(diagnostics, diagnosticText());
+    const pilotToggle = body.querySelector('[data-spectrum-toggle]');
+    if (pilotToggle && !pilotToggle.hasAttribute('data-saving')) {
+      pilotToggle.disabled = configState === '正在读取' || configReadFailed;
+      textFeedback(pilotToggle, configReadFailed ? '请先在设置中修复读取问题' : config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用');
+    }
     const autoState = body.querySelector('[data-auto-state]');
-    if (autoState) textFeedback(autoState, autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : articleCount ? '自动筛选只发送当前停留的段落。点词时再解释，点「换个语境」时再生成例句。' : '自动筛选会发送停留阅读的正文；不会提前处理整条信息流。'));
+    if (autoState) textFeedback(autoState, autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
     const usageSummary = body.querySelector('[data-usage-summary]');
     if (usageSummary) textFeedback(usageSummary, usageSummaryText());
     const autoToggle = body.querySelector('[data-auto-toggle]');
@@ -1269,8 +1523,7 @@
     body.replaceChildren();
     body.scrollTop = 0;
     const home = el('div', 'control-home');
-    const welcome = el('div', 'welcome');
-    welcome.append(el('span', 'badge', '已启动'), el('p', 'welcome-title', '跟着好奇心读下去。'), el('p', 'welcome-text', '标记帮你发现表达；没标的也能查。长按选中正文，再点「查词」，或点推文旁的「选词」，直接在原文选择。'));
+    const readingHint = el('p', 'hint reading-hint');
     const detection = el('div', 'detection');
     const count = el('p', 'detection-count');
     count.setAttribute('data-detection-count', '');
@@ -1280,7 +1533,7 @@
     detection.append(count, hint);
     const actions = el('div', 'actions');
     const resume = button(longformSources.length ? '在原文选词' : '返回阅读', () => {
-      const articleSource = getReadingArticleSource();
+      const articleSource = getReadingSource();
       if (articleSource) { open(articleSource, launcher); syncArticleEntry(); }
       else close();
     }, 'button primary');
@@ -1310,8 +1563,29 @@
     const usageSummary = el('p', 'hint');
     usageSummary.setAttribute('data-usage-summary', '');
     usageSummary.style.whiteSpace = 'pre-line';
-    usageDetails.append(el('summary', '', '本机今日用量'), usageSummary, el('p', 'hint', '统计实际发出的请求，失败也计入；缓存命中不计。token 仅记录服务返回的数据，不代表账户总用量或剩余额度。'));
-    home.append(welcome, detection, actions, autoStatus, usageDetails, diagnostics);
+    usageDetails.append(el('summary', '', '本机今日用量'), usageSummary, el('p', 'hint', '实际请求含失败，缓存不计；token 以服务返回为准，不代表账户余额。'));
+    home.append(detection, actions, readingHint, autoStatus, usageDetails, diagnostics);
+    if (platform.id === 'spectrum') {
+      const pilot = el('p', 'hint', 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。');
+      const enable = button(config.spectrumEnabled ? '停用 Spectrum 试用' : '启用 Spectrum 试用', async () => {
+        enable.disabled = true;
+        enable.setAttribute('data-saving', '');
+        await configReady;
+        if (configReadFailed) {
+          enable.removeAttribute('data-saving');
+          if (isOpen && currentView === 'home') { status('已有设置读取失败，请先打开设置核对，不会覆盖已保存的服务和 Key。', true); updateHomeStatus(); }
+          return;
+        }
+        const previous = config.spectrumEnabled;
+        config.spectrumEnabled = !previous;
+        try { await GM.setValue(STORAGE_KEY, { ...config }); }
+        catch (_) { config.spectrumEnabled = previous; enable.removeAttribute('data-saving'); if (isOpen && currentView === 'home') { status('设置未能保存，请稍后再试。', true); updateHomeStatus(); } return; }
+        stopDwell(); discardStaleRequests();
+        if (isOpen && currentView === 'home') showHome();
+      });
+      enable.setAttribute('data-spectrum-toggle', '');
+      home.prepend(pilot, enable);
+    }
     body.append(home);
     updateHomeStatus();
     void configReady.then(updateHomeStatus);
@@ -1367,9 +1641,7 @@
     preference.append(profile);
     const profileHint = el('p', 'hint', PROFILES[profile.value].description);
     profile.addEventListener('change', () => { textFeedback(profileHint, PROFILES[profile.value].description); });
-    const criteria = el('details');
-    criteria.append(el('summary', '', '如何筛选'), el('p', 'hint', '雅思 7.5 只用来设定起点，不代表知道你认识哪些词。先找语境中的词义与搭配，再按可复用性、用法差别筛选，排除基础直白用法和牵强解释。标记数量随正文长度与内容变化，不凑数；点进词卡可看推荐理由。三档调整发现范围，不是词汇量测评。'));
-    learning.append(preference, profileHint, criteria);
+    learning.append(preference, profileHint, el('p', 'hint', '以雅思 7.5 为起点，不是词汇量测评；没有合适表达时可以不标记。'));
     const savings = el('section', 'control-group');
     savings.append(el('h3', '', '把额度留给查词'));
     const paceField = el('label', 'field', '自动标记节奏');
@@ -1386,7 +1658,10 @@
       const option = el('option', '', value ? `${value} 次` : '不设上限'); option.value = String(value); dailyLimit.append(option);
     }
     dailyLimit.value = String(config.autoDailyLimit); limitField.append(dailyLimit);
-    savings.append(paceField, limitField, el('p', 'hint', '节省模式下，两次自动筛词至少间隔 15 秒。到达上限后仍可主动查词；上限按本机日期计算，不代表服务商剩余额度。'), el('p', 'hint', cacheStatusText()));
+    const savingsHint = el('p', 'hint');
+    const updateSavingsHint = () => { savingsHint.textContent = `${pace.value === 'saving' ? '自动标记至少间隔 15 秒。' : ''}达到上限仍可主动查词；按本机日期计数，不代表服务商余额。`; };
+    updateSavingsHint(); pace.addEventListener('change', updateSavingsHint);
+    savings.append(paceField, limitField, savingsHint, el('p', 'hint', cacheStatusText()));
     const display = el('section', 'control-group');
     display.append(el('h3', '', '词卡显示'));
     const displayFields = {};
@@ -1398,7 +1673,7 @@
       display.append(wrapper);
       displayFields[key] = input;
     }
-    display.append(el('p', 'hint', '音标采用常见美式读音。标签随释义一起返回；开关只改变显示，不另查一次。'));
+    display.append(el('p', 'hint', '常见美式读音；显示开关不增加请求。'));
     const connection = el('section', 'control-group');
     connection.append(el('h3', '', '连接你的 AI 服务'));
     const serviceField = el('label', 'field', 'AI 服务');
@@ -1455,7 +1730,7 @@
       service.value = activeService;
       textFeedback(serviceHint, SERVICES[activeService].hint);
     });
-    connection.append(el('p', 'hint', '自动标记会发送停留阅读的正文；点词才生成释义，点「换个语境」才生成例句。请使用服务商的 Free 计划，脚本不能核验账户是否计费。'));
+    connection.append(el('p', 'hint', '自动标记发送当前正文，点词和例句分别按需请求。请确认账户使用免费计划；脚本无法核验是否收费。'));
     form.append(connection, savings, display, learning);
     const notice = el('p', 'error');
     notice.setAttribute('role', 'alert');
@@ -1468,7 +1743,7 @@
     form.append(notice, actions);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       const error = configError(next);
       if (error) { textFeedback(notice, error, 'error'); return; }
       drafts[providerKind(next.endpoint)] = fieldValues();
@@ -1668,7 +1943,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function cacheStatusText() {
     pruneCache();
     return cacheStorageFailed ? `本次已缓存 ${cache.size} 条；设备存储暂不可用，刷新后可能需要重新查询。` :
-      `已缓存 ${cache.size} 条结果，保留 7 天；最多 400 条。重复查看相同语境优先使用缓存。`;
+      `已缓存 ${cache.size} 条；保留 7 天，最多 400 条。相同语境优先用缓存。`;
   }
 
   function pauseAutomatic(message) {
@@ -1753,14 +2028,19 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return `${reason}，自动标记已暂停。${retryAfterMessage(response)}请稍后手动恢复；不会自动重试或切换付费服务。`;
   }
 
-  function retryAfterMessage(response) {
+  function retryAfterSeconds(response) {
     const headers = typeof response?.responseHeaders === 'string' ? response.responseHeaders.slice(0, 16384) : '';
     const after = headers.match(/^retry-after:\s*([^\r\n]{1,100})\s*$/im)?.[1].trim();
     let seconds = /^\d{1,7}(?:\.\d{1,3})?$/.test(after || '') ? Number(after) : NaN;
     if (!Number.isFinite(seconds) && /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(after || '')) {
       seconds = (Date.parse(after) - Date.now()) / 1000;
     }
-    return Number.isFinite(seconds) && seconds > 0 && seconds <= 604800
+    return Number.isFinite(seconds) && seconds >= 0 && seconds <= 604800 ? seconds : null;
+  }
+
+  function retryAfterMessage(response) {
+    const seconds = retryAfterSeconds(response);
+    return seconds > 0
       ? `服务建议至少等待 ${seconds < 60 ? `${Math.ceil(seconds)} 秒` : seconds < 3600 ? `${Math.ceil(seconds / 60)} 分钟` : `${Math.ceil(seconds / 3600)} 小时`}。` : '';
   }
 
@@ -1800,7 +2080,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       1261: '这段内容超过智谱允许的输入长度。请换一段更短的正文。',
       1301: '智谱的内容审核拦截了这次输入或生成结果。可以换一段正文再试。',
       1302: '智谱账户已达到速率限制。请降低请求频率，稍后手动重试。',
-      1305: '智谱模型当前访问量过大，服务繁忙。请稍后手动重试。',
+      1305: '智谱模型当前访问量过大，服务繁忙。你可以现在手动重试，服务商仍可能返回繁忙。',
       1308: '智谱报告账户已达到周期用量上限。请到控制台查看额度与重置时间。',
       1309: '智谱编程套餐已到期。请核对 Key 所属产品与套餐状态。',
       1310: '智谱报告已达到每周或每月用量上限。请到控制台查看重置时间。',
@@ -1911,37 +2191,109 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     throw new Error('这次结果缺少必要内容，可以手动重试。');
   }
 
+  function cancelledRequest() {
+    return Object.assign(new Error('请求已取消。'), { cancelled: true });
+  }
+
+  function cooldownError(endpoint) {
+    const remaining = (providerCooldowns.get(endpoint) || 0) - Date.now();
+    if (remaining <= 0) { providerCooldowns.delete(endpoint); return null; }
+    return new Error(`自动标记已暂停：脚本还会等待 ${Math.ceil(remaining / 1000)} 秒；主动查词和手动重试仍可使用。`);
+  }
+
+  function rememberCooldown(response, provider, endpoint) {
+    const businessCode = provider === 'zhipu' ? zhipuErrorCode(response) : '';
+    if (Number(response?.status) !== 429 && !['1302', '1305'].includes(businessCode)) return;
+    // A finite Retry-After (seconds or HTTP date) takes precedence. No scheduled
+    // retry: this protects automatic screening only; deliberate manual requests
+    // remain available and are still serialized/coalesced by the same queue.
+    const seconds = retryAfterSeconds(response) ?? 30;
+    providerCooldowns.set(endpoint, Math.max(providerCooldowns.get(endpoint) || 0, Date.now() + seconds * 1000));
+  }
+
+  function discardStaleRequests() {
+    for (let index = requestQueue.length - 1; index >= 0; index -= 1) {
+      const job = requestQueue[index];
+      if (job.consumers.some(consumer => consumer.valid())) continue;
+      requestQueue.splice(index, 1);
+      if (jobs.get(job.key) === job) jobs.delete(job.key);
+      job.reject(cancelledRequest());
+    }
+  }
+
+  function drainRequestQueue() {
+    discardStaleRequests();
+    if (activeRequest || !requestQueue.length) return;
+    const isManual = job => job.consumers.some(consumer => !consumer.automatic && consumer.valid());
+    // Manual work wins, but an eligible automatic paragraph gets a turn after
+    // three manual requests. There is never more than one provider call per tab.
+    const preferred = requestQueue.findIndex(job => manualStreak >= 3 ? !isManual(job) : isManual(job));
+    const job = requestQueue.splice(preferred < 0 ? 0 : preferred, 1)[0];
+    activeRequest = job;
+    const automatic = !isManual(job);
+    manualStreak = automatic ? 0 : manualStreak + 1;
+    void (async () => {
+      try {
+        const cooling = automatic ? cooldownError(job.endpoint) : null;
+        if (cooling) throw cooling;
+        if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) throw cancelledRequest();
+        recordRequestUsage(job.task, automatic);
+        job.transport = requestCompletion(job.task, job.data);
+        const response = await job.transport.promise;
+        if (job.epoch !== configEpoch) throw cancelledRequest();
+        rememberCooldown(response, job.transport.provider, job.endpoint);
+        const result = validateResult(job.task, decodeResponse(response, job.transport.provider), job.data);
+        await cachePut(job.key, result);
+        job.resolve(result);
+      } catch (error) {
+        if (!error.cancelled && job.epoch === configEpoch) pauseAutomatic(error.message);
+        job.reject(error);
+      } finally {
+        // Storage bookkeeping must not hold a finished/failed transport in the
+        // in-flight map and accidentally swallow an immediate manual retry.
+        void flushUsage();
+        if (jobs.get(job.key) === job) jobs.delete(job.key);
+        if (activeRequest === job) activeRequest = null;
+        drainRequestQueue();
+      }
+    })();
+  }
+
   async function model(task, data, options = {}) {
     const epoch = configEpoch;
+    const turn = revision;
+    const url = location.origin + location.pathname;
+    const consumer = { automatic: Boolean(options.automatic), valid: () => epoch === configEpoch &&
+      url === location.origin + location.pathname &&
+      platformEnabled() && (options.valid ? options.valid() : options.automatic || (isOpen && turn === revision)) };
     await Promise.all([cacheReady, usageReady]);
-    if (epoch !== configEpoch) throw Object.assign(new Error('设置已更改。'), { cancelled: true });
+    if (!consumer.valid()) throw cancelledRequest();
     const key = cacheKey(task, data);
     if (cache.has(key)) return cache.get(key);
-    if (jobs.has(key)) return jobs.get(key).result;
+    if (jobs.has(key)) {
+      const shared = jobs.get(key);
+      shared.consumers.push(consumer);
+      return shared.result;
+    }
+    if (!platformEnabled()) throw cancelledRequest();
     const issue = configError(config);
     if (issue || configReadFailed) throw new Error(issue || '设置尚未读取成功，请重新保存。');
     if (options.automatic && (automaticBudgetReached() || usageStorageIssue)) {
       updateHomeStatus();
-      throw Object.assign(new Error('自动标记已暂停，仍可主动查词。'), { cancelled: true });
+      throw cancelledRequest();
     }
-    recordRequestUsage(task, Boolean(options.automatic));
-    const job = requestCompletion(task, data);
-    job.result = (async () => {
-      try {
-        const response = await job.promise;
-        if (epoch !== configEpoch) throw Object.assign(new Error('设置已更改。'), { cancelled: true });
-        const result = validateResult(task, decodeResponse(response, job.provider), data);
-        await cachePut(key, result);
-        return result;
-      } catch (error) {
-        if (!error.cancelled && epoch === configEpoch) pauseAutomatic(error.message);
-        throw error;
-      } finally {
-        await flushUsage();
-        if (jobs.get(key) === job) jobs.delete(key);
-      }
-    })();
+    const cooling = options.automatic ? cooldownError(config.endpoint) : null;
+    if (cooling) { pauseAutomatic(cooling.message); throw cooling; }
+    const job = { key, task, data, epoch, endpoint: config.endpoint, consumers: [consumer], transport: null };
+    job.result = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
+    job.cancel = () => {
+      job.consumers = [];
+      if (job.transport) job.transport.cancel();
+      else discardStaleRequests();
+    };
     jobs.set(key, job);
+    requestQueue.push(job);
+    drainRequestQueue();
     return job.result;
   }
 
@@ -1997,7 +2349,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         const result = await model('gloss', {
           context, term, start, end,
           occurrence: { before: context.slice(0, start), selected: term, after: context.slice(end) },
-        });
+        }, { valid: () => current(request) });
         if (!current(request)) return;
         display(result.certainty === 'tentative' ? `此处可能指：${result.chinese}` : result.chinese);
       } catch (error) {
@@ -2066,12 +2418,16 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   async function showWord(tweet, item, point = null) {
+    if (!platformEnabled()) { open(null, launcher); return; }
     selected = tweet;
     cancelRequest();
     const turn = revision;
     currentView = 'word';
     isOpen = true;
-    if (tweet.kind === 'article') articleSession = { url: tweet.url, mode: 'quick', source: tweet };
+    // A recommendation opens a single contextual card. Explicit manual picking
+    // continues across the feed; merely inspecting an automatic mark must not
+    // turn off future automatic reading after that card scrolls offscreen.
+    if (tweet.kind === 'article' || articleSessionActive()) beginReadingSession(tweet, 'quick');
     else articleSession = null;
     wordAnchor = { tweet, item, point, line: null };
     panelMode(true);
@@ -2083,17 +2439,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     title.textContent = item.term;
     title.lang = 'en';
     reveal(title, 'content');
-    settingsButton.hidden = true;
+    settingsButton.hidden = false;
     body.replaceChildren(); body.scrollTop = 0;
     const entry = el('div', 'entry');
     entry.hidden = true;
     body.append(entry);
-    let picking = null;
-    if (tweet.node) {
-      picking = el('div', 'word-picking');
-      picking.append(el('span', '', '点原文可继续查词'), button('选词组', () => renderInlinePicker(tweet, 'range', item), 'button quiet'));
-      body.append(picking);
-    }
     const start = Number.isInteger(item.start) ? item.start : tweet.text.indexOf(item.term);
     const end = Number.isInteger(item.end) ? item.end : start + item.term.length;
     const pending = status('读取这个用法…');
@@ -2116,7 +2466,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       occurrence: { before: tweet.text.slice(Math.max(0, start - 160), start), selected: item.term, after: tweet.text.slice(end, end + 160) },
     } : {};
     try {
-      const result = await model('define', { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence });
+      const result = await model('define', { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence },
+        { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
       if (!isOpen || turn !== revision) return;
       pending.remove();
       const glossHelp = createGlossHelp(turn);
@@ -2143,7 +2494,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         reveal(pendingExample, 'content');
         positionWordPopup();
         try {
-          const next = await model('example', { tweet: tweet.text, term: item.term, sense: result.sense, definition: result.definition, ...occurrence });
+          const next = await model('example', { tweet: tweet.text, term: item.term, sense: result.sense, definition: result.definition, ...occurrence },
+            { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
           if (!isOpen || turn !== revision) return;
           const card = el('div', 'example');
           const sentence = glossHelp.text(next.example, 'example-text');
@@ -2167,33 +2519,24 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         }
       }, 'button quiet');
       const actions = el('div', 'actions word-tools');
-      const more = el('div', 'word-more');
-      more.hidden = true;
-      const moreToggle = button('更多', () => {
-        const expanded = more.dataset.expanded !== 'true';
-        moreToggle.setAttribute('aria-expanded', String(expanded));
-        setDisclosure(more, expanded);
-      }, 'button quiet');
-      moreToggle.setAttribute('aria-expanded', 'false');
       actions.append(chineseToggle);
       if (result.certainty === 'clear') actions.append(exampleButton);
-      actions.append(moreToggle);
+      if (tweet.node) actions.append(button('选词组', () => renderInlinePicker(tweet, 'range', item), 'button quiet'));
+      body.append(actions);
       if (item.reason && result.certainty === 'clear') {
-        const why = el('details');
-        why.append(el('summary', '', '为什么标记'), el('p', 'hint', `${({ rare: '低频词', sense: '熟词新义', phrase: '搭配与用法' })[item.kind] || '值得留意'} · ${item.reason}`));
-        more.append(why);
+        const why = el('details', 'word-reason');
+        why.append(el('summary', '', '为什么标记'), el('p', 'hint', item.reason));
+        body.append(why);
       }
-      const extra = el('div', 'actions');
-      extra.append(button('自由选词', () => renderInlinePicker(tweet), 'button quiet'), button('设置', () => { void showSettings(); }, 'button quiet'));
-      more.append(extra);
-      body.append(actions, exampleHost, glossHelp.host, more);
+      body.append(exampleHost, glossHelp.host);
       reveal(actions, 'content');
     } catch (error) {
       if (isOpen && turn === revision) { pending.remove(); uiError(error, () => { void showWord(tweet, item); }); }
-    } finally { if (turn === revision) { if (picking) body.append(picking); body.removeAttribute('aria-busy'); positionWordPopup(); } }
+    } finally { if (turn === revision) { body.removeAttribute('aria-busy'); positionWordPopup(); } }
   }
 
   function readTweet(article) {
+    if (platform.id !== 'x') return null;
     if (article.querySelector(LONGFORM_BODY + ',' + LONGFORM_VIEW)) return null;
     const isPrimaryText = node => {
       if (node.closest(ARTICLE) !== article) return false;
@@ -2217,7 +2560,27 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return { kind: 'tweet', text, url, node: textNode, article, container: article };
   }
 
+  function spectrumTitle(root) {
+    // Spectrum renders its headline and body in separate article fragments
+    // with the same editorial id. Never borrow a nearby recommendation title.
+    const id = root.closest('article[elid]')?.getAttribute('elid');
+    if (!id) return null;
+    return [...document.querySelectorAll('article[elid] h1.widget__headline')].find(node =>
+      node.closest('article')?.getAttribute('elid') === id && !node.closest(SPECTRUM_EXCLUDED)) || null;
+  }
+
   function articleBlockAllowed(node, root) {
+    if (platform.id === 'spectrum') {
+      if (!root.matches(SPECTRUM_BODY) || node.closest(SPECTRUM_EXCLUDED)) return false;
+      if (!root.contains(node) && spectrumTitle(root) !== node) return false;
+      // Never reveal or extract hidden/gated DOM. Ancestors matter as well as
+      // the paragraph itself; snapshotText only sees descendants.
+      for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+        if (ancestor.matches('[hidden],[aria-hidden="true"],[inert]') && ancestor !== modalBodyState?.node) return false;
+        const style = getComputedStyle(ancestor);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.contentVisibility === 'hidden' || Number(style.opacity) === 0) return false;
+      }
+    }
     // A read view may itself sit inside a tweet wrapper. Exclusions apply
     // only between the paragraph and its body, not to that outer wrapper.
     for (let parent = node; parent && parent !== root; parent = parent.parentElement) {
@@ -2230,11 +2593,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function readArticleSources() {
     const sources = [];
     const nodes = new WeakMap();
-    const bodies = [...document.querySelectorAll(LONGFORM_BODY)];
+    const bodies = [...document.querySelectorAll(platform.bodySelector)];
     // Some layouts use one component per paragraph. Keep the encompassing
     // rich-text body when present, rather than treating each child as an essay.
-    const roots = bodies.filter(root => !root.parentElement?.closest(LONGFORM_BODY));
-    for (const view of document.querySelectorAll(LONGFORM_VIEW)) {
+    const roots = bodies.filter(root => !root.parentElement?.closest(platform.bodySelector));
+    for (const view of platform.viewSelector ? document.querySelectorAll(platform.viewSelector) : []) {
       if (!view.querySelector(LONGFORM_BODY)) roots.push(view);
     }
     for (const root of roots) {
@@ -2246,15 +2609,16 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       // Excluded child paragraphs still disqualify their wrapper: a link card
       // must not reappear as one big source after its own text was filtered.
       const leaves = candidates.filter(node => !blocks.some(other => other !== node && node.contains(other)));
-      const view = root.closest(LONGFORM_VIEW) || (root.matches('.x-article-body') ? root.closest('article') : null) || root;
-      const titleNode = view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
-      if (titleNode && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
+      const view = platform.id === 'spectrum' ? root : root.closest(LONGFORM_VIEW) || (root.matches('.x-article-body') ? root.closest('article') : null) || root;
+      const titleNode = platform.id === 'spectrum' ? spectrumTitle(root) : view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
+      if (titleNode && (platform.id !== 'spectrum' || articleBlockAllowed(titleNode, root)) && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
       for (const node of leaves) {
         const text = snapshotText(node).text;
         if (!/[a-zA-Z]/.test(text)) continue;
         const heading = node === titleNode || node.matches('h1,h2,h3,h4,[role="heading"]') ||
           Boolean(node.querySelector('h1,h2,h3,h4,[role="heading"]')) || /longform-header/.test(node.className);
-        const source = { kind: 'article', node, text, container: root, scope: view, article: node, isTitle: node === titleNode,
+        const scope = platform.id === 'spectrum' && node === titleNode ? node.closest('article') : view;
+        const source = { kind: 'article', node, text, container: root, scope, article: node, isTitle: node === titleNode,
           url: location.origin + location.pathname, blockIndex: sources.length, heading, autoEligible: !heading };
         sources.push(source); nodes.set(node, source);
       }
@@ -2274,7 +2638,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       source.url !== location.origin + location.pathname) return null;
     const scope = source.scope || source.container;
     if (!scope.contains(source.node) || (!source.isTitle && !source.container.contains(source.node)) ||
-      !articleBlockAllowed(source.node, scope)) return null;
+      !articleBlockAllowed(source.node, platform.id === 'spectrum' ? source.container : scope)) return null;
     const text = snapshotText(source.node).text;
     return /[a-zA-Z]/.test(text) ? { ...live, text } : null;
   }
@@ -2300,20 +2664,40 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return visible.sort((a, b) => a.distance - b.distance).map(entry => entry.source);
   }
 
-  function getReadingArticleSource() {
-    const visible = visibleArticleSources();
-    const source = visible.find(item => !item.heading) || visible[0];
-    return source ? refreshSource(source) : null;
+  function readingPageId() { return location.origin + location.pathname + location.search; }
+
+  function readingKind(source) { return source.kind === 'article' ? 'article' : 'feed'; }
+
+  function visibleReadingSources(kind = null) {
+    if (kind === 'article') return visibleArticleSources();
+    const visible = [];
+    for (const source of posts) {
+      if (kind && readingKind(source) !== kind) continue;
+      const bounds = visiblePost(source);
+      if (!bounds) continue;
+      const distance = Math.abs((bounds.top + bounds.bottom) / 2 - (bounds.view.top + bounds.view.bottom) / 2);
+      visible.push({ source, distance });
+    }
+    return visible.sort((a, b) => a.distance - b.distance).map(entry => entry.source);
+  }
+
+  function getReadingSource(kind = null) {
+    const visible = visibleReadingSources(kind).map(refreshSource).filter(Boolean);
+    return visible.find(source => !source.heading) || visible[0] || null;
+  }
+
+  function beginReadingSession(source, mode) {
+    articleSession = { kind: readingKind(source), url: readingPageId(), mode, source };
   }
 
   function articleSessionActive() {
-    return Boolean(isOpen && articleSession && articleSession.url === location.origin + location.pathname &&
+    return Boolean(isOpen && articleSession && articleSession.url === readingPageId() &&
       (currentView === 'inline-picker' || currentView === 'word'));
   }
 
   function continueArticlePicking() {
     if (!articleSessionActive()) { close({ restoreFocus: false }); return; }
-    renderInlinePicker(getReadingArticleSource() || articleSession.source, articleSession.mode);
+    renderInlinePicker(getReadingSource(articleSession.kind) || articleSession.source, articleSession.mode);
   }
 
   function snapshotText(root) {
@@ -2330,6 +2714,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (node.matches('script,style,button,[hidden],[aria-hidden="true"]')) return;
       const computed = getComputedStyle(node);
       if (computed.display === 'none' || computed.visibility === 'hidden') return;
+      if (platform.id === 'spectrum' && (node.hasAttribute('inert') || computed.visibility === 'collapse' ||
+        computed.contentVisibility === 'hidden' || Number(computed.opacity) === 0)) return;
       if (node.tagName === 'BR') { raw += '\n'; return; }
       for (const child of node.childNodes) visit(child);
     }
@@ -2409,16 +2795,19 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function syncArticleEntry() {
-    const articleSource = getReadingArticleSource();
-    const articleMode = Boolean(articleSource);
+    const source = getReadingSource();
+    const articleMode = source?.kind === 'article';
     const reading = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
     const term = nativeLookup?.item.term;
     const active = articleSessionActive();
-    const nextEntry = term ? `selection:${term}` : active ? 'article-active' : articleMode ? 'article' : 'home';
-    const changed = (launcher.getAttribute('data-xenglish-entry') || 'home') !== nextEntry;
+    const needsEnable = platform.id === 'spectrum' && !platformEnabled();
+    const nextEntry = term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : articleMode ? 'article' : 'feed';
+    const changed = launcher.getAttribute('data-xenglish-entry') !== nextEntry;
     launcher.hidden = !reading;
+    launcherCore.hidden = !reading;
+    articleDock.hidden = !reading && launcherMenu.hidden;
     articleDock.toggleAttribute('data-article', articleMode);
-    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : active ? '继续文章选词' : articleMode ? '在文章原文中选词' : '打开英文助读');
+    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : needsEnable ? '启用 IEEE Spectrum 助读' : active ? '继续原文选词' : articleMode ? '在文章原文中选词' : '在原文中选词');
     if (changed) {
       launcher.setAttribute('data-xenglish-entry', nextEntry);
       if (term) {
@@ -2426,14 +2815,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         launcher.replaceChildren(el('span', '', '查词'), el('span', 'launcher-selection', `· ${term}`));
       } else {
         launcher.removeAttribute('data-xenglish-selection');
-        launcher.replaceChildren(el('span', 'launcher-mark', 'Aa'), el('span', '', active ? '选词中' : articleMode ? '选词' : '助读'));
+        launcher.replaceChildren(el('span', 'launcher-mark', 'Aa'), el('span', '', needsEnable ? '启用助读' : active ? '选词中' : '选词'));
       }
-      reveal(launcher, 'feedback');
+      if (!launcherMenuOpen && !launcherAnimations.length) reveal(launcher, 'feedback');
     }
-    const wasHidden = articleMenu.hidden;
-    articleMenu.hidden = !reading || !articleMode || Boolean(term);
-    if (wasHidden && !articleMenu.hidden) reveal(articleMenu, 'launcher');
-    return articleSource;
+    articleMenu.hidden = !reading;
+    return source;
   }
 
   function updateNativeSelection() {
@@ -2442,13 +2829,18 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function activateLauncher() {
+    if (performance.now() < launcherIgnoreClickUntil) { launcherIgnoreClickUntil = 0; pressedLookup = null; return; }
+    setLauncherMenu(false);
     const pressed = pressedLookup && performance.now() - pressedLookup.at < 1500 ? pressedLookup.lookup : null;
     const lookup = pressed || nativeLookup;
     pressedLookup = null;
     if (!lookup || !freshLookup(lookup)) {
+      // The fixed launcher survives page-body replacement. A deliberate press
+      // must see newly rendered prose even before the debounced scan runs.
+      scan();
       updateNativeSelection();
       if (articleSessionActive()) { continueArticlePicking(); return; }
-      const articleSource = getReadingArticleSource();
+      const articleSource = getReadingSource();
       open(articleSource, launcher);
       syncArticleEntry();
       return;
@@ -2530,7 +2922,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     title.textContent = rangeMode ? '选词组' : '原文查词';
     textFeedback(state.hint, rangeMode
       ? (!state.chosen ? (state.tweet.kind === 'article' ? '在同一段原文点两个词，选中它们之间的词组。' : '在原文点两个词，选中它们之间的词组。') : state.anchor === state.endpoint ? (state.tweet.kind === 'article' ? '再点同一段里的另一个词，连成词组。' : '再点另一个词，连成词组。') : '点外侧扩选，点选区内缩选。')
-      : state.tweet.kind === 'article' ? '点可见段落里的词；滚动后可以继续选。' : '点原文里的词，直接查看释义。');
+      : state.tweet.kind === 'article' ? '点可见段落里的词；滚动后可以继续选。' : '点任意推文里的词；滚动或换推文后可以继续选。');
     state.summary.hidden = !rangeMode;
     textFeedback(state.summary, state.chosen ? state.tweet.text.slice(state.chosen.start, state.chosen.end) : '还没有选词');
     state.confirm.hidden = !rangeMode;
@@ -2545,7 +2937,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function chooseInlineToken(state, token) {
     if (inlinePicker !== state && inlinePicker?.mode === 'range' &&
       articlePickers.get(state.tweet.node) === state && freshInlinePicker(state)) {
-      // Tapping another paragraph starts a new phrase in the same mode.
+      // Tapping another source starts a new phrase in the same mode.
       renderInlinePicker(state.tweet, 'range', token); return;
     }
     if (inlinePicker !== state || !freshInlinePicker(state)) {
@@ -2576,15 +2968,14 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function renderInlinePicker(tweet, mode = 'quick', seed = null) {
     const fresh = refreshSource(tweet);
     if (!fresh || fresh.node !== tweet.node || fresh.text !== tweet.text) {
-      if (tweet.kind !== 'article' || !articleSessionActive()) { close({ restoreFocus: false }); return; }
-      tweet = getReadingArticleSource() || tweet;
+      if (!articleSessionActive()) { close({ restoreFocus: false }); return; }
+      tweet = getReadingSource(articleSession.kind) || tweet;
       seed = null;
     }
     stopAllMotions();
     cancelRequest();
     selected = tweet; currentView = 'inline-picker'; isOpen = true;
-    if (tweet.kind === 'article') articleSession = { url: tweet.url, mode, source: tweet };
-    else articleSession = null;
+    beginReadingSession(tweet, mode);
     restorePageScroll(); stopDwell(); wordAnchor = null; quickPicker = null;
     articlePickers.clear();
     if (popupFrame) cancelAnimationFrame(popupFrame);
@@ -2617,7 +3008,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     }, 'button primary');
     state.confirm.disabled = true;
     state.modeToggle = button('选词组', () => {
-      const source = tweet.kind === 'article' && state.mode === 'quick' ? getReadingArticleSource() || tweet : tweet;
+      const source = state.mode === 'quick' ? getReadingSource(articleSession?.kind) || tweet : tweet;
       renderInlinePicker(source, state.mode === 'quick' ? 'range' : 'quick');
     }, 'button quiet');
     state.reset = button('重选', () => resetInlinePicker(state), 'button quiet');
@@ -2633,8 +3024,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   async function analyzeInlinePicker() {
-    if (inlinePicker?.tweet.kind === 'article' && inlinePicker.mode === 'quick') {
-      const source = getReadingArticleSource();
+    if (inlinePicker?.mode === 'quick') {
+      const source = getReadingSource(articleSession?.kind);
       if (!source) { inlineNotice(inlinePicker, '滚动到正文后，再检查这一段的词汇。'); return; }
       if (source && source.node !== inlinePicker.tweet.node) renderInlinePicker(source);
     }
@@ -2651,9 +3042,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (!isOpen || currentView !== 'inline-picker' || inlinePicker !== state || turn !== revision) return;
     if (configError(config) || configReadFailed) { await showSettings(); return; }
     try {
-      const result = await model('select', { tweet: state.tweet.text });
+      const result = await model('select', { tweet: state.tweet.text },
+        { valid: () => isOpen && turn === revision && freshInlinePicker(state) });
       if (!isOpen || inlinePicker !== state || turn !== revision) return;
-      if (!freshInlinePicker(state)) { close({ restoreFocus: false }); return; }
+      if (!freshInlinePicker(state)) { if (articleSessionActive()) continueArticlePicking(); else close({ restoreFocus: false }); return; }
       state.anchor = null; state.chosen = null; state.confirm.disabled = true;
       state.recommendations = result.items;
       state.summary.hidden = false; state.reset.hidden = false;
@@ -2907,7 +3299,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (articleSession && !articleSessionActive()) { close({ restoreFocus: false }); return; }
       if (currentView === 'inline-picker' && isOpen && !freshInlinePicker()) {
         if (!articleSessionActive()) { close({ restoreFocus: false }); return; }
-        // A replaced paragraph retires just its selection, not article mode.
+        // A replaced paragraph or tweet retires its selection, not the session.
         if (inlinePicker.chosen || inlinePicker.recommendations || inlinePicker.pending) {
           cancelRequest();
           Object.assign(inlinePicker, { chosen: null, anchor: null, endpoint: null, recommendations: null, pending: false });
@@ -2984,12 +3376,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function paintReadingPicker(wanted, state) {
-    if (state.tweet.kind !== 'article') {
+    if (!articleSessionActive()) {
       articlePickers.clear(); paintInlinePicker(wanted, state); return;
     }
-    // Every visible paragraph is selectable. Off-screen paragraphs need no
-    // token map or word rectangles; model requests remain per deliberate tap.
-    const sources = visibleArticleSources().filter(source => source.url === state.tweet.url);
+    // Every visible source in this reading session is selectable. Off-screen
+    // tweets/paragraphs need no token map; requests remain per deliberate tap.
+    const sources = visibleReadingSources(articleSession?.kind || readingKind(state.tweet));
     const retained = new Set();
     for (const old of sources) {
       const source = refreshSource(old);
@@ -3009,10 +3401,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function automaticAllowed() {
+    if (launcherMenuOpen) return false;
     if (articleSessionActive()) return false;
     const focused = document.activeElement;
     const readingFeed = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
-    return config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && !automaticBudgetReached() && !configReadFailed && !configError(config) && !autoPauseReason && readingFeed && !touching && !moving &&
+    return platformEnabled() && config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && !automaticBudgetReached() && !configReadFailed && !configError(config) && !autoPauseReason && readingFeed && !touching && !moving &&
       document.visibilityState === 'visible' && !selectionActive() && !focused?.matches('input,textarea,[contenteditable="true"]');
   }
 
@@ -3053,7 +3446,14 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (!current || !candidate || current.node !== candidate.node || current.text !== candidate.text || Math.abs(candidate.top - current.top) > 3 || Math.abs(candidate.height - current.height) > 3 || performance.now() - Math.max(candidateSince, lastMotion) < automaticDwellMs() || automaticCooldownMs() > 0) {
         considerCandidate(); return;
       }
-      const pending = model('select', { tweet: current.text }, { automatic: true });
+      const pending = model('select', { tweet: current.text }, { automatic: true,
+        valid: () => {
+          if (!automaticAllowed() || !candidate || candidate.node !== current.node ||
+            performance.now() - Math.max(candidateSince, lastMotion) < automaticDwellMs() || automaticCooldownMs() > 0) return false;
+          const live = centralPost();
+          return live?.node === current.node && live.text === current.text &&
+            Math.abs(candidate.top - live.top) <= 3 && Math.abs(candidate.height - live.height) <= 3;
+        } });
       autoJob = pending;
       pending.then(() => { paintMarks(); }, () => { /* model() pauses further automatic work. */ }).finally(() => {
         if (autoJob === pending) autoJob = null;
@@ -3079,6 +3479,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     lastMotion = performance.now();
     moving = true;
     stopDwell();
+    discardStaleRequests();
     for (const node of persistentMarks.values()) node.style.pointerEvents = 'none';
     paintMarks();
     clearTimeout(settleTimer);
@@ -3094,26 +3495,15 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
 
   function scan() {
     if (!host.isConnected) document.documentElement.append(host);
-    if (!triggerStyle.isConnected) document.documentElement.append(triggerStyle);
     if (highlightStyle && !highlightStyle.isConnected) document.documentElement.append(highlightStyle);
     longformSources = readArticleSources();
     const fresh = [...longformSources];
-    for (const article of document.querySelectorAll(ARTICLE)) {
+    for (const article of platform.tweetSelector ? document.querySelectorAll(platform.tweetSelector) : []) {
       const tweet = readTweet(article);
-      const existing = [...article.querySelectorAll('[data-xenglish-trigger]')].filter(node => node.closest(ARTICLE) === article);
-      if (!tweet) { existing.forEach(node => node.remove()); continue; }
-      fresh.push({ ...tweet, article });
-      let trigger = existing.shift(); existing.forEach(node => node.remove());
-      if (!trigger) {
-        trigger = el('button', '', '选词');
-        trigger.type = 'button';
-        trigger.setAttribute('data-xenglish-trigger', '');
-        trigger.setAttribute('aria-label', '选词');
-        trigger.style.cssText = 'appearance:none;-webkit-appearance:none;display:block;position:relative;z-index:1;min-height:44px;min-width:60px;margin:4px 0;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:#81748d;font:500 12px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer;touch-action:manipulation;';
-      }
-      if (tweet.node.nextElementSibling !== trigger) tweet.node.after(trigger);
+      if (tweet) fresh.push({ ...tweet, article });
     }
     posts = fresh;
+    discardStaleRequests();
     if (geometryObserver) {
       geometryObserver.disconnect();
       geometryObserver.observe(document.body);
@@ -3131,11 +3521,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const element = target instanceof Element ? target : target?.parentElement;
     if (!element || element.closest('a,button,[role="link"],[role="button"],code,pre,input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return false;
     let source = sourceForNode(element);
-    if (!source && element.closest(LONGFORM_BODY + ',' + LONGFORM_VIEW)) {
+    if (!source && element.closest(platform.bodySelector + (platform.viewSelector ? ',' + platform.viewSelector : ''))) {
       // React may have just replaced a paragraph before the delayed scan.
       scan(); source = sourceForNode(element);
     }
-    if (source?.kind !== 'article' || source.url !== articleSession.url || source.text.length > MAX_TEXT) return false;
+    if (!source || readingKind(source) !== articleSession.kind || source.text.length > MAX_TEXT) return false;
     const bounds = visiblePost(source);
     if (!bounds || x < bounds.view.left || x > bounds.view.right || y < bounds.view.top || y > bounds.view.bottom) return false;
     const snapshot = snapshotText(source.node);
@@ -3173,18 +3563,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
           if (!path.includes(host) && pickArticleAtPoint(event.clientX, event.clientY, event.target)) {
             event.preventDefault(); event.stopImmediatePropagation(); return;
           }
-          // Blank space, an image, or a missed glyph never ends article mode.
+          // Blank space, an image, or a missed glyph never ends reading mode.
           // Native links keep working; a URL change retires the session.
         } else close({ restoreFocus: false });
       }
     }
-    const trigger = event.target instanceof Element ? event.target.closest('[data-xenglish-trigger]') : null;
-    if (!trigger) return;
-    const article = trigger.closest(ARTICLE);
-    const tweet = article && readTweet(article);
-    if (!tweet) return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    open(tweet, trigger);
   }, true);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && isOpen && (currentView === 'word' || currentView === 'inline-picker') && !event.composedPath().includes(host)) {
@@ -3208,7 +3591,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     readingPress = event.touches?.length === 1 && !event.composedPath().includes(sheet)
       ? { x: point.clientX, y: point.clientY, at: performance.now(), scrollSequence: pageScrollSequence,
         direct: !event.composedPath().includes(host), target: event.target } : null;
-    stopDwell(); lastMotion = performance.now();
+    stopDwell(); lastMotion = performance.now(); discardStaleRequests();
   }, { passive: true, capture: true });
   document.addEventListener('touchmove', onMotion, { passive: true, capture: true });
   const touchEnd = event => {

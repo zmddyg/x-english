@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const {
-  DEFAULT_CONFIG, DEFINITION, mount, analyzeTweet, dialog, trigger, pickWord,
-  termButton, recommendationTerms, marks, requests, requestCount, openWordMore
+  DEFAULT_CONFIG, DEFINITION, mount, analyzeTweet, dialog, enterPicking, pickWord,
+  termButton, recommendationTerms, marks, requests, requestCount
 } = require('./helpers');
 
 const sourceSelector = '#tweet-a [data-testid="tweetText"]';
@@ -17,13 +17,14 @@ async function automatic(page, options = {}) {
     if (beforeInject) await beforeInject(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const now = new Date('2026-10-04T12:00:00Z');
-    await page.clock.install({ time: now });
+    // Start before the freeze target so transport latency cannot overtake it.
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
     await page.clock.pauseAt(now);
   } });
 }
 
 async function lookup(page, term = 'contrition') {
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, term).tap();
 }
 
@@ -82,9 +83,9 @@ test('missing scope yields a quiet cached zero without stopping later automatic 
   await page.evaluate(() => window.__gm.respond(1, { items: [] }));
   await page.clock.runFor(100);
 
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
-  await page.clock.runFor(100); // Let the first geometry frame build the touch targets.
+  await page.clock.runFor(350); // Settle the entry's centering scroll and its geometry frame.
   await page.getByRole('button', { name: '选择 SI', exact: true }).last().tap();
   await pickWord(page, 'dooming').tap();
   await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('SI dooming');
@@ -119,7 +120,6 @@ test('an unknown meaning replaces invented response text with a neutral fallback
   await expect(dialog(page).getByText(invented, { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByText('没有依据的缩写展开。', { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: '换个语境', exact: true })).toHaveCount(0);
-  await openWordMore(page);
   await expect(dialog(page).getByText('为什么标记', { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByRole('alert')).toHaveCount(0);
   expect((await requests(page)).map(call => call.input.task)).toEqual(['select', 'define']);

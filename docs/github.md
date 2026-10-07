@@ -2,12 +2,16 @@
 
 项目仓库：[zmddyg/x-english](https://github.com/zmddyg/x-english)。这是个人使用项目，目前没有选择开源许可证。GitHub Actions 用于检查和测试，不会自动发布网站。
 
+后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。更新脚本的固定地址是[主分支原始文件](https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js)。
+
+版本来源：0.17.0 接着 `design/reading-surfaces-v0.15` 的 0.16.1 开发，`feat/spectrum-glass-launcher` 补充了统一入口与 Spectrum 手机修复，保留 DOTS 的玻璃、词卡、设置和请求队列。这两条分支是本轮的开发历史，后续工作不再以它们为默认起点。
+
 ## 首次获取源码
 
 在本机或 DOTS 云电脑运行：
 
 ```sh
-git clone https://github.com/zmddyg/x-english.git
+git clone --branch main https://github.com/zmddyg/x-english.git
 cd x-english
 npm ci
 ```
@@ -16,11 +20,13 @@ npm ci
 
 ## 同步和提交
 
-在已有仓库中同步当前分支；如果有未提交的改动，先提交，或用 `git stash` 临时保存后再同步：
+开始新任务时，先同步主分支并新建工作分支。如果有未提交的改动，先提交，或用 `git stash` 临时保存，再切换分支：
 
 ```sh
 git status
+git switch main
 git pull --ff-only
+git switch -c feat/your-change
 npm ci
 ```
 
@@ -32,7 +38,7 @@ git commit -m "Refine frontend"
 git push -u origin HEAD
 ```
 
-首次提交可能需设置自己的 Git `user.name` 和 `user.email`。可在自己的工作分支开发，由 PR 合并到主分支；已有远端的仓库不需要再次 `git remote add origin`。
+`feat/your-change` 换成这次任务的分支名；继续已有工作时留在原工作分支，不必重复创建。首次提交可能需设置自己的 Git `user.name` 和 `user.email`。提交 PR 时以 `main` 为 base；已有远端的仓库不需要再次 `git remote add origin`。
 
 ## 源码 ZIP
 

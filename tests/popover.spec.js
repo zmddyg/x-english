@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, trigger, dialog, launcher, selectText, requests, requestCount, close, openSettings, openWordMore, gestureScroll, scrollPage } = require('./helpers');
+const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, enterPicking, dialog, launcher, selectText, requests, requestCount, close, openSettings, gestureScroll, scrollPage } = require('./helpers');
 
 const lookup = (page, term) => page.getByRole('button', { name: `查询选中的 ${term}`, exact: true });
 async function openFromSelection(page, term = 'apology') {
@@ -17,11 +17,25 @@ async function unlocked(page) {
   expect(overflow).not.toContain('hidden');
 }
 async function hasNoProtrudingTail(page) {
-  const tail = await dialog(page).evaluate(node => {
+  const decoration = await dialog(page).evaluate(node => {
     const style = getComputedStyle(node, '::after');
-    return { content: style.content, display: style.display };
+    const bounds = node.getBoundingClientRect();
+    return { visible: style.display !== 'none' && !['none', 'normal'].includes(style.content),
+      top: parseFloat(style.top), left: parseFloat(style.left), width: parseFloat(style.width), height: parseFloat(style.height),
+      cardWidth: bounds.width, cardHeight: bounds.height, pointerEvents: style.pointerEvents,
+      clipPath: style.clipPath, transform: style.transform };
   });
-  expect(tail.display === 'none' || ['none', 'normal'].includes(tail.content)).toBe(true);
+  // The inset reading plane uses ::after. It must stay inside the card and
+  // cannot intercept input; a protruding/rotated pointer still fails this check.
+  if (decoration.visible) {
+    expect(decoration.top).toBeGreaterThanOrEqual(0);
+    expect(decoration.left).toBeGreaterThanOrEqual(0);
+    expect(decoration.left + decoration.width).toBeLessThanOrEqual(decoration.cardWidth);
+    expect(decoration.top + decoration.height).toBeLessThanOrEqual(decoration.cardHeight);
+    expect(decoration.pointerEvents).toBe('none');
+    expect(decoration.clipPath).toBe('none');
+    expect(decoration.transform).toBe('none');
+  }
 }
 async function fitsViewport(page, width) {
   const bounds = await dialog(page).boundingBox();
@@ -184,17 +198,20 @@ test('tapping a second marked word replaces a pending popup and ignores the firs
   await page.getByRole('button', { name: '查看 contrition', exact: true }).first().tap();
   await expect.poll(() => requestCount(page)).toBe(2);
   await page.getByRole('button', { name: '查看 a sop to his critics', exact: true }).first().tap();
+  await expect(dialog(page).getByRole('heading', { name: 'a sop to his critics', exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(2);
+  await page.evaluate(() => window.__gm.respond(1));
   await expect.poll(() => requestCount(page)).toBe(3);
+  await expect(dialog(page).getByRole('heading', { name: 'a sop to his critics', exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   const nextDefinition = 'A small concession intended to quiet criticism without making a substantial change.';
   await page.evaluate(definition => window.__gm.respond(2, { certainty: 'clear', definition, chinese: '为平息批评作出的小让步。', sense: 'a concession to appease critics' }), nextDefinition);
-  await expect(dialog(page).getByText(nextDefinition, { exact: true })).toBeVisible();
-  await page.evaluate(() => window.__gm.respond(1));
   await expect(dialog(page).getByText(nextDefinition, { exact: true })).toBeVisible();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'define', 'define']);
 });
 
-test('popover settings use a modal sheet while free selection returns to the original text', async ({ page }) => {
+test('direct popover settings use a modal sheet while phrase selection returns to original text', async ({ page }) => {
   await mount(page);
   await openFromSelection(page);
   await openSettings(page);
@@ -203,20 +220,20 @@ test('popover settings use a modal sheet while free selection returns to the ori
   await close(page);
   await unlocked(page);
   await openFromSelection(page);
-  await openWordMore(page);
-  await dialog(page).getByRole('button', { name: '自由选词', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'false');
   await expect(dialog(page)).toHaveClass(/inline-mode/);
   await unlocked(page);
-  await expect(dialog(page).getByRole('button', { name: '选词组', exact: true })).toBeVisible();
-  await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toHaveCount(0);
+  await expect(dialog(page).getByRole('button', { name: '点词即查', exact: true })).toBeVisible();
+  await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toBeEnabled();
+  expect(await requestCount(page)).toBe(1);
   await close(page);
   await unlocked(page);
 });
 
 test('tapping a word on the original text replaces its toolbar with an anchored popup', async ({ page }) => {
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'false');
   await page.getByRole('button', { name: '选择 apology', exact: true }).tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();

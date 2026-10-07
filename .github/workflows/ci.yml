@@ -30,7 +30,7 @@ jobs:
       - name: Install test browsers
         run: npx playwright install --with-deps webkit chromium
       - name: Check syntax, versions and documentation links
-        run: npm run check
+        run: npm run check && npm run test:queue
       - name: Run browser tests with simulated API responses
         run: npm test
       - name: Save failure details
@@ -38,6 +38,65 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: playwright-failure-details
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  visual-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit chromium
+      - name: Install video encoder
+        run: sudo apt-get install -y ffmpeg
+      - name: Capture actual-script WebKit layouts and motion
+        if: ${{ !cancelled() }}
+        run: npm run preview:review && npm run preview && npm run preview:iphone && npm run preview:spectrum && npm run preview:launcher
+      - name: Check out fixed comparison baseline
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: 66041712124300eea29beb372031ec9aa2315958
+          path: .glass-baseline
+          sparse-checkout: x-english.user.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Capture glass-edge comparison
+        if: ${{ !cancelled() }}
+        run: XENGLISH_GLASS_BASELINE="$GITHUB_WORKSPACE/.glass-baseline/x-english.user.js" npm run preview:edge
+      - name: Save visual review
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: visual-review
+          path: |
+            artifacts/visual-review/
+            artifacts/glass-edge/
+            artifacts/iphone-glass/
+            artifacts/spectrum-pilot/
+            artifacts/launcher-review/
+            artifacts/spring-*.png
+            artifacts/spring-*.mp4
+            artifacts/spring-*-preview-info.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check focused control regressions
+        run: npx playwright test tests/visual-refinement.spec.js tests/typography.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/motion.spec.js
+      - name: Save focused failure details
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: focused-review-failure-details
           path: |
             playwright-report/
             test-results/

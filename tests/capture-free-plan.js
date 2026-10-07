@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium, webkit, devices, expect } = require('@playwright/test');
-const { MANUAL_CONFIG, mount, dialog, launcher } = require('./helpers');
+const { MANUAL_CONFIG, mount, dialog, launcher, openHome } = require('./helpers');
 
 // UI previews only: the timeline and usage counters are simulated. No provider
 // account, real API key, live model response, or physical iPhone is involved.
@@ -58,7 +58,7 @@ async function measurements(page, selectors) {
           }, MOCK_USAGE);
         }
       } });
-      await launcher(page).tap();
+      await openHome(page);
 
       const shot = async (name, selectors) => {
         await settle(page);

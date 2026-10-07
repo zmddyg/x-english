@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { mount, trigger, dialog, pickWord, selectText, requestCount } = require('./helpers');
+const { mount, enterPicking, dialog, pickWord, selectText, requestCount } = require('./helpers');
 
 const source = '#tweet-a [data-testid="tweetText"]';
 
@@ -13,7 +13,7 @@ async function mountControl(page) {
 
 test('semantic page buttons keep their own touch target during word picking', async ({ page }) => {
   await mountControl(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await expect(pickWord(page, 'expansion')).toHaveCount(0);
   await page.locator(`${source} [role="button"]`).tap();
   expect(await page.evaluate(() => window.__nativeControlClicks)).toBe(1);
@@ -31,7 +31,7 @@ test('native selections cannot turn a semantic page control into a lookup', asyn
 
 test('a phrase cannot cross a semantic page button or discard its existing selection', async ({ page }) => {
   await mountControl(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await pickWord(page, 'read').tap();
   await pickWord(page, 'this').tap();

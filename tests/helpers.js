@@ -15,9 +15,9 @@ const SELECTION = { items: [
 const DEFINITION = { certainty: 'clear', sense: 'genuine remorse for a wrongdoing', definition: 'Sincere regret for something wrong you have done.', chinese: '对过错的真诚悔意。' };
 const EXAMPLE = { example: 'Her quiet admission showed more contrition than his elaborate apology.', chinese: '她平静的认错比他精心措辞的道歉更显真诚悔意。' };
 
-async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, responses = {}, beforeInject = null } = {}) {
-  const fixture = fs.readFileSync(path.join(__dirname, 'fixture.html'), 'utf8');
-  await page.route('https://x.com/**', route => route.fulfill({ contentType: 'text/html', body: fixture }));
+async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, responses = {}, beforeInject = null, fixture: customFixture = null, url = 'https://x.com/home' } = {}) {
+  const fixture = customFixture || fs.readFileSync(path.join(__dirname, 'fixture.html'), 'utf8');
+  await page.route(`${new URL(url).origin}/**`, route => route.fulfill({ contentType: 'text/html', body: fixture }));
   await page.addInitScript(({ config, autoRespond, responses, defaults, key }) => {
     const localKey = '__xenglish_test_store';
     if (!localStorage.getItem(localKey)) localStorage.setItem(localKey, JSON.stringify(config ? { [key]: config } : {}));
@@ -58,7 +58,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       store: readStore
     };
     window.GM = {
-      info: { script: { name: 'X English', version: '0.14.1' } },
+      info: { script: { name: 'X English', version: '0.17.0' } },
       async getValue(name, fallback) {
         const values = readStore();
         return Object.prototype.hasOwnProperty.call(values, name) ? values[name] : fallback;
@@ -78,7 +78,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       }
     };
   }, { config, autoRespond, responses, defaults: { select: SELECTION, define: DEFINITION, example: EXAMPLE }, key: CONFIG_KEY });
-  await page.goto('https://x.com/home');
+  await page.goto(url);
   if (beforeInject) await beforeInject(page);
   await inject(page);
 }
@@ -87,27 +87,37 @@ async function inject(page) {
   const script = process.env.XENGLISH_TEST_SCRIPT || path.join(__dirname, '..', 'x-english.user.js');
   await page.addScriptTag({ content: fs.readFileSync(script, 'utf8') });
 }
-const trigger = (page, id = 'tweet-a') => page.locator(`#${id} [data-xenglish-trigger]`);
+const launcher = page => page.locator('#xenglish-root .launcher');
+const launcherMenu = page => page.locator('#xenglish-root .article-menu');
+async function openHome(page) {
+  await launcherMenu(page).click();
+  await page.getByRole('menuitem', { name: '阅读控制', exact: true }).click();
+}
+async function enterPicking(page, id = 'tweet-a') {
+  const text = page.locator(`#${id} [data-testid="tweetText"]`).first();
+  const source = await text.count() ? text : page.locator(`#${id} [lang="en"][dir="auto"]`).first();
+  const y = await source.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return Math.max(0, Math.round(scrollY + box.top + box.height / 2 - innerHeight * .45));
+  });
+  await scrollPage(page, y);
+  await launcher(page).tap();
+}
 async function analyzeTweet(page, id = 'tweet-a') {
-  await trigger(page, id).click();
+  await enterPicking(page, id);
   await page.getByRole('dialog', { name: '推文助读' }).getByRole('button', { name: '检查词汇', exact: true }).click();
 }
 const dialog = page => page.getByRole('dialog', { name: '推文助读' });
-async function openWordMore(page) {
-  const summary = dialog(page).getByText('更多', { exact: true });
-  if (await summary.getAttribute('aria-expanded') !== 'true') await summary.click();
-}
 async function openSettings(page) {
   const settings = dialog(page).getByRole('button', { name: '设置', exact: true });
   if (!await settings.isVisible()) {
     if (await dialog(page).evaluate(el => el.classList.contains('inline-mode'))) {
       await close(page);
-      await launcher(page).click();
-    } else await openWordMore(page);
+      await openHome(page);
+    }
   }
   await settings.click();
 }
-const launcher = page => page.getByRole('button', { name: '打开英文助读', exact: true });
 const termButton = (page, term = 'contrition') => page.getByRole('button', { name: `查看 ${term}`, exact: true }).first();
 const recommendationTerms = page => page.locator('[data-xenglish-mark]').evaluateAll(nodes => [...new Set(nodes.map(node => node.dataset.xenglishMark))]);
 const pickWord = (page, word) => page.getByRole('button', { name: `选择 ${word}`, exact: true }).first();
@@ -183,10 +193,12 @@ async function gestureScroll(page, selector, dy = 50, ghostClick = false) {
 
 async function scrollPage(page, y) {
   await page.evaluate(y => new Promise(resolve => {
-    if (scrollY === y) { window.dispatchEvent(new Event('scroll')); resolve(); return; }
+    const maximum = Math.max(0, document.scrollingElement.scrollHeight - innerHeight);
+    y = Math.max(0, Math.min(y, maximum));
+    if (Math.abs(scrollY - y) < 1) { window.dispatchEvent(new Event('scroll')); resolve(); return; }
     window.addEventListener('scroll', resolve, { once: true });
     window.scrollTo(0, y);
   }), y);
 }
 
-module.exports = { CONFIG_KEY, DEFAULT_CONFIG, MANUAL_CONFIG, SENTENCE, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, inject, trigger, dialog, launcher, termButton, marks, requestCount, requests, close, selectText, analyzeTweet, openWordMore, openSettings, recommendationTerms, pickWord, gestureScroll, scrollPage };
+module.exports = { CONFIG_KEY, DEFAULT_CONFIG, MANUAL_CONFIG, SENTENCE, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, inject, enterPicking, openHome, dialog, launcher, launcherMenu, termButton, marks, requestCount, requests, close, selectText, analyzeTweet, openSettings, recommendationTerms, pickWord, gestureScroll, scrollPage };

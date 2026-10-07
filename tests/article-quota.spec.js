@@ -9,7 +9,10 @@ async function meteredArticle(page, options = {}) {
     await centerArticleParagraph(page, 'p-contrition');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const now = new Date('2026-10-05T12:00:00Z');
-    await page.clock.install({ time: now });
+    // install() starts a running clock. Give pauseAt() a future target so CI
+    // transport latency cannot make that target lie in the past. The production
+    // userscript is injected only after this setup, at the intended frozen time.
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
     await page.clock.pauseAt(now);
   } });
 }

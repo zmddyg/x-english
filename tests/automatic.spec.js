@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { CONFIG_KEY, DEFAULT_CONFIG, SENTENCE, DEFINITION, mount, trigger, analyzeTweet, dialog, launcher, marks, requestCount, requests, close, gestureScroll, selectText, scrollPage } = require('./helpers');
+const { CONFIG_KEY, DEFAULT_CONFIG, SENTENCE, DEFINITION, mount, enterPicking, analyzeTweet, dialog, launcher, marks, requestCount, requests, close, gestureScroll, selectText, scrollPage, openHome } = require('./helpers');
 
 async function automatic(page, extra = {}) {
   const customBefore = extra.beforeInject;
@@ -7,7 +7,8 @@ async function automatic(page, extra = {}) {
     if (customBefore) await customBefore(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const now = new Date('2026-10-04T12:00:00Z');
-    await page.clock.install({ time: now });
+    // Start before the freeze target so transport latency cannot overtake it.
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
     await page.clock.pauseAt(now);
   } });
 }
@@ -128,7 +129,7 @@ test('page visibility, a touch, text selection, and an open panel all suspend ne
   await advance(page, 2000);
   expect(await requestCount(page)).toBe(0);
   await page.evaluate(() => { window.getSelection().removeAllRanges(); document.dispatchEvent(new Event('selectionchange')); });
-  await launcher(page).click();
+  await openHome(page);
   await advance(page, 2000);
   expect(await requestCount(page)).toBe(0);
   await close(page);
@@ -159,13 +160,13 @@ test('429 suspends automatic requests for the page, with manual checking still a
 
 test('home pause/resume persists the preference and does not prefetch while paused', async ({ page }) => {
   await automatic(page);
-  await launcher(page).click();
+  await openHome(page);
   await page.getByRole('button', { name: '暂停自动标记', exact: true }).click();
   expect(await page.evaluate(key => window.__gm.store()[key].automatic, CONFIG_KEY)).toBe(false);
   await close(page);
   await advance(page, 3000);
   expect(await requestCount(page)).toBe(0);
-  await launcher(page).click();
+  await openHome(page);
   await page.getByRole('button', { name: '恢复自动标记', exact: true }).click();
   expect(await page.evaluate(key => window.__gm.store()[key].automatic, CONFIG_KEY)).toBe(true);
   await close(page);

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { CONFIG_KEY, SELECTION, recommendationTerms, mount, openSettings, openWordMore, trigger, analyzeTweet, dialog, termButton, requests, requestCount, close } = require('./helpers');
+const { CONFIG_KEY, SELECTION, recommendationTerms, mount, openSettings, analyzeTweet, dialog, termButton, requests, requestCount, close } = require('./helpers');
 
 const richText = 'Her perspicacious rejoinder exposed his equivocation and punctured the prevailing complacency.';
 const richItems = ['perspicacious', 'rejoinder', 'equivocation', 'complacency'].map((term, index) => ({
@@ -32,8 +32,8 @@ test('longer substantive text can retain more worthwhile candidates than a short
   await mount(page, { beforeInject: replaceText(context), responses: { select: { items } } });
   await analyzeTweet(page);
   await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('标出 6 处值得留意的表达');
-  // The per-post entry is below this long text. Return to its opening lines
-  // before inspecting overlays, which intentionally only cover visible words.
+  // Analysis starts from the text's center. Return to its opening lines before
+  // inspecting overlays, which intentionally only cover visible words.
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect.poll(async () => (await recommendationTerms(page)).length).toBe(6);
   expect(await requestCount(page)).toBe(1);
@@ -45,13 +45,16 @@ test('a marking reason is available without filling the initial English word car
   await termButton(page).click();
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toHaveCount(1);
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toBeHidden();
-  await openWordMore(page);
   await dialog(page).getByText('为什么标记', { exact: true }).click();
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toBeVisible();
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'define']);
 });
 
 test('changing marking preference re-evaluates the same text and persists its threshold', async ({ page }) => {
+  // This checks three analyses across two complete settings/save round trips.
+  // The baseline CI trace reached the second save with <400ms of its total
+  // budget left; do not bypass real controls or relax the result assertions.
+  test.slow();
   const items = [...SELECTION.items, { term: 'apology', sense: 'a statement expressing regret', kind: 'rare', scope: 'general', confidence: .99, value: 1, reason: '比较常见，拓展模式下供自行判断。' }];
   await mount(page, { responses: { select: { items } } });
   await analyzeTweet(page);

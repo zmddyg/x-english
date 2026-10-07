@@ -1,11 +1,11 @@
 const { test, expect } = require('@playwright/test');
-const { SENTENCE, DEFINITION, EXAMPLE, mount, openSettings, trigger, dialog, launcher, requestCount, requests, close, selectText, gestureScroll } = require('./helpers');
+const { SENTENCE, DEFINITION, EXAMPLE, mount, openSettings, enterPicking, dialog, launcher, requestCount, requests, close, selectText, gestureScroll } = require('./helpers');
 
 const lookup = (page, term) => page.getByRole('button', { name: `查询选中的 ${term}`, exact: true });
 const pick = (page, word) => page.getByRole('button', { name: `选择 ${word}`, exact: true }).first();
 
 async function openPicker(page) {
-  await trigger(page).click();
+  await enterPicking(page);
   await expect(dialog(page).getByRole('button', { name: '选词组', exact: true })).toBeVisible();
   await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toHaveCount(0);
 }
@@ -129,7 +129,7 @@ test('closing a phrase selection resets its range when opening another tweet', a
   await pick(page, 'apology').tap();
   await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toBeEnabled();
   await close(page);
-  await trigger(page, 'tweet-b').click();
+  await enterPicking(page, 'tweet-b');
   await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toHaveCount(0);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toBeDisabled();
@@ -161,8 +161,11 @@ test('quick lookup switches words in one popup and ignores the previous delayed 
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
   await dialog(page).evaluate(el => { window.__lookupDialog = el; });
   await pick(page, 'contrition').tap();
-  await expect.poll(() => requestCount(page)).toBe(2);
+  expect(await requestCount(page)).toBe(1);
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+  await page.evaluate(() => window.__gm.respond(0));
+  await expect.poll(() => requestCount(page)).toBe(2);
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   const latest = { ...DEFINITION, definition: 'The latest word remains selected.' };
   await page.evaluate(value => window.__gm.respond(1, value), latest);
   await expect(dialog(page).getByText(latest.definition, { exact: true })).toBeVisible();

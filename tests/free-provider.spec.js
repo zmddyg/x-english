@@ -1,8 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const {
   CONFIG_KEY, MANUAL_CONFIG, DEFINITION, mount, inject, dialog, launcher,
-  openSettings, requestCount, requests, close, selectText
-} = require('./helpers');
+  openSettings, requestCount, requests, close, selectText, openHome
+ } = require('./helpers');
 
 const ZHIPU = { endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash' };
 const provider = page => page.getByLabel('AI 服务', { exact: true });
@@ -11,7 +11,7 @@ const field = (page, name) => page.getByLabel(name, { exact: true });
 async function settings(page, options = {}) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page, options);
-  await launcher(page).tap();
+  await openHome(page);
   if (!await provider(page).isVisible()) await openSettings(page);
 }
 
@@ -43,7 +43,8 @@ test('an old key without its endpoint is never attached to the new default servi
     config: { apiKey: 'orphaned-old-provider-key', automatic: true },
     beforeInject: async page => {
       const now = new Date('2026-10-05T12:00:00Z');
-      await page.clock.install({ time: now });
+      // Start before the freeze target so transport latency cannot overtake it.
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
       await page.clock.pauseAt(now);
     }
   });
@@ -51,7 +52,7 @@ test('an old key without its endpoint is never attached to the new default servi
   // credential would otherwise allow an automatic request to the new host.
   await page.clock.runFor(5000);
   expect(await requestCount(page)).toBe(0);
-  await launcher(page).tap();
+  await openHome(page);
   if (!await provider(page).isVisible()) await openSettings(page);
   await expect(provider(page)).toHaveValue('zhipu');
   await expect(field(page, 'API 地址')).toHaveValue(ZHIPU.endpoint);
@@ -115,7 +116,7 @@ test('switching providers keeps separate saved keys and cannot reuse the old key
 
   await page.reload();
   await inject(page);
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   await provider(page).selectOption('zhipu');
   await expect(field(page, 'API Key')).toHaveValue('new-zhipu-key');

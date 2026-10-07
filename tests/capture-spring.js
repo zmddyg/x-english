@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { chromium, devices, expect } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, dialog, DEFAULT_CONFIG, launcher, trigger, termButton } = require('./helpers');
+const { mount, dialog, DEFAULT_CONFIG, launcher, enterPicking, termButton, openHome, scrollPage } = require('./helpers');
 
 // The real userscript is rendered on a simulated X post. All service responses
 // are mocked, including the phrase taken from the reported visual issue.
@@ -28,7 +28,7 @@ async function decorate(page) {
   await page.addStyleTag({ content: `
     body { background:#fff;color:#131419;font-size:18px;line-height:1.48; }
     header { height:62px;display:flex;align-items:center;font-size:17px;background:transparent; }
-    .lead-space { height:42px;padding:14px 18px;color:#858590;font-size:11px;letter-spacing:.08em; }
+    .lead-space { height:220px;padding:14px 18px;color:#858590;font-size:11px;letter-spacing:.08em; }
     article { background:transparent;padding:18px;border-color:#e9e9ef;min-height:0; }
     [data-testid="User-Name"] { display:flex;align-items:center;gap:11px;font-size:15px;line-height:1.35;margin-bottom:20px;color:inherit; }
     .preview-avatar { width:38px;height:38px;flex:none;border-radius:50%;background:linear-gradient(135deg,#617494,#b9a6c7);display:grid;place-items:center;color:white;font-size:15px;font-weight:600; }
@@ -59,7 +59,16 @@ async function decorate(page) {
 }
 
 async function prepare(page) {
-  await mount(page, { config: DEFAULT_CONFIG, responses: { select: SELECTION, define: DEFINITION }, beforeInject: decorate });
+  await mount(page, { config: DEFAULT_CONFIG, responses: { select: SELECTION, define: DEFINITION }, beforeInject: async page => {
+    await decorate(page);
+    // Removing repeated post controls changes which post starts closest to the
+    // viewport centre. Read the intended post before waiting for its real dwell.
+    const y = await page.locator('#tweet-a [data-testid="tweetText"]').evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return Math.max(0, Math.round(scrollY + rect.top + rect.height / 2 - innerHeight * .45));
+    });
+    await scrollPage(page, y);
+  } });
   await expect(termButton(page, PHRASE)).toBeVisible();
 }
 
@@ -78,19 +87,27 @@ async function capture(browser, colorScheme, width) {
     await settle(page);
     const state = await dialog(page).evaluate(panel => {
       const rect = panel.getBoundingClientRect(); const body = panel.querySelector('.body');
-      const style = getComputedStyle(panel); const tail = getComputedStyle(panel, '::after');
+      const style = getComputedStyle(panel); const face = getComputedStyle(panel, '::after');
       return { bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
         viewport: { width: innerWidth, height: innerHeight }, documentWidth: document.documentElement.scrollWidth,
         contentWidth: body.clientWidth, contentScrollWidth: body.scrollWidth,
         placement: panel.getAttribute('data-placement'), background: style.backgroundColor, backdrop: style.backdropFilter,
-        tailContent: tail.content, tailDisplay: tail.display,
+        readingPlane: { visible: !['none', 'normal'].includes(face.content) && face.display !== 'none',
+          top: parseFloat(face.top), left: parseFloat(face.left), width: parseFloat(face.width), height: parseFloat(face.height),
+          pointerEvents: face.pointerEvents, clipPath: face.clipPath, transform: face.transform },
         requestTasks: window.__gm.requests.map(request => request.input.task),
         activeAnimations: panel.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running').length };
     });
     const bounds = state.bounds;
+    const plane = state.readingPlane;
+    // A noninteractive inset reading face is valid. Reject decoration that
+    // escapes the card like the former pointer, rather than forbidding ::after.
+    const planeFits = !plane.visible || (plane.top >= 0 && plane.left >= 0 &&
+      plane.left + plane.width <= bounds.width && plane.top + plane.height <= bounds.height &&
+      plane.pointerEvents === 'none' && plane.clipPath === 'none' && plane.transform === 'none');
     if (bounds.x < -1 || bounds.y < -1 || bounds.x + bounds.width > width + 1 || bounds.y + bounds.height > 845 ||
       state.documentWidth > width || state.contentScrollWidth > state.contentWidth + 1 || state.activeAnimations !== 0 ||
-      (state.tailContent !== 'none' && state.tailDisplay !== 'none')) throw new Error(`Invalid preview: ${JSON.stringify(state)}`);
+      !planeFits) throw new Error(`Invalid preview: ${JSON.stringify(state)}`);
     const name = `spring-v${VERSION}-word-${colorScheme}${width === 320 ? '-320' : ''}`;
     await page.screenshot({ path: path.join(destination, `${name}.png`), animations: 'allow' });
     await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
@@ -110,11 +127,11 @@ async function record(browser) {
   await at(400); await termButton(page, PHRASE).tap();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await at(2200); await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
-  await at(3200); await launcher(page).tap();
+  await at(3200); await openHome(page);
   await at(4500); await dialog(page).getByText('本机今日用量', { exact: true }).tap();
   await at(5500); await dialog(page).getByText('本机今日用量', { exact: true }).tap();
   await at(6400); await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
-  await at(7300); await trigger(page).tap();
+  await at(7300); await enterPicking(page);
   await at(8700); await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
   await at(9500); await termButton(page, PHRASE).tap();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
