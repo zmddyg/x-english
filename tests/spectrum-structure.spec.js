@@ -48,9 +48,11 @@ test('split Spectrum SSR article without outer layout wrappers supports a paragr
   expect(calls[0].input.tweet).not.toMatch(/circumspect|Excluded|judicious/);
   expect(await page.locator('#split-body').innerHTML()).toBe(before);
   await close(page);
-  await selectText(page, 'published evidence', { selector: '#split-b' });
-  await expect(page.getByRole('button', { name: /^查询选中的 / })).toHaveCount(0);
+  const linked = await lookup(page, 'published evidence', 'split-b');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect((await requests(page))[1].input).toMatchObject({ task: 'define', term: 'published evidence', tweet: linked.text, start: linked.start, end: linked.end });
   await expect(page.locator('#split-b a')).toHaveAttribute('href', '/reference');
+  expect(await page.locator('#split-body').innerHTML()).toBe(before);
 });
 
 test('the matching elid headline is manually readable while captions, advertisements and recommendations stay excluded', async ({ page }) => {

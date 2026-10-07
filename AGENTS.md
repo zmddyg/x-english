@@ -24,8 +24,8 @@ requiring a backend or build step just to install it.
   until explicitly closed or the article changes.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
   sharing, budgets and manual retries. GLM fast mode is opt-in from reading
-  control only: serial requests, bounded transient retries, provider wait times
-  and daily automatic limits still apply. Do not add prefetching/provider fallback.
+  control only: serial requests, a fixed retry window (30/60/120 seconds,
+  default 60), provider wait times and daily automatic limits still apply. Do not add prefetching/provider fallback.
 - Render model output as text, not HTML. Never commit real credentials, personal
   reading data, full test traces or local configuration.
 - Check 320 px, light/dark, shortened Safari viewports and accessibility modes.

@@ -1,15 +1,15 @@
 const { test, expect } = require('@playwright/test');
-const { MANUAL_CONFIG, DEFINITION, mount, dialog, selectText, requestCount, requests, pickWord, close, openHome } = require('./helpers');
+const { MANUAL_CONFIG, DEFINITION, SELECTION, mount, dialog, selectText, requestCount, requests, pickWord, close, openHome, recommendationTerms, scrollPage } = require('./helpers');
 
 const NOW = new Date('2026-10-07T12:00:00Z');
-const ZHIPU = { ...MANUAL_CONFIG, endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', glmFastMode: true };
+const ZHIPU = { ...MANUAL_CONFIG, endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', glmFastMode: true, glmRetrySeconds: 60 };
 const failure = (code = '1305', { status = 429, after = '', message = 'PRIVATE_PROVIDER_TEXT' } = {}) => ({
   status, responseHeaders: after ? `Retry-After: ${after}\r\n` : '', responseText: JSON.stringify({ error: { code, message } })
 });
 const tick = (page, ms = 10) => page.clock.runFor(ms);
 const reject = (page, index, response = failure()) => page.evaluate(({ index, response }) => window.__gm.respondRaw(index, response), { index, response });
 const respond = (page, index, value = DEFINITION) => page.evaluate(({ index, value }) => window.__gm.respond(index, value), { index, value });
-async function setup(page, config = ZHIPU) {
+async function setup(page, config = ZHIPU, beforeInject = null) {
   await mount(page, { config, autoRespond: false, beforeInject: async page => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.clock.install({ time: new Date(NOW.getTime() - 60000) });
@@ -28,6 +28,7 @@ async function setup(page, config = ZHIPU) {
         return original(wrapped);
       };
     });
+    if (beforeInject) await beforeInject(page);
   } });
 }
 async function lookup(page, term = 'apology') {
@@ -37,27 +38,27 @@ async function lookup(page, term = 'apology') {
   await expect(dialog(page).getByRole('heading', { name: term, exact: true })).toBeVisible();
 }
 
-test('busy GLM retries at 1/2/4 seconds, counts every send and stops after four attempts', async ({ page }) => {
+test('busy GLM retries every two seconds within one default sixty-second window and counts every send', async ({ page }) => {
   await setup(page); await lookup(page);
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 29; attempt++) {
     await reject(page, attempt);
-    await tick(page, 2 ** attempt * 1000 - 1);
+    await tick(page, 1999);
     expect(await requestCount(page)).toBe(attempt + 1);
     await tick(page, 2);
     expect(await requestCount(page)).toBe(attempt + 2);
     await expect(dialog(page).locator('.error')).toHaveCount(0);
   }
-  await reject(page, 3); await tick(page, 60000);
-  expect(await requestCount(page)).toBe(4);
+  await reject(page, 29); await tick(page, 60000);
+  expect(await requestCount(page)).toBe(30);
   await expect(dialog(page).getByRole('alert')).toContainText('1305');
   await expect(dialog(page)).not.toContainText('PRIVATE_PROVIDER_TEXT');
-  expect(await page.evaluate(() => window.__gm.store()['xenglish.usage.v1'].tasks.define)).toBe(4);
+  expect(await page.evaluate(() => window.__gm.store()['xenglish.usage.v1'].tasks.define)).toBe(30);
   expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
 });
 
 test('a recovered request caches one result and does not alter the word-card controls', async ({ page }) => {
   await setup(page); await lookup(page);
-  await reject(page, 0); await tick(page, 1001); await respond(page, 1); await tick(page);
+  await reject(page, 0); await tick(page, 2001); await respond(page, 1); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await expect(dialog(page).locator('.word-tools')).toContainText('查看中文');
   await expect(dialog(page).locator('.word-tools')).toContainText('选词组');
@@ -84,7 +85,8 @@ for (const [label, response, wait] of [
 for (const [label, response] of [
   ['rate limit without advice', failure('1302')],
   ['generic 429 without advice', failure('')],
-  ['long advised wait', failure('1305', { after: '90' })],
+  ['advised wait beyond the window', failure('1305', { after: '90' })],
+  ['advised wait exactly fills the window', failure('1305', { after: '60' })],
   ['daily quota code', failure('1308', { after: '1' })],
   ['monthly quota code', failure('1310', { after: '1' })],
   ['insufficient balance', failure('1113', { status: 500, after: '1' })],
@@ -111,7 +113,7 @@ for (const transportError of ['network', 'server']) test(`${transportError} tran
   await setup(page); await lookup(page);
   if (transportError === 'network') await page.evaluate(() => window.__gm.fail(0));
   else await reject(page, 0, failure('', { status: 503 }));
-  await tick(page, 1001); expect(await requestCount(page)).toBe(2);
+  await tick(page, 2001); expect(await requestCount(page)).toBe(2);
   await respond(page, 1); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
 });
@@ -147,11 +149,77 @@ test('a timed-out transport is aborted before retry and its late callback cannot
   await setup(page); await lookup(page);
   await tick(page, 45000);
   expect((await requests(page))[0].aborted).toBe(true);
-  await tick(page, 1001); expect(await requestCount(page)).toBe(2);
+  await tick(page, 2001); expect(await requestCount(page)).toBe(2);
   await respond(page, 0, { ...DEFINITION, definition: 'Obsolete late transport output.' });
   await tick(page);
   await expect(dialog(page)).not.toContainText('Obsolete late transport output.');
   await respond(page, 1); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   expect(await page.evaluate(() => window.__gm.store()['xenglish.usage.v1'].tasks.define)).toBe(2);
+});
+
+
+test('automatic fast retries recover under saving pace and paint one cached selection without opening a card', async ({ page }) => {
+  await setup(page, { ...ZHIPU, automatic: true, autoPace: 'saving' });
+  await tick(page, 1700);
+  expect(await requestCount(page)).toBe(1);
+  await reject(page, 0); await tick(page, 1999);
+  expect(await requestCount(page)).toBe(1);
+  await tick(page, 2);
+  expect(await requestCount(page)).toBe(2);
+  expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'select']);
+  await respond(page, 1, SELECTION); await tick(page, 100);
+  expect(await recommendationTerms(page)).toEqual(['contrition', 'a sop to his critics']);
+  await expect(dialog(page)).not.toBeVisible();
+  await tick(page, 20000); expect(await requestCount(page)).toBe(2);
+  await scrollPage(page, 1200); await tick(page, 2000);
+  await scrollPage(page, 0); await tick(page, 3000);
+  expect(await requestCount(page)).toBe(2);
+  expect(await recommendationTerms(page)).toEqual(['contrition', 'a sop to his critics']);
+  const saved = await page.evaluate(() => window.__gm.store());
+  expect(saved['xenglish.usage.v1'].tasks).toMatchObject({ automatic: 2, manualSelect: 0, define: 0 });
+  expect(saved['xenglish.cache.v1'].entries).toHaveLength(1);
+  expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
+});
+
+test('an automatic fast retry stops exactly at the remaining daily allowance without restarting after dwell', async ({ page }) => {
+  await setup(page, { ...ZHIPU, automatic: true, autoPace: 'saving', autoDailyLimit: 50 }, page => page.evaluate(() => GM.setValue('xenglish.usage.v1', {
+    day: '2026-10-07', tasks: { automatic: 48, manualSelect: 0, define: 0, example: 0, gloss: 0 },
+    tokens: { input: 0, output: 0, total: 0 }, reported: 0
+  })));
+  await tick(page, 1700); expect(await requestCount(page)).toBe(1);
+  await reject(page, 0); await tick(page, 2001); expect(await requestCount(page)).toBe(2);
+  await reject(page, 1); await tick(page, 60000);
+  expect(await requestCount(page)).toBe(2);
+  expect(await recommendationTerms(page)).toEqual([]);
+  await expect(dialog(page)).not.toBeVisible();
+  expect(await page.evaluate(() => window.__gm.store()['xenglish.usage.v1'].tasks.automatic)).toBe(50);
+  expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
+});
+
+
+test('a two-minute retry window honors a ninety-second Retry-After and returns the recovered result', async ({ page }) => {
+  await setup(page, { ...ZHIPU, glmRetrySeconds: 120 }); await lookup(page);
+  await reject(page, 0, failure('1305', { after: '90' }));
+  await tick(page, 89999); expect(await requestCount(page)).toBe(1);
+  await tick(page, 2); expect(await requestCount(page)).toBe(2);
+  await respond(page, 1); await tick(page);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
+});
+
+test('an expired waiting example stops showing loading while another inline lookup is still in flight', async ({ page }) => {
+  await setup(page, { ...ZHIPU, glmRetrySeconds: 30 }); await lookup(page);
+  await respond(page, 0); await tick(page);
+  await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap(); await tick(page);
+  await reject(page, 1, failure('1305', { after: '29' })); await tick(page);
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap(); await tick(page);
+  expect((await requests(page)).map(request => request.input.task)).toEqual(['define', 'example', 'gloss']);
+  await tick(page, 31000);
+  await expect(dialog(page).getByRole('alert')).toContainText('1305');
+  await expect(dialog(page)).not.toContainText('找一个相同用法的新例句…');
+  expect(await requestCount(page)).toBe(3);
+  await respond(page, 2, { certainty: 'clear', chinese: '真诚的' }); await tick(page);
+  await expect(dialog(page).locator('.gloss-help')).toContainText('真诚的');
+  expect(await page.evaluate(() => window.__fastTransport.maximum)).toBe(1);
 });

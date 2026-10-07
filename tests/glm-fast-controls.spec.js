@@ -11,6 +11,7 @@ const ZHIPU = {
   model: 'glm-4.7-flash', autoPace: 'saving'
 };
 const fastToggle = page => dialog(page).getByRole('checkbox', { name: 'GLM 高频模式', exact: true });
+const retryDuration = page => dialog(page).getByLabel('连续重试时长', { exact: true });
 const storedConfig = page => page.evaluate(key => window.__gm.store()[key], CONFIG_KEY);
 const advance = (page, duration) => page.clock.runFor(duration);
 
@@ -32,22 +33,32 @@ test('GLM fast mode starts off, persists through settings and reload, and toggli
   await openHome(page);
   await expect(fastToggle(page)).not.toBeChecked();
   await expect(fastToggle(page)).toBeEnabled();
+  await expect(retryDuration(page)).toBeHidden();
   await fastToggle(page).check();
   await expect.poll(() => storedConfig(page)).toMatchObject({ glmFastMode: true, automatic: false });
+  await expect(retryDuration(page)).toHaveValue('60');
+  await retryDuration(page).selectOption('30');
+  await expect.poll(() => storedConfig(page)).toMatchObject({ glmRetrySeconds: 30 });
+  await retryDuration(page).selectOption('120');
+  await expect.poll(() => storedConfig(page)).toMatchObject({ glmRetrySeconds: 120 });
   await advance(page, 30_000);
   expect(await requestCount(page)).toBe(0);
   await openSettings(page);
   await page.getByLabel('每日自动标记上限', { exact: true }).selectOption('50');
   await dialog(page).getByRole('button', { name: '保存并返回', exact: true }).click();
   await expect(fastToggle(page)).toBeChecked();
-  expect(await storedConfig(page)).toMatchObject({ glmFastMode: true, automatic: false, autoDailyLimit: 50 });
+  await expect(retryDuration(page)).toHaveValue('120');
+  expect(await storedConfig(page)).toMatchObject({ glmFastMode: true, glmRetrySeconds: 120, automatic: false, autoDailyLimit: 50 });
   expect(await requestCount(page)).toBe(0);
   await page.reload();
   await inject(page);
   await openHome(page);
   await expect(fastToggle(page)).toBeChecked();
+  await expect(retryDuration(page)).toHaveValue('120');
   await fastToggle(page).uncheck();
   await expect.poll(() => storedConfig(page)).toMatchObject({ glmFastMode: false });
+  await expect(retryDuration(page)).toBeHidden();
+  expect((await storedConfig(page)).glmRetrySeconds).toBe(120);
   await close(page);
   await advance(page, 30_000);
   expect(await requestCount(page)).toBe(0);
@@ -57,6 +68,7 @@ test('an unsupported provider cannot enable the control or inherit its faster au
   await controlled(page, { config: { ...DEFAULT_CONFIG, autoPace: 'saving', glmFastMode: true } });
   await openHome(page);
   await expect(fastToggle(page)).toBeDisabled();
+  await expect(retryDuration(page)).toBeHidden();
   await expect(dialog(page).locator('[data-glm-fast-hint]')).toContainText('切换到智谱 API 后可用');
   await close(page);
   await advance(page, 2100);
@@ -110,6 +122,27 @@ test('enabling GLM fast mode keeps paused automatic marking paused', async ({ pa
   await advance(page, 20_000);
   await scrollPage(page, 220);
   await advance(page, 20_000);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('a failed retry-duration save restores the saved choice without sending a request', async ({ page }) => {
+  await controlled(page, {
+    config: { ...ZHIPU, automatic: false, glmFastMode: true, glmRetrySeconds: 30 },
+    beforeInject: page => page.evaluate(key => {
+      const save = GM.setValue.bind(GM);
+      GM.setValue = async (name, value) => {
+        if (name === key) throw new Error('Mocked preference storage failure');
+        return save(name, value);
+      };
+    }, CONFIG_KEY)
+  });
+  await openHome(page);
+  await expect(retryDuration(page)).toHaveValue('30');
+  await retryDuration(page).selectOption('120');
+  await expect(retryDuration(page)).toHaveValue('30');
+  await expect(retryDuration(page)).toBeEnabled();
+  await expect(dialog(page).getByRole('alert')).toContainText('未能保存');
+  expect(await storedConfig(page)).toMatchObject({ glmFastMode: true, glmRetrySeconds: 30 });
   expect(await requestCount(page)).toBe(0);
 });
 

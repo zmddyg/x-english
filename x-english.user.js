@@ -38,7 +38,7 @@
     groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
     custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, glmFastMode: false, spectrumEnabled: false, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, serviceProfiles: {} };
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
@@ -174,6 +174,7 @@
         if (typeof saved.endpoint !== 'string' || !saved.endpoint.trim()) config.apiKey = '';
         if (!Object.prototype.hasOwnProperty.call(PROFILES, config.selectionProfile)) config.selectionProfile = DEFAULTS.selectionProfile;
         if (!['saving', 'standard'].includes(config.autoPace)) config.autoPace = DEFAULTS.autoPace;
+        if (![30, 60, 120].includes(config.glmRetrySeconds)) config.glmRetrySeconds = DEFAULTS.glmRetrySeconds;
         if (![0, 50, 100, 200, 500].includes(config.autoDailyLimit)) config.autoDailyLimit = DEFAULTS.autoDailyLimit;
         config.serviceProfiles = serviceProfiles(config.serviceProfiles);
       }
@@ -527,8 +528,8 @@
     .control-home > .hint { margin: 12px 2px 18px; }
     .control-home > details { margin-top: 10px; padding: 4px 2px 0; }
     .control-form { display: flex; flex-direction: column; gap: 16px; }
-    .control-form select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-    .control-form option { background: var(--paper); color: var(--ink); }
+    .control-form select, .glm-fast-control select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+    .control-form option, .glm-fast-control option { background: var(--paper); color: var(--ink); }
     .control-group { padding: 18px 15px; }
     .control-group h3 { margin-bottom: 16px; font-size: 15px; font-weight: 650; letter-spacing: -.015em; color: var(--ink); }
     .control-group > .field:first-of-type { margin-top: 0; }
@@ -1518,7 +1519,14 @@
       fastToggle.disabled = configState === '正在读取' || configReadFailed || providerKind(config.endpoint) !== 'zhipu';
     }
     const fastHint = body.querySelector('[data-glm-fast-hint]');
-    if (fastHint) textFeedback(fastHint, providerKind(config.endpoint) !== 'zhipu' ? '切换到智谱 API 后可用。' : '停留 1.2 秒开始筛选；临时繁忙自动重试，最多加试 3 次。每次请求都计入用量，沿用每日自动上限。');
+    if (fastHint) textFeedback(fastHint, providerKind(config.endpoint) !== 'zhipu' ? '切换到智谱 API 后可用。' : '停留 1.2 秒开始筛选；临时繁忙时每隔约 2 秒继续尝试，成功就停。加试也计入用量，沿用每日自动上限。');
+    const retryField = body.querySelector('[data-glm-retry-duration]');
+    if (retryField) retryField.hidden = !glmFastEnabled();
+    const retryDuration = body.querySelector('[name="glmRetrySeconds"]');
+    if (retryDuration && !retryDuration.hasAttribute('data-saving')) {
+      retryDuration.value = String(config.glmRetrySeconds);
+      retryDuration.disabled = configState === '正在读取' || configReadFailed || !glmFastEnabled();
+    }
   }
 
   function showHome() {
@@ -1581,23 +1589,33 @@
     const fastHint = el('p', 'hint');
     fastHint.id = 'glm-fast-hint'; fastHint.setAttribute('data-glm-fast-hint', '');
     fastLabel.append(el('span', '', 'GLM 高频模式'), fastToggle);
-    fastMode.append(fastLabel, fastHint);
-    fastToggle.addEventListener('change', async () => {
-      const enabled = fastToggle.checked;
-      fastToggle.disabled = true; fastToggle.setAttribute('data-saving', '');
+    const retryField = el('label', 'field', '连续重试时长');
+    retryField.setAttribute('data-glm-retry-duration', '');
+    const retryDuration = el('select');
+    retryDuration.name = 'glmRetrySeconds';
+    retryDuration.setAttribute('aria-label', '连续重试时长');
+    for (const seconds of [30, 60, 120]) {
+      const option = el('option', '', `${seconds} 秒`); option.value = String(seconds); retryDuration.append(option);
+    }
+    retryField.append(retryDuration);
+    fastMode.append(fastLabel, fastHint, retryField);
+    async function saveFastPreference(input, key, value) {
+      input.disabled = true; input.setAttribute('data-saving', '');
       await configReady;
       try {
         if (configReadFailed || providerKind(config.endpoint) !== 'zhipu') throw new Error('unavailable');
-        await GM.setValue(STORAGE_KEY, { ...config, glmFastMode: enabled });
-        config.glmFastMode = enabled;
+        await GM.setValue(STORAGE_KEY, { ...config, [key]: value });
+        config[key] = value;
         stopDwell(); discardStaleRequests(); drainRequestQueue();
       } catch (_) {
-        if (fastToggle.isConnected) status('高频模式未能保存，请稍后再试。', true);
+        if (input.isConnected) status('高频模式未能保存，请稍后再试。', true);
       } finally {
-        fastToggle.removeAttribute('data-saving');
-        if (fastToggle.isConnected) updateHomeStatus();
+        input.removeAttribute('data-saving');
+        if (input.isConnected) updateHomeStatus();
       }
-    });
+    }
+    fastToggle.addEventListener('change', () => { void saveFastPreference(fastToggle, 'glmFastMode', fastToggle.checked); });
+    retryDuration.addEventListener('change', () => { void saveFastPreference(retryDuration, 'glmRetrySeconds', Number(retryDuration.value)); });
     home.append(detection, actions, readingHint, autoStatus, fastMode, usageDetails, diagnostics);
     if (platform.id === 'spectrum') {
       const pilot = el('p', 'hint', 'IEEE Spectrum 文章试用：仅识别已显示的正文段落，不处理导航、广告或评论。启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。');
@@ -1777,7 +1795,7 @@
     form.append(notice, actions);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, glmFastMode: config.glmFastMode, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       const error = configError(next);
       if (error) { textFeedback(notice, error, 'error'); return; }
       drafts[providerKind(next.endpoint)] = fieldValues();
@@ -2267,15 +2285,13 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function fastRetryDelay(job, response, error) {
-    if (!glmFastEnabled() || job.transport?.provider !== 'zhipu' || job.attempts >= 4 ||
+    if (!glmFastEnabled() || job.transport?.provider !== 'zhipu' ||
       document.visibilityState !== 'visible' || !job.consumers.some(consumer => consumer.valid())) return null;
     const automatic = !job.consumers.some(consumer => !consumer.automatic && consumer.valid());
     if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) return null;
     const status = Number(response?.status);
     const code = zhipuErrorCode(response);
     const after = retryAfterSeconds(response);
-    // Long waits belong to explicit recovery, not this short interactive burst.
-    if (after !== null && after > 30) return null;
     if (response) {
       if (status < 400 || status === 401 || status === 403) return null;
       if (code) {
@@ -2284,14 +2300,18 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         if (after === null || definiteQuotaError(response)) return null;
       } else if (![500, 502, 503, 504].includes(status)) return null;
     } else if (!error?.transient) return null;
-    return Math.max(1000 * 2 ** (job.attempts - 1), (after || 0) * 1000);
+    // Capture one deadline at the first eligible failure. Later failures and
+    // control changes cannot reset or extend this reading operation's window.
+    if (!job.retryUntil) job.retryUntil = Date.now() + config.glmRetrySeconds * 1000;
+    const delay = Math.max(2000, (after || 0) * 1000);
+    return Date.now() + delay < job.retryUntil ? delay : null;
   }
 
   function discardStaleRequests() {
     for (let index = requestQueue.length - 1; index >= 0; index -= 1) {
       const job = requestQueue[index];
       const valid = job.consumers.some(consumer => consumer.valid());
-      const retryStopped = job.retryError && (!glmFastEnabled() || document.visibilityState !== 'visible');
+      const retryStopped = job.retryError && (!glmFastEnabled() || document.visibilityState !== 'visible' || Date.now() >= job.retryUntil);
       if (valid && !retryStopped) continue;
       requestQueue.splice(index, 1);
       if (jobs.get(job.key) === job) jobs.delete(job.key);
@@ -2303,10 +2323,16 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (!requestQueue.length) { clearTimeout(requestWakeTimer); requestWakeTimer = null; }
   }
 
+  function scheduleRetryExpiry() {
+    const deadline = Math.min(...requestQueue.map(job => job.retryUntil || Infinity));
+    if (Number.isFinite(deadline)) requestWakeTimer = setTimeout(drainRequestQueue, Math.max(0, deadline - Date.now()));
+  }
+
   function drainRequestQueue() {
     discardStaleRequests();
     clearTimeout(requestWakeTimer); requestWakeTimer = null;
-    if (activeRequest || !requestQueue.length) return;
+    if (!requestQueue.length) return;
+    if (activeRequest) { scheduleRetryExpiry(); return; }
     const now = Date.now();
     const ready = requestQueue.filter(job => !job.readyAt || job.readyAt <= now);
     if (!ready.length) {
@@ -2319,6 +2345,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const job = ready.find(job => manualStreak >= 3 ? !isManual(job) : isManual(job)) || ready[0];
     requestQueue.splice(requestQueue.indexOf(job), 1);
     activeRequest = job;
+    scheduleRetryExpiry();
     const automatic = !isManual(job);
     manualStreak = automatic ? 0 : manualStreak + 1;
     void (async () => {
@@ -2328,7 +2355,6 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         const cooling = automatic ? cooldownError(job.endpoint) : null;
         if (cooling) throw cooling;
         if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) throw cancelledRequest();
-        job.attempts = (job.attempts || 0) + 1;
         recordRequestUsage(job.task, automatic);
         job.transport = requestCompletion(job.task, job.data);
         response = await job.transport.promise;
