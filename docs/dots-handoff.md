@@ -2,7 +2,7 @@
 
 目标是在现有 iPhone Safari 英文助读 userscript 上继续打磨前端。项目已有可运行预览，不需要另起 React 网站或部署服务。
 
-在 DOTS 中连接 [zmddyg/x-english](https://github.com/zmddyg/x-english)，进入检出的项目目录。若需要手动克隆，按 [GitHub 仓库与同步](github.md) 操作；这是个人项目，尚未选择开源许可证。
+在 DOTS 中连接 [zmddyg/x-english](https://github.com/zmddyg/x-english)，从最新 `main` 新建工作分支，再进入项目目录。若已有未提交改动，先保存再同步；具体步骤见 [GitHub 仓库与同步](github.md)。这是个人项目，尚未选择开源许可证。
 
 ## 启动
 
@@ -34,15 +34,15 @@ npm run dev -- --host 0.0.0.0 --port 4173
 - 请求队列覆盖手动查询、自动筛选、例句、词内提示；0.16.1 的退避仅限制自动标记，手动重试随时可发起。仅已发请求计入用量，过期排队任务不发送，缓存不清空。
 - 增加 `tests/request-queue.spec.js` 和 `tests/spectrum.spec.js`；全部使用本地 GM 模拟，真实服务商与 iPhone 仍需另行验收。
 
-## 0.17.0 接续工作
+## 0.17.0 已有实现
 
-本轮从 `design/reading-surfaces-v0.15` 的 0.16.1 继续，工作分支为 `feat/spectrum-glass-launcher`，修复 PR 以设计分支为 base。保留 DOTS 已完成的词卡、玻璃、设置与请求队列，避免用较旧主分支覆盖现有进度。
+这一版接着 `design/reading-surfaces-v0.15` 的 0.16.1 开发，在 `feat/spectrum-glass-launcher` 补充统一入口与 Spectrum 手机修复，保留 DOTS 已完成的词卡、玻璃、设置和请求队列。以上是开发来源；后续从最新 `main` 继续，PR 也以 `main` 为 base。
 
 - 推文与文章共用左下角「Aa 选词」，不再插入逐条推文入口。轻点选词；长按或「⋯」展开阅读控制、设置与自动标记开关，原生选区优先查词。
 - 菜单选项和主按钮共用 456 ms 的可反向时间轴。反复操作从当前动画进度继续；拖动、多指、滚动、pointercancel、关闭和切后台中止长按，不让松手合成 click 再触发选词。保持减少动态效果与键盘操作。
 - 信息流选词也随滚动保留会话，明确关闭或换页后结束。每次查询仍只发送实际所点推文或段落，UI 操作不请求 AI。
 - Spectrum 手机正文缺少桌面外壳时使用站点专用结构；通过相同 `elid` 识别分离标题，排除水合后插入的推荐摘要。站点仍默认关闭，用户需允许 Safari 域名权限并在「启用助读」或「⋯ → 阅读控制」明确启用。
-- 新的 `spectrum-split-fixture.html` 和 `spectrum-structure.spec.js` 使用原创文字复现移动结构；`feed-session.spec.js` 检查连续选词。截图与动效生成后再单独记录来源，不把桌面模拟写成真机通过。
+- `spectrum-split-fixture.html` 和 `spectrum-structure.spec.js` 使用原创文字复现移动结构；`feed-session.spec.js` 检查连续选词。README 的词卡与入口图和校验值见[预览来源](assets/README.md)，桌面模拟不代表真机通过。
 
 ## 保留的 0.15.2 界面约定
 
@@ -77,7 +77,7 @@ npm run test:ui
 
 `npm run preview:edge` 生成玻璃外缘的 WebKit/Chromium 浅深色、复杂背景和旧版对照图。基准由 `XENGLISH_GLASS_BASELINE` 指定；可选，不在脚本内下载代码。
 
-`npm run preview:launcher` 生成统一入口收起、展开和中途反向的浅深色及窄屏审阅图。CI 会保存 `launcher-review` 输出；检查主按钮与菜单是否共用同一节奏，以及中止手势后是否仍有误触。
+`npm run preview:launcher` 生成统一入口的浅深色、窄屏审阅图，以及收起、展开和中途反向的原速录像。CI 会保存 `launcher-review` 输出；检查主按钮与菜单是否共用同一节奏，以及中止手势后是否仍有误触。
 
 `npm run preview:review` 生成 WebKit 320 / 390 / 430 px 的实际脚本审阅图。CI 在检查后上传这些图和动效，保留 7 天，不公开部署。`npm run preview` 生成截图与录像，`npm run preview:glass` 生成更多材质场景。转 MP4 需要 FFmpeg。输出在被 Git 忽略的 `artifacts/`；仅将需要长期展示的文件选入 `docs/assets/` 并更新来源。
 
@@ -85,4 +85,4 @@ npm run test:ui
 
 ## 可复制给 DOTS 的任务
 
-> 先读 AGENTS.md、docs/dots-handoff.md 和 docs/architecture.md，核对 design/reading-surfaces-v0.15 的最新进度，再运行 npm run dev。选择「阅读入口·玻璃展开」，重点检查 iPhone 390/320 px 的统一入口、菜单同节奏展开与反向、长按中止，以及推文和文章连续选词。保留已有蓝紫玻璃、词卡和设置设计、文档坐标滚动、稀疏标记、中文按需与省额策略；Spectrum 仍需单独启用，不扩大站点扫描或增加 API 调用。完成后运行相关测试和 npm run preview:launcher，说明哪些还需真机确认。
+> 先读 AGENTS.md、docs/dots-handoff.md 和 docs/architecture.md，从最新 main 新建工作分支，再运行 npm run dev。选择「阅读入口·玻璃展开」，重点检查 iPhone 390/320 px 的统一入口、菜单同节奏展开与反向、长按中止，以及推文和文章连续选词。保留已有蓝紫玻璃、词卡和设置设计、文档坐标滚动、稀疏标记、中文按需与省额策略；Spectrum 仍需单独启用，不扩大站点扫描或增加 API 调用。完成后运行相关测试和 npm run preview:launcher，说明哪些还需真机确认，PR 以 main 为 base。

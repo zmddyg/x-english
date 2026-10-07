@@ -1,0 +1,33 @@
+{
+  "version": "0.17.0",
+  "selectedAt": "2026-10-07T00:49:44.958Z",
+  "source": {
+    "path": "../../x-english.user.js",
+    "sha256": "8b565b5154c300d135060b834ff51e8fa2a919f194e549a72aab98beefee8cb0"
+  },
+  "captureScript": "../../tests/capture-spring.js",
+  "command": "npm run preview",
+  "renderer": "Chromium desktop, iPhone viewport emulation",
+  "fixture": "simulated X post and mocked API responses",
+  "responses": "Local GM mocks; no real API requests or credentials",
+  "deviceCapture": false,
+  "imageEdits": false,
+  "captures": [
+    {
+      "file": "word-v0.17.0-light.png",
+      "colorScheme": "light",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "deviceScaleFactor": 1,
+      "pixelSize": {
+        "width": 390,
+        "height": 844
+      },
+      "bytes": 82553,
+      "sha256": "fc8c1c302a9c0fdf33e822b6e1d7319503d726359980c7bf0ddf6381652989db"
+    }
+  ],
+  "note": "DPR 1 avoids a local Chromium backdrop rasterization defect. Production animation durations are unchanged. This does not measure iPhone frame rate or native Liquid Glass rendering."
+}

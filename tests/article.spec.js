@@ -6,6 +6,29 @@ const lookup = (page, term) => page.getByRole('button', { name: `查询选中的
 const selectedPhrase = page => dialog(page).locator('[data-picker-selection]');
 const advance = (page, milliseconds = 1700) => page.clock.runFor(milliseconds);
 
+async function closeArticleWordCard(page) {
+  await dialog(page).evaluate(async panel => {
+    await Promise.allSettled(panel.getAnimations({ subtree: true }).map(animation => animation.finished));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  // The close button is already visible. WebKit's locator scroll-into-view can
+  // instead scroll the zero-height Shadow host to page zero and hide the card.
+  // Verify both hit-test layers, then use the same viewport touch as the reader.
+  const point = await dialog(page).getByRole('button', { name: '关闭', exact: true }).evaluate(button => {
+    const rect = button.getBoundingClientRect(); const x = rect.left + rect.width / 2; const y = rect.top + rect.height / 2;
+    const shadow = button.getRootNode(); const hit = shadow.elementFromPoint(x, y);
+    return { x, y, top: rect.top, bottom: rect.bottom,
+      receivesTouch: document.elementFromPoint(x, y) === shadow.host && (hit === button || button.contains(hit)), scroll: scrollY };
+  });
+  expect(point.receivesTouch).toBe(true);
+  expect(point.x).toBeGreaterThan(0); expect(point.x).toBeLessThan(390);
+  expect(point.y).toBeGreaterThan(0); expect(point.y).toBeLessThan(844);
+  expect(point.top).toBeGreaterThan(0); expect(point.bottom).toBeLessThan(844);
+  await page.touchscreen.tap(point.x, point.y);
+  await expect(dialog(page)).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toBe(point.scroll);
+}
+
 // Touch the original glyphs, not the extension's transparent buttons. This
 // catches gaps between article hit maps and the source the user actually sees.
 async function tapArticleWord(page, selector, term) {
@@ -67,7 +90,7 @@ for (const testid of ['twitterArticleRichTextView', 'longformRichTextComponent']
     expect(calls[0].input).toMatchObject({ tweet: SENTENCE, term: 'contrition', start: SENTENCE.indexOf('contrition') });
     expect(calls[0].input.tweet).not.toContain('Reinforcement Learning');
     expect(await page.locator('#p-contrition').innerHTML()).toBe(before);
-    await close(page);
+    await closeArticleWordCard(page);
     await centerArticleParagraph(page, 'comment');
     await articleEntry(page).tap();
     await pickWord(page, 'thoughtful').tap();
@@ -215,20 +238,7 @@ test('article source links retain their own handlers while nearby prose remains 
   await pickWord(page, 'inchoate').tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   expect((await requests(page))[0].input.term).toBe('inchoate');
-  // Wait for the actual pop animation, then touch the visible close button.
-  // locator.click() can scroll this document-anchored overlay to page zero
-  // while WebKit considers two early animation frames temporarily stable.
-  await dialog(page).evaluate(async sheet => {
-    await Promise.all(sheet.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
-  });
-  const closeBox = await dialog(page).getByRole('button', { name: '关闭', exact: true }).boundingBox();
-  expect(closeBox).not.toBeNull();
-  expect(closeBox.y).toBeGreaterThan(0);
-  expect(closeBox.y + closeBox.height).toBeLessThan(844);
-  const readingScroll = await page.evaluate(() => scrollY);
-  await page.touchscreen.tap(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
-  await expect(dialog(page)).toBeHidden();
-  expect(await page.evaluate(() => scrollY)).toBe(readingScroll);
+  await closeArticleWordCard(page);
   await articleEntry(page).tap();
   await page.locator('#p-inchoate a').tap();
   expect(await page.evaluate(() => window.__articleLinkClicks)).toBe(1);
@@ -596,24 +606,7 @@ test('replacing the whole article body keeps its session but retires the old par
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
   expect((await requests(page))[0].input.tweet).toBe(SENTENCE);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-  await dialog(page).evaluate(async panel => {
-    await Promise.allSettled(panel.getAnimations({ subtree: true }).map(animation => animation.finished));
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
-  // The close button is already on screen. Use the real touch point instead
-  // of locator.click's scroll-into-view heuristic on a zero-height Shadow host.
-  // Check the hit target first; this is not a forced or programmatic click.
-  const point = await dialog(page).getByRole('button', { name: '关闭', exact: true }).evaluate(button => {
-    const r = button.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2;
-    const hit = button.getRootNode().elementFromPoint(x, y);
-    return { x, y, receivesTouch: hit === button || button.contains(hit), scroll: scrollY };
-  });
-  expect(point.receivesTouch).toBe(true);
-  expect(point.x).toBeGreaterThan(0); expect(point.x).toBeLessThan(390);
-  expect(point.y).toBeGreaterThan(0); expect(point.y).toBeLessThan(844);
-  await page.touchscreen.tap(point.x, point.y);
-  await expect(dialog(page)).toBeHidden();
-  expect(await page.evaluate(() => scrollY)).toBeCloseTo(point.scroll, 0);
+  await closeArticleWordCard(page);
   await expect(articleEntry(page)).toBeVisible();
   await expect(page.locator('.inline-hit')).toHaveCount(0);
 });

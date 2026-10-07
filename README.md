@@ -1,92 +1,86 @@
 # X 英文助读
 
-在 iPhone Safari 阅读 X 或 IEEE Spectrum 时，发现值得学的词和用法，直接在原文查词。安装物只有一个 [x-english.user.js](x-english.user.js)，无需服务器或构建 App。
+[![检查与测试](https://github.com/zmddyg/x-english/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zmddyg/x-english/actions/workflows/ci.yml)
 
-- 支持推文和 X 文章，并提供需单独启用的 IEEE Spectrum 文章试用；没被自动标记的词也能自由选择。
-- 左下角统一「Aa 选词」；轻点进入原文点选，长按或点「⋯」展开阅读控制、设置和自动标记开关。
-- 紧凑词卡，英文优先，中文短义和例句按需展开；音标、词性可关闭。
-- 蓝紫玻璃、无尖角词卡、轻微弹性，支持减少动态效果与透明度。
-- 默认省额：停留约 2.4 秒、自动请求间隔至少 15 秒、本机每日自动上限 100 次；同语境缓存保留 7 天。自动标记遇到繁忙/限流会暂停；手动重试始终可以发起，脚本不加本地倒计时锁。
+用于 **iPhone Safari** 的个人英语学习 userscript。在 X 和 IEEE Spectrum 阅读时，发现低频词、熟词新义和有用搭配，也能直接点原文查词。释义贴近原词显示，英文优先，中文与新例句按需展开。
 
-<img src="docs/assets/launcher-v0.17.0-light.png" width="230" alt="浅色原文阅读页中的统一入口和玻璃快捷菜单"> <img src="docs/assets/launcher-v0.17.0-dark.png" width="230" alt="深色原文阅读页中的统一入口和玻璃快捷菜单">
+**[下载脚本 · 0.17.0](https://github.com/zmddyg/x-english/raw/refs/heads/main/x-english.user.js)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
 
-[历史词卡示意](docs/assets/word-dark.png) · [预览来源](docs/assets/README.md)
+<img src="docs/assets/word-v0.17.0-light.png" height="420" alt="原文短语旁的紧凑词卡，提供英文释义、中文与换个语境"> <img src="docs/assets/launcher-v0.17.0-dark.png" height="420" alt="深色阅读页中的选词入口与玻璃快捷菜单">
 
-上图使用 0.17.0 实际脚本与模拟正文，由桌面 Chromium 生成，不代表 iPhone 实测帧率。原速开合录像可用 `npm run preview:launcher` 生成，也在对应 GitHub Actions 的 `visual-review` 附件中。
+原文查词与统一入口。0.17.0 实际脚本、模拟正文，桌面浏览器截图。[预览来源](docs/assets/README.md)
 
-## 安装到 iPhone
+## 装到 iPhone
 
-1. 安装并打开 [Userscripts](https://apps.apple.com/app/userscripts/id1463298887)，设置脚本目录。
-2. 下载 [x-english.user.js](x-english.user.js)，放入该目录；更新时替换同名文件，不保留多个副本。
-3. 在 Safari 扩展设置中启用 Userscripts，允许访问 `x.com`。
-4. 用 Safari 打开 X，打开一次 Userscripts 弹窗，等列表加载完成，再刷新页面。
-5. 点左下角「⋯」或长按「Aa 选词」，在快捷菜单中选「阅读控制」，展开「运行状态」检查版本 **0.17.0**；也可从快捷菜单直接进入「设置」填写 API 配置。
+仓库为私有；下载前先在 Safari 登录你的 GitHub 账号。
 
-新安装默认提供智谱 `GLM-4.7-Flash` 配置；旧 Groq 或自定义配置继续保留。免费规则、限额及账户权限以服务商为准。脚本用于 Safari 中的 X 与 IEEE Spectrum 文章，不能作用于原生 App。
+1. 安装并打开 [Userscripts](https://apps.apple.com/app/userscripts/id1463298887)，选择存放脚本的文件夹。
+2. [下载 x-english.user.js](https://github.com/zmddyg/x-english/raw/refs/heads/main/x-english.user.js)，保存到该文件夹。文件名以 `.user.js` 结束；更新时替换同名文件。
+3. 在「设置 → App → Safari → 扩展」启用 Userscripts，允许访问 `x.com`。部分 iOS 版本省略「App」这一层。
+4. 用 Safari 打开 X，从页面菜单打开 Userscripts 弹窗，等脚本列表加载后刷新网页。
+5. 点左下角「⋯ → 设置」填写 AI 配置；在「⋯ → 阅读控制 → 运行状态」确认 **0.17.0**。入口和选词模式无需 Key，主动查词需要配置服务。
 
-Spectrum 试用默认关闭。另行允许 Userscripts 访问 `spectrum.ieee.org`，打开文章后点左下角「启用助读」，阅读提示并点「启用 Spectrum 试用」；也可经「⋯ → 阅读控制」启用或停用。启用后入口变为「Aa 选词」，沿用当前 AI 配置，按阅读或主动查询需要发送当前段落，不提前处理整篇文章。其他网站尚未支持。
+**支持 X 推文、X 文章与 IEEE Spectrum 文章。** Spectrum 默认关闭：先允许 Userscripts 访问 `spectrum.ieee.org`，再在文章页点「启用助读 → 启用 Spectrum 试用」。之后可从「⋯ → 阅读控制」停用。脚本只在 Safari 网页中运行，其他网站和原生 App 不在支持范围内。
 
-详细操作、额度说明与故障排查见 [使用说明](docs/usage.md)。iPhone 安装、系统选区、键盘与流畅度按[真机清单](docs/iphone-checklist.md)确认。
+## 怎么用
 
-## 本地开发与 DOTS
+| 操作 | 结果 |
+| --- | --- |
+| 轻点「Aa 选词」 | 进入原文点选，轻点一个词就查；继续滚动可查下一条推文或下一段 |
+| 长按主入口，或点「⋯」 | 展开阅读控制、设置和自动标记开关；再次点「⋯」收起 |
+| 切到「选词组」 | 在同一段点短语两端，再点原文调整范围；确认后查词 |
+| 用 iPhone 系统选中文字 | 左下角出现「查词」，使用同一张小词卡 |
+| 点「查看中文」或「换个语境」 | 按需展开中文短义，或用另一个短句理解用法 |
+| 点释义里的生词 | 在同卡显示一条中文提示，不层层打开新词卡 |
 
-使用 Node.js 22 或更新版本：
+自动标记可以为零；没标出的词也能主动查。点空白处或滚动后可继续选词，点「×」或换页才结束。0.17.0 统一了左下角玻璃入口，并修复 Spectrum 手机正文识别，已有配置与缓存继续保留。
+
+## API 与用量
+
+- 新安装预设智谱 `GLM-4.7-Flash`，也支持 Groq 和兼容 Chat Completions 的自定义服务。Key 在插件设置中填写；免费规则和限额以服务商当前规定为准。
+- 自动发现按当前推文或文章段落处理，不预先分析整篇长文。默认停稳约 **2.4 秒**、请求间隔至少 **15 秒**，本机每日自动上限 **100 次**。
+- 进入选词、开关菜单、调整范围和展开中文不请求 AI；同语境结果缓存 **7 天**。选词期间暂停新自动分析。
+- 主动查词、例句和释义内提示也使用 API 额度。限流后自动标记暂停，手动重试仍可发起；本机计数不代表账户余额。
+
+配置方法、发送范围与故障处理见[使用说明](docs/usage.md#免费额度与服务配置)。
+
+## 开发与 DOTS
+
+使用 Node.js 22 或更新版本。从仓库 `main` 新建工作分支，在项目目录运行：
 
 ```sh
 npm ci
-npm run dev
-```
-
-打开 `http://127.0.0.1:4173`。预览台加载正式脚本，支持词卡、文章、设置、加载、限流等场景，可切换浅深色、320 / 390 / 430 px 和减少动态效果。保存脚本后自动刷新，也可关闭自动刷新检查动画。
-
-**预览不需要 X 账号或 API Key，不会发真实模型请求。** 配置和缓存仅保存在内存中，不会同步到手机；不要填写真实 Key。
-
-DOTS 云电脑可运行：
-
-```sh
 npm run dev -- --host 0.0.0.0 --port 4173
 ```
 
-然后预览或转发 4173 端口。完整步骤和可直接复制的任务说明见 [DOTS 交接](docs/dots-handoff.md)，实现位置见 [代码地图](docs/architecture.md)。
+本机打开 `http://127.0.0.1:4173`；DOTS 转发 4173 端口。预览直接加载正式脚本，可切换浅深色、屏幕宽度和服务状态。统一入口选择「阅读入口·玻璃展开」。
 
-## 检查与截图
+预览只用本地模拟响应，无需 X 账号或真实 API Key。保存脚本后自动刷新，配置不会同步到手机。开发步骤见 [DOTS 交接](docs/dots-handoff.md)，源码同步见 [GitHub 说明](docs/github.md)。
 
-```sh
-npx playwright install --with-deps webkit chromium
-npm run check
-npm test
-```
+<details>
+<summary>检查与截图命令</summary>
+
+首次运行浏览器检查，先执行 `npx playwright install --with-deps webkit chromium`。
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run dev` | 不消耗额度的交互预览 |
-| `npm run check` | JS 语法、版本一致性、文档链接 |
-| `npm run test:ui` | 界面、动效、定位和辅助功能回归 |
-| `npm test` | 完整浏览器测试，全部使用模拟 API |
-| `npm run preview` | 当前版本词卡截图与实际时长动效录像 |
-| `npm run preview:review` | WebKit 320 / 390 / 430 px 词卡、控制页与设置审阅图 |
-| `npm run preview:launcher` | 统一入口收起、展开与中途反向的浅深色及窄屏审阅图 |
-| `npm run preview:glass` | 控制面板、词卡、窄屏与材质预览 |
-| `npm run test:report` | 最近一次测试报告 |
+| `npm run check` | JS 语法、版本一致性与文档链接 |
+| `npm test` | 完整浏览器回归，使用模拟 API |
+| `npm run test:queue` | 请求队列检查 |
+| `npm run test:ui` | 界面、动效、定位与辅助功能回归 |
+| `npm run preview:launcher` | 统一入口浅深色截图与原速动效录像 |
+| `npm run preview:review` | 320 / 390 / 430 px 词卡、控制页与设置审阅图 |
 
-MP4 转换需要 FFmpeg。自动截图、测试报告和发布包不进入 Git；仓库仅保留少量有来源说明的示意图。
+[GitHub Actions](https://github.com/zmddyg/x-english/actions/workflows/ci.yml) 保存检查结果和 `visual-review` 预览附件。自动化与桌面预览不能代替 iPhone Safari 真机验收；MP4 转换需要 FFmpeg。
 
-## 本次改进
+</details>
 
-0.17.0 修复 Spectrum 手机布局漏识别，并补上分离标题的手动查词。推文和文章共用左下角玻璃入口，取消逐条推文的「选词」按钮；快捷菜单可以在动画中途反向收回，选词状态随阅读保留。已有词卡、AI 配置、语境缓存与省额策略继续使用，见[设计说明](docs/visual-design.md)。
+## 文档
 
-## 既往审计
+| 使用 | 开发 |
+| --- | --- |
+| [安装、配置与排查](docs/usage.md) | [DOTS 交接](docs/dots-handoff.md) · [GitHub 同步](docs/github.md) |
+| [iPhone 真机清单](docs/iphone-checklist.md) | [代码结构](docs/architecture.md) · [视觉与交互](docs/visual-design.md) |
+| [更新记录](CHANGELOG.md) | [预览说明](dev/README.md) · [既往审计](docs/audit-v0.14.0.md) |
 
-0.14.1 补充智谱错误诊断：分别说明服务繁忙、账户限制、参数错误等原因，并显示安全的错误码，便于排查连接问题。
-
-0.14.0 修复普通推文的触摸抖动和误查、选词覆盖语义按钮、跨午夜漏存用量，以及控制面板的焦点和背景隔离问题，并增加前端预览与 GitHub 自动检查。
-
-复现、修复和验证范围见 [审计报告](docs/audit-v0.14.0.md)，版本记录见 [CHANGELOG](CHANGELOG.md)。
-
-## GitHub 与 DOTS
-
-项目仓库：[zmddyg/x-english](https://github.com/zmddyg/x-english)。按 [克隆与同步步骤](docs/github.md)获取源码，在 DOTS 中连接这个仓库后按 [前端交接说明](docs/dots-handoff.md)启动。GitHub Actions 执行检查和测试，不会自动发布网站；运行结果见仓库的 Actions 页面。
-
-本轮接着 `design/reading-surfaces-v0.15` 的 0.16.1 继续开发，修复分支以该设计分支为合并目标，保留 DOTS 已完成的界面与请求队列。
-
-这是个人使用项目，尚未选择开源许可证。
+个人使用项目，尚未选择开源许可证。
