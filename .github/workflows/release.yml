@@ -1,0 +1,64 @@
+name: Publish iPhone installation files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iphone-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+      - run: npm run check
+      - name: Package and publish the checked script
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          tag="v$version"
+          assets_dir="$(mktemp -d "$RUNNER_TEMP/xenglish-release.XXXXXX")"
+          cp x-english.user.js "$assets_dir/x-english.user.js"
+          zip -j -q "$assets_dir/x-english-$version.zip" "$assets_dir/x-english.user.js"
+
+          if release="$(gh api "repos/$GH_REPO/releases/tags/$tag" 2>"$assets_dir/lookup-error")"; then
+            if ! jq -e '.draft == true' <<<"$release" >/dev/null; then
+              echo "Release $tag is already published; refusing to replace it." >&2
+              exit 1
+            fi
+          else
+            if ! grep -q 'HTTP 404' "$assets_dir/lookup-error"; then
+              cat "$assets_dir/lookup-error" >&2
+              exit 1
+            fi
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" \
+              --notes 'iPhone：下载 ZIP，在「文件」中轻点解压，再将 x-english.user.js 移入 Userscripts 文件夹，更新时替换同名文件。打开一次 Userscripts 扩展弹窗，等列表加载后刷新网页。'
+            release="$(gh api "repos/$GH_REPO/releases/tags/$tag")"
+          fi
+
+          # A failed draft upload can be retried; published releases are immutable here.
+          while IFS= read -r asset_id; do
+            gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
+          done < <(jq -r '.assets[] | select(.name == "x-english.user.js") | .id' <<<"$release")
+          upload_url="$(jq -r '.upload_url | split("{")[0]' <<<"$release")"
+          gh api --method POST "$upload_url?name=x-english.user.js" \
+            --header 'Content-Type: application/octet-stream' \
+            --input "$assets_dir/x-english.user.js" >/dev/null
+          gh release upload "$tag" "$assets_dir/x-english-$version.zip" --clobber
+          gh release edit "$tag" --draft=false
