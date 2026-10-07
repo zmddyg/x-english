@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.17.1
+// @version      0.17.2
 // @description  在 iPhone Safari 阅读 X 和 IEEE Spectrum 文章时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://x.com/*
@@ -31,7 +31,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.17.1';
+  const VERSION = '0.17.2';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -64,6 +64,11 @@
     phrasal_verb: ['短语动词', '短语动词'], noun_phrase: ['名词短语', '名词短语'], verb_phrase: ['动词短语', '动词短语'],
     adjective_phrase: ['形容词短语', '形容词短语'], adverb_phrase: ['副词短语', '副词短语'], phrase: ['短语', '短语'], idiom: ['习语', '习语'],
   };
+  // Exact-form corrections checked against dictionary entries, not spelling
+  // rules or generated IPA. No suffix/lemma inference or extra network request.
+  // Cambridge, noun and verb US pronunciation, checked 2026-10-07:
+  // https://dictionary.cambridge.org/dictionary/english/spoof
+  const CHECKED_PRONUNCIATIONS = new Map([['spoof', '/spuːf/']]);
   const PROFILES = {
     focused: { label: '精选', minimum: 3, description: '优先值得深究的词义、搭配和语气差别。' },
     balanced: { label: '适中', minimum: 2, description: '兼顾低频词、熟词新义和可复用的表达。' },
@@ -383,8 +388,9 @@
       --paper: #f8f8fe; --ink: #27263a; --muted: #625e77; --line: #dddcea;
       --soft: #eeeef9; --accent: #5553a0; --accent-ink: #fff; --error: #a33729;
       --action-well: rgb(108 103 173 / 7%); --switch-track: #888498; --switch-on: #5553a0; --switch-thumb: #fff;
-      --control-surface: rgb(255 255 255 / 30%); --control-input: rgb(242 241 249 / 64%);
-      --control-button: rgb(255 255 255 / 48%); --control-border: rgb(107 99 139 / 15%);
+      --control-surface: rgb(255 255 255 / 16%); --control-input: rgb(242 241 249 / 38%);
+      --control-button: rgb(255 255 255 / 40%); --control-border: rgb(107 99 139 / 10%);
+      --group-border: transparent; --field-border: rgb(107 99 139 / 12%); --separator: rgb(90 90 126 / 10%);
       --control-inset: rgb(91 75 122 / 4%); --focus: #8c80b4;
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
       --glass-panel: rgb(247 249 255 / 66%); --glass-word: rgb(249 251 255 / 58%);
@@ -455,27 +461,27 @@
     .word-pronunciation { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
     .word-dialect { flex: none; font-size: 11px; }
     .word-phonetic { min-width: 0; overflow-wrap: anywhere; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
-    .word-pos { padding: 2px 7px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--action-well); color: var(--accent); font-size: 11px; font-weight: 600; }
+    .word-pos { padding: 2px 7px; border: 1px solid var(--group-border); border-radius: 7px; background: transparent; color: var(--accent); font-size: 11px; font-weight: 600; }
     .gloss-word { appearance: none; -webkit-appearance: none; display: inline; font: inherit; letter-spacing: inherit; line-height: inherit; color: inherit; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 3px; vertical-align: baseline; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .gloss-word[aria-pressed="true"] { background: var(--mark-selected); }
     .gloss-word:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
-    .gloss-help { display: flex; align-items: flex-start; gap: 6px; border-top: 1px solid var(--line); margin-top: 7px; padding-top: 6px; }
+    .gloss-help { display: flex; align-items: flex-start; gap: 6px; border-top: 1px solid var(--separator); margin-top: 7px; padding-top: 6px; }
     .gloss-help-text { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; padding: 5px 0; }
     .gloss-help-term { color: var(--ink); font-weight: 600; }
     .gloss-dismiss, .gloss-retry { appearance: none; -webkit-appearance: none; flex: none; font: inherit; color: var(--muted); border: 0; border-radius: 6px; background: transparent; min-height: 32px; padding: 5px; cursor: pointer; touch-action: manipulation; }
     .gloss-dismiss { min-width: 32px; font-size: 19px; line-height: 1; }
     .gloss-retry { color: var(--accent); font-size: 12px; }
 
-    .example { margin-top: 16px; padding: 16px; background: var(--soft); border-radius: 14px; }
+    .example { margin-top: 16px; padding-top: 14px; background: transparent; border-top: 1px solid var(--separator); }
     .example-text { font-size: 18px; line-height: 1.6; }
     .status { padding: 16px 0; font-size: 14px; color: var(--muted); }
     .error { color: var(--error); margin-bottom: 14px; white-space: pre-wrap; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
     .field { display: block; font-size: 14px; font-weight: 600; margin-top: 16px; }
-    input, textarea, select { display: block; width: 100%; min-width: 0; font: inherit; font-size: 16px; font-weight: 400; padding: 12px; min-height: 46px; margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-input); color: var(--ink); box-shadow: inset 0 1px 3px var(--control-inset); }
+    input, textarea, select { display: block; width: 100%; min-width: 0; font: inherit; font-size: 16px; font-weight: 400; padding: 12px; min-height: 46px; margin-top: 6px; border: 1px solid var(--field-border); border-radius: 12px; background: var(--control-input); color: var(--ink); box-shadow: none; }
     input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
     .display-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 15px; cursor: pointer; }
-    .display-option + .display-option { border-top: 1px solid var(--control-border); }
+    .display-option + .display-option { border-top: 1px solid var(--separator); }
     /* Retain the native checkbox semantics and whole-row label target. The
        thumb's position, not color alone, distinguishes the two states. */
     .display-option input { appearance: none; -webkit-appearance: none; position: relative; display: inline-block; flex: none; width: 48px; height: 28px; min-height: 28px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 999px; background: var(--switch-track); box-shadow: inset 0 1px 2px var(--control-inset); cursor: pointer; }
@@ -497,7 +503,7 @@
     .detection { background: var(--soft); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
     .detection-count { font-size: 15px; font-weight: 600; }
     .detection-hint { font-size: 13px; color: var(--muted); margin-top: 5px; }
-    details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+    details { margin-top: 18px; border-top: 1px solid var(--separator); padding-top: 10px; }
     summary { min-height: 44px; padding: 10px 0; font-size: 14px; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; touch-action: manipulation; }
     summary::-webkit-details-marker { display: none; }
     summary::before {
@@ -508,16 +514,16 @@
     }
     details[open] > summary::before { transform: rotate(90deg); }
     .diagnostics { font: 12px/1.7 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-    .overlay:not(.word-mode):not(.inline-mode) .header { border-bottom-color: var(--control-border); padding: 8px 18px 12px; }
+    .overlay:not(.word-mode):not(.inline-mode) .header { border-bottom-color: var(--separator); padding: 8px 18px 12px; }
     .overlay:not(.word-mode):not(.inline-mode) h2 { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
     .overlay:not(.word-mode):not(.inline-mode) .body { padding: 18px 18px 20px; }
-    .control-home .detection, .control-group { border: 1px solid var(--control-border); border-radius: 18px; background: var(--control-surface); }
-    .control-home .detection { padding: 16px; border-left: 3px solid var(--accent); }
+    .control-home .detection, .control-group { border: 1px solid var(--group-border); border-radius: 18px; background: var(--control-surface); }
+    .control-home .detection { padding: 16px; border-left-width: 3px; background: transparent; }
     .control-home > .actions { gap: 8px; }
     .control-home > .actions .button { flex: 1 1 auto; }
     .control-home > .actions .primary { flex-basis: 100%; }
     .control-home > .hint { margin: 12px 2px 18px; }
-    .control-home > details { margin-top: 10px; padding: 4px 2px 0; border-color: var(--control-border); }
+    .control-home > details { margin-top: 10px; padding: 4px 2px 0; }
     .control-form { display: flex; flex-direction: column; gap: 16px; }
     .control-form select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
     .control-form option { background: var(--paper); color: var(--ink); }
@@ -526,7 +532,7 @@
     .control-group > .field:first-of-type { margin-top: 0; }
     .control-group > .hint { margin: 9px 0 0; }
     .control-group > h3 + .hint { margin: -3px 0 16px; }
-    .control-group details { margin-top: 12px; padding-top: 2px; border-color: var(--control-border); }
+    .control-group details { margin-top: 12px; padding-top: 2px; }
     .control-group details .hint { margin: 0 0 2px; }
     .control-form > .error:empty { display: none; }
     .control-form .form-actions { margin-top: 2px; }
@@ -579,29 +585,31 @@
     .word-mode .entry { padding: 0; }
     .word-mode .entry-definition { margin: 3px 0 13px; font-size: 16px; line-height: 1.55; }
     .word-mode .button { background: transparent; border-color: transparent; padding: 8px 0; min-height: 44px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--accent); }
-    .word-mode .button:active { background: var(--soft); }
+    .word-mode .button:active { background: var(--action-well); }
     .word-mode .button:focus-visible, .word-mode summary:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
     .word-mode .gloss { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.55; }
     .word-mode .actions { gap: 20px; align-items: center; }
-    .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 8px; padding: 2px; border: 1px solid var(--control-border); border-radius: 13px; background: var(--action-well); }
+    /* Contents share the outer glass; only interactive states get a tint. */
+    .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 8px; padding: 2px; border: 1px solid transparent; border-radius: 13px; background: transparent; }
     .word-mode .word-tools > .button { flex: 1 1 auto; min-width: 44px; padding: 8px 6px; border-radius: 10px; white-space: nowrap; }
-    .word-mode .word-tools > .button[aria-expanded="true"] { background: var(--control-button); box-shadow: 0 1px 3px var(--control-inset); }
+    .word-mode .word-tools > .button[aria-expanded="true"] { background: var(--action-well); }
     .word-mode .status { padding: 4px 0 12px; font-size: 14px; }
     .word-mode .error { font-size: 14px; margin: 4px 0 8px; }
     .word-mode details { margin-top: 0; padding-top: 0; border: 0; }
-    .word-mode .word-reason { border-top: 1px solid var(--line); margin-top: 6px; }
+    .word-mode .word-reason { border-top: 1px solid var(--separator); margin-top: 6px; }
     .word-mode summary { min-height: 44px; padding: 8px 0; gap: 7px; font-size: 13px; color: var(--muted); }
     .word-mode summary::before { width: 10px; height: 10px; flex-basis: 10px; }
     .word-mode .hint { margin: 0 0 8px; font-size: 12px; line-height: 1.6; }
-    .word-mode .example { margin-top: 4px; padding: 13px; border: 1px solid var(--control-border); border-radius: 13px; }
+    .word-mode .example { margin-top: 4px; padding: 13px 0 0; }
     .word-mode .source-label { margin-bottom: 5px; font-size: 9px; letter-spacing: .09em; }
     .word-mode .example-text { font-size: 15px; line-height: 1.5; }
     .word-mode .example .button { min-height: 44px; }
     @media (prefers-color-scheme: dark) {
       :host {
         --paper: #242330; --ink: #f0eef7; --muted: #c2bdcf; --line: #494255; --soft: #343043; --accent: #c9bced; --accent-ink: #2a2340; --error: #ffb4a6;
-        --control-surface: rgb(255 255 255 / 4%); --control-input: rgb(12 11 19 / 24%);
-        --control-button: rgb(255 255 255 / 8%); --control-border: rgb(218 213 246 / 13%);
+        --control-surface: rgb(255 255 255 / 2.5%); --control-input: rgb(12 11 19 / 18%);
+        --control-button: rgb(255 255 255 / 6%); --control-border: rgb(218 213 246 / 9%);
+        --field-border: rgb(218 213 246 / 12%); --separator: rgb(218 213 246 / 10%);
         --action-well: rgb(170 159 233 / 9%); --switch-track: #625d76; --switch-on: #7869c2; --switch-thumb: #fbfaff;
         --control-inset: rgb(0 0 0 / 10%); --focus: #b9a7e5;
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
@@ -653,7 +661,7 @@
       }
     }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-      :host { --control-surface: var(--paper); --control-input: var(--paper); --control-button: var(--paper); --control-border: var(--muted); }
+      :host { --control-surface: var(--paper); --control-input: var(--paper); --control-button: var(--paper); --control-border: var(--muted); --group-border: var(--muted); --field-border: var(--muted); --separator: var(--muted); }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet, .launcher:not([hidden]), .article-menu:not([hidden]) {
         -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none;
       }
@@ -662,9 +670,11 @@
       .launcher:not([hidden]), .article-menu:not([hidden]) { background-color: var(--launcher-paper); border-color: var(--launcher-ink); color: var(--launcher-ink); box-shadow: 0 3px 12px #0002; }
       .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
       .overlay.word-mode, .overlay.inline-mode { --muted: var(--ink); --accent: var(--ink); }
+      .word-mode .word-tools > .button { border-color: var(--muted); }
+      .word-mode .word-tools > .button[aria-expanded="true"] { background: var(--soft); text-decoration: underline; }
     }
     @media (forced-colors: active) {
-      :host { --paper: Canvas; --ink: CanvasText; --muted: CanvasText; --line: CanvasText; --soft: Canvas; --accent: LinkText; --accent-ink: Canvas; --control-surface: Canvas; --control-input: Canvas; --control-button: Canvas; --control-border: CanvasText; --focus: Highlight; }
+      :host { --paper: Canvas; --ink: CanvasText; --muted: CanvasText; --line: CanvasText; --soft: Canvas; --accent: LinkText; --accent-ink: Canvas; --control-surface: Canvas; --control-input: Canvas; --control-button: Canvas; --control-border: CanvasText; --group-border: CanvasText; --field-border: ButtonText; --separator: CanvasText; --focus: Highlight; }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet, .launcher:not([hidden]), .article-menu:not([hidden]) {
         -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none;
       }
@@ -674,6 +684,8 @@
       .display-option input:checked { background: Highlight; }
       .display-option input::before { background: ButtonText; box-shadow: none; }
       .display-option input:checked::before { background: HighlightText; }
+      .word-mode .word-tools > .button { border-color: ButtonText; }
+      .word-mode .word-tools > .button[aria-expanded="true"] { text-decoration: underline; }
       .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
       .mark, .mark[data-active] { background: transparent; outline: 1px solid Highlight; outline-offset: 1px; }
       .inline-hit[aria-pressed="true"], .inline-hit.inline-recommendation { background: transparent; outline: 2px solid Highlight; outline-offset: 1px; }
@@ -693,7 +705,7 @@
     details[data-expanded="true"] > summary::before { transition-duration: .28s; }
     details[data-expanded="false"] > summary::before { transform: rotate(0deg); }
     .motion-disclosure { display: flow-root; min-height: 0; overflow-anchor: none; }
-    .motion-empty-field { width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--control-input); }
+    .motion-empty-field { width: 100%; margin-top: 6px; border: 1px solid var(--field-border); border-radius: 12px; background: var(--control-input); }
     .motion-exit, .motion-exit * { pointer-events: none !important; }
     .motion-exit * { animation: none !important; transition: none !important; }
     .motion-exit button:disabled { opacity: 1; }
@@ -2117,8 +2129,14 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
 
   function pronunciation(value, term) {
     // Optional hints must never invalidate an otherwise useful definition.
-    // This checks format, not whether a model's pronunciation is correct.
-    if (!/^[A-Za-z]+(?:['’-][A-Za-z]+)*$/.test(term || '') || !validText(value, 64)) return '';
+    if (!/^[A-Za-z]+(?:['’-][A-Za-z]+)*$/.test(term || '')) return '';
+    // New responses and saved definitions both pass here. Correct known errors
+    // on cache load too, without expiring the definition or spending a request.
+    const checked = CHECKED_PRONUNCIATIONS.get(term.toLowerCase());
+    if (checked) return checked;
+    // Other model pronunciations only receive format validation, not a lexical
+    // accuracy guarantee; uncertain or missing IPA must stay empty.
+    if (!validText(value, 64)) return '';
     const match = value.trim().match(/^(?:\/([^/]+)\/|\[([^\]]+)\])$/u);
     const ipa = match && (match[1] || match[2]).trim();
     if (!ipa || !/[\p{Script=Latin}θ]/u.test(ipa) || !/^[\p{Script=Latin}\p{M}θˈˌːˑ.()]+$/u.test(ipa)) return '';
@@ -2385,12 +2403,14 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return group;
   }
 
-  function wordMetadata(result) {
+  function wordMetadata(result, term) {
     const row = el('div', 'word-metadata');
     if (config.showPhonetic && result.phonetic) {
       const pronunciation = el('span', 'word-pronunciation');
       pronunciation.lang = 'en';
-      pronunciation.setAttribute('aria-label', `美式音标 ${result.phonetic}`);
+      const source = CHECKED_PRONUNCIATIONS.has(term.toLowerCase()) ? '已按 Cambridge 词典核对' : '由 AI 提供，未经词典核对';
+      pronunciation.setAttribute('aria-label', `美式音标 ${result.phonetic}，${source}`);
+      pronunciation.title = source;
       const dialect = el('span', 'word-dialect', '美');
       dialect.lang = 'zh-CN';
       pronunciation.append(dialect, el('span', 'word-phonetic', result.phonetic));
@@ -2462,7 +2482,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       const definition = glossHelp.text(result.definition, 'entry-definition');
       const translation = foldedChinese(result.chinese, '查看中文', '收起中文', { note: result.chineseNote });
       const chineseToggle = translation.firstElementChild;
-      const metadata = wordMetadata(result);
+      const metadata = wordMetadata(result, item.term);
       if (metadata) entry.append(metadata);
       entry.append(definition, translation.lastElementChild);
       if (result.certainty === 'tentative') entry.append(el('p', 'hint', '仅按当前上下文推测'));
