@@ -22,8 +22,10 @@
 
 ## 首次装到 iPhone
 
+仓库为私有，先在 Safari 登录你的 GitHub 账号，再下载下面的安装包。
+
 1. 从 App Store 安装 [Userscripts](https://apps.apple.com/app/userscripts/id1463298887)，打开一次，确认它使用的脚本目录。若未设置，在 App 中选择「文件」里的一个本地文件夹。
-2. 将 `x-english.user.js` 保存到「文件」App，移到上述目录。文件名必须以 `.user.js` 结束，不能是 `.user.js.txt`。第一次使用建议选「我的 iPhone」里的目录。
+2. [下载 x-english-0.17.1.zip](https://github.com/zmddyg/x-english/releases/download/v0.17.1/x-english-0.17.1.zip)。在「文件」App 中打开下载位置，轻点 ZIP 解压；包内只有一个 `x-english.user.js`。长按这个文件，选「移动」放进 Userscripts 已选的脚本文件夹；已有同名文件时选「替换」。无需改文件名或后缀。
 3. 在「设置 → App → Safari → 扩展 → Userscripts」启用扩展，并允许访问 `x.com`；部分 iOS 版本的入口是「设置 → Safari → 扩展」。
 4. 用 Safari 打开 [x.com](https://x.com) 并登录，从地址栏页面菜单打开 Userscripts 弹窗，等列表加载完成，确认脚本和注入开关均启用，再刷新网页。
 5. 点左下方「⋯」或长按「Aa 选词」，选「阅读控制」查看正文状态与「运行状态」中的版本 0.17.1；快捷菜单的「设置」可配置服务。入口不依赖 API Key；脚本不会自行弹出词卡。
@@ -156,6 +158,7 @@ iPhone 原生选区手柄、系统菜单、点选命中和 Safari 工具栏的�
 
 | 现象 | 先检查 |
 | --- | --- |
+| 下载后变成 `.txt` | 改用[手机 ZIP 安装包](https://github.com/zmddyg/x-english/releases/download/v0.17.1/x-english-0.17.1.zip)，在「文件」中轻点解压，再把 `x-english.user.js` 移到 Userscripts 文件夹。无需手改 `.txt` 后缀；随后打开扩展弹窗，等列表加载后刷新网页 |
 | 没有左下角入口 | 确认在 Safari 的 `x.com` 或 `spectrum.ieee.org`。检查 Userscripts 中的脚本匹配、启用状态、对应域名权限和文件目录；打开扩展弹窗等列表加载，再刷新。入口出现前无需排查 API |
 | 有入口，但正文不能选词 | 滚到正文后点「Aa 选词」；Spectrum 需先点「启用助读」明确启用。通过「⋯ → 阅读控制」看识别状态并点「重新识别」；仍未识别时记录链接和诊断信息 |
 | 没有淡标记 | 查看配置、暂停或错误状态；也可能结果为零。可调整标记偏好，或点「Aa 选词」查自己感兴趣的内容 |
