@@ -1,10 +1,10 @@
 const { test, expect } = require('@playwright/test');
-const { DEFAULT_CONFIG, DEFINITION, mount, trigger, dialog, pickWord, termButton, requests, requestCount } = require('./helpers');
+const { DEFAULT_CONFIG, DEFINITION, mount, enterPicking, dialog, pickWord, termButton, requests, requestCount } = require('./helpers');
 
 async function ready(page, phrase = false) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   if (phrase) await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await expect(pickWord(page, 'contrition')).toBeVisible();
 }

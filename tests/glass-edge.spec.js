@@ -1,6 +1,6 @@
 const { test, expect, chromium, devices } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, launcher, dialog, close, selectText, DEFINITION, requestCount, scrollPage, trigger } = require('./helpers');
+const { mount, launcher, dialog, close, selectText, DEFINITION, requestCount, scrollPage, enterPicking, openHome } = require('./helpers');
 const { readPNG, meanDifference, readableGlyphPixels } = require('./glass-edge-pixels');
 
 const settle = page => dialog(page).evaluate(async panel => {
@@ -158,7 +158,7 @@ for (const colorScheme of ['light', 'dark']) {
     expect(touch.height).toBeGreaterThanOrEqual(44);
     await closeButton.tap();
     await expect(dialog(page)).toBeHidden();
-    await launcher(page).tap();
+    await openHome(page);
     await settle(page);
     await assertLayers(page);
     await close(page);
@@ -263,10 +263,10 @@ test('high-density word, home and picker edges stay visible without a masked inn
     }
     await verifyEdge();
     await close(page);
-    await launcher(page).tap();
+    await openHome(page);
     await verifyEdge();
     await close(page);
-    await trigger(page).tap();
+    await enterPicking(page);
     await verifyEdge();
     expect(await requestCount(page)).toBe(1);
     await context.close();
@@ -276,7 +276,7 @@ test('high-density word, home and picker edges stay visible without a masked inn
 test('runtime diagnostics identify this build and report glass and accessibility fallback without requests', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page);
-  await launcher(page).tap();
+  await openHome(page);
   const version = require('../package.json').version;
   const status = dialog(page).getByText(`运行状态 · v${version}`, { exact: true });
   await status.tap();
@@ -285,7 +285,7 @@ test('runtime diagnostics identify this build and report glass and accessibility
   await expect(dialog(page).locator('.diagnostics')).toContainText('背景滤镜：blur(');
   await close(page);
   await page.emulateMedia({ contrast: 'more' });
-  await launcher(page).tap();
+  await openHome(page);
   await dialog(page).getByText(`运行状态 · v${version}`, { exact: true }).tap();
   await expect(dialog(page).locator('.diagnostics')).toContainText('材质设置：实色回退');
   await expect(dialog(page).locator('.diagnostics')).toContainText('增强对比度：是');

@@ -1,8 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const {
   CONFIG_KEY, MANUAL_CONFIG, DEFINITION, mount, inject, dialog, launcher,
-  openSettings, requestCount, requests, close, selectText
-} = require('./helpers');
+  openSettings, requestCount, requests, close, selectText, openHome
+ } = require('./helpers');
 
 const sourceSelector = '#tweet-a [data-testid="tweetText"]';
 const PARADIGM_TEXT = 'These paradigm changes altered the way we build language models.';
@@ -220,7 +220,7 @@ test('IPA and POS settings are independent, keep cached definitions, and persist
   await page.reload();
   await replaceText(PARADIGM_TEXT)(page);
   await inject(page);
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   await expect(page.getByRole('checkbox', { name: '显示音标', exact: true })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: '显示词性', exact: true })).not.toBeChecked();

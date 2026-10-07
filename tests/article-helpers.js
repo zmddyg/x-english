@@ -1,11 +1,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { mount, scrollPage } = require('./helpers');
+const { mount, scrollPage, launcher, launcherMenu } = require('./helpers');
 
 const ARTICLE_URL = 'https://x.com/karpathy/status/2002118205729562949';
 const articleFixture = fs.readFileSync(path.join(__dirname, 'article-fixture.html'), 'utf8');
-const articleEntry = page => page.getByRole('button', { name: '在文章原文中选词', exact: true });
-const articleMenu = page => page.locator('.article-menu');
+const articleEntry = launcher;
+const articleMenu = launcherMenu;
 const articleText = (page, id) => page.locator(`#${id}`).textContent();
 
 // The fixture represents public X Articles markup variants; it is not a saved

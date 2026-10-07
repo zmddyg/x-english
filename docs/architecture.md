@@ -10,6 +10,7 @@
 | `dev/` | 本地场景预览和仅返回模拟数据的 GM 接口 |
 | `tests/*.spec.js` | 浏览器行为回归，模拟正文与 API |
 | `tests/fixture.html`、`tests/article-fixture.html` | 推文和文章结构样例，不是完整的已登录页面快照 |
+| `tests/spectrum-fixture.html`、`tests/spectrum-split-fixture.html` | Spectrum 桌面外壳与移动分离文章结构，均使用原创正文 |
 | `tests/capture-*.js` | 使用实际脚本生成示意图和录像（`capture-review.js` 为 WebKit 视觉审阅矩阵） |
 | `scripts/check.js` | 语法、版本与文档链接检查 |
 | `docs/assets/` | 选入 Git 的少量示意图及来源说明 |
@@ -26,6 +27,7 @@
 | 内容展开与折叠箭头 | `setDisclosure`、`setDetailsExpanded` |
 | 词卡位置与可见性 | `positionWordPopup`、`wordAnchor` |
 | 首页、设置和焦点 | `showHome`、`showSettings`、`panelMode`、`restorePageScroll` |
+| 统一入口、快捷菜单与长按 | `syncArticleEntry`、`activateLauncher`、`setLauncherMenu`、`cancelLauncherPress` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
 | 正文识别 | `platform`、`readTweet`、`readArticleSources`、`refreshSource` |
 | 原生与原文选词 | `readNativeLookup`、`selectableSpan`、`renderInlinePicker`、`currentTapHits` |
@@ -47,6 +49,8 @@
 
 ## 前端边界
 
+- 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点进入当前正文的选词会话；长按或 `⋯` 展开快捷菜单。原生选区优先查词，Spectrum 未启用时先显示启用引导。
+- 快捷菜单的三个选项与主按钮共用 456 ms 的 WAAPI 时间轴，选项错开 18 ms 起步但同时停稳；中途反向使用当前播放位置，不创建另一套从头开始的动画。拖动、多指、滚动、pointercancel、关闭与切后台会取消长按计时。减少动态效果时直接完成状态切换。
 - 词卡与原文共享文档滚动坐标。上方词卡用底边锚定，展开时向上长；同一词不随滑动反复翻边。
 - `--anchor-x` 只负责缩放中心。没有尖角，但保留所查词高亮和约 10px 间距。
 - `.sheet` 是连续的半透明背景，只承担一层背景滤镜；`::before` 是不接收点击的原生细边，高密度屏幕为半像素，不使用叠加蒙版，没有 `::after` 内缩底板；增强对比度/减少透明度切换实色并关闭高光。
@@ -77,3 +81,13 @@ Spectrum 的 `spectrumEnabled` 默认 false，首次启用提示发送目的地�
 0.16.1 起，退避只用于自动标记，按 endpoint 保存在当前标签页内存中；HTTP 429 或智谱 1302/1305 设置自动退避，Retry-After 接受数字秒数和 HTTP 日期，最大 7 天，无有效值时 30 秒。主动查询和手动重试不经过本地时间锁，仍使用单次并发和相同语境在途合并。不同端点不会继承旧服务的冷却；同端点改模型不会绕过冷却。不会调度自动重试，自动退避结束后仍需显式恢复自动标记。手动请求随时可发起，服务商仍可能返回繁忙、频率或额度错误；脚本不绕开这些服务端限制。缓存读取不受退避影响。多标签页仍不具备跨进程原子队列；不把它当作服务商硬配额。
 
 Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成式光学 AI](https://spectrum.ieee.org/generative-optical-ai-nature-ucla)、[光学反向传播](https://spectrum.ieee.org/backpropagation-optical-ai)。测试 fixture 使用自编文字，仅保留所需结构；这不等于已验证水合后的网页、登录状态、iPhone Safari 或真实服务商请求。
+
+## 0.17.0 手机正文与统一选词
+
+本轮基于设计分支的 0.16.1，保留上述配置、队列和缓存。阅读会话通过 `readingPageId`、`readingKind`、`getReadingSource` 与 `visibleReadingSources` 区分信息流和文章；词卡离屏、原段落被回收后仍能继续选词，每次点击仍重验所选节点、文字和 Range，换页才使旧会话失效。
+
+再次核对用户给定的[人工耳蜗文章](https://spectrum.ieee.org/fully-implantable-cochlear-implant?itm_source=homepage)及[AI 安全文章](https://spectrum.ieee.org/ai-agent-security)：桌面 SSR 有 `.article_post--body-and-tags`，Chromium 使用 iPhone 13 UA 获取的公开移动页面没有该外壳，旧选择器因此命中零个正文根。Spectrum 精确主机适配现在补充 `article .js-listicle-body:not(.js-update-url) > .body-description`，仍不回退为任意网页或任意 `article p`。
+
+移动页面水合会在正文后插入多个同名容器的推荐摘要，须排除 `.js-update-url`、`.infinite_scroll`、`.feature_post_full` 和 `.after_main_article_content`，以及广告、图注和推荐列表。`spectrumTitle` 只关联相同 `elid` 的分离标题；标题可手动查词，`autoEligible` 为 false。`refreshSource` 重验正文归属和标题编号，不能沿用被移动或更换归属的旧节点。
+
+`spectrum-structure.spec.js` 覆盖无桌面外壳、分离标题、推荐后加载、隐藏正文重新显示、编号变更和 opt-in；`feed-session.spec.js` 覆盖统一入口后的信息流连续选词。fixture 不保存公开文章全文，实页 HTML 仅用于本地结构核对。公开移动浏览器观察不是 iPhone Safari 实机验收。

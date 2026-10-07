@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { mount, dialog, launcher, close, selectText, trigger, analyzeTweet, termButton, pickWord, requestCount, DEFINITION, SELECTION } = require('./helpers');
+const { mount, dialog, launcher, close, selectText, enterPicking, analyzeTweet, termButton, pickWord, requestCount, DEFINITION, SELECTION, openHome } = require('./helpers');
 
 async function lookup(page, term = 'contrition') {
   await selectText(page, term);
@@ -51,7 +51,7 @@ for (const width of [320, 390]) {
   test(`${width}px settings groups, labels and controls remain aligned with regular-weight values`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await mount(page); await launcher(page).tap();
+    await mount(page); await openHome(page);
     await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
     await page.getByLabel('API Key', { exact: true }).waitFor();
     const layout = await dialog(page).evaluate(panel => {
@@ -111,7 +111,7 @@ test('recommended words expose a single reversible reason and manual lookup stil
 });
 
 test('paused home has a truthful status instead of a permanent started badge or reading promise', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await mount(page); await launcher(page).tap();
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await mount(page); await openHome(page);
   await expect(dialog(page).locator('[data-detection-hint]')).toContainText('自动标记已暂停');
   await expect(dialog(page).locator('[data-detection-hint]')).not.toContainText('秒后筛选');
   await expect(dialog(page).getByText('已启动', { exact: true })).toHaveCount(0);

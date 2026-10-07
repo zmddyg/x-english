@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { chromium, webkit, devices, expect } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, dialog, launcher, close, selectText, DEFINITION, MANUAL_CONFIG } = require('./helpers');
+const { mount, dialog, launcher, close, selectText, DEFINITION, MANUAL_CONFIG, openHome } = require('./helpers');
 
 // Actual userscript rendering, with simulated X content and mocked responses.
 // Baseline and current renders share fixtures, viewport, DPR, media and content.
@@ -49,6 +49,13 @@ const settle = page => dialog(page).evaluate(async panel => {
   await Promise.allSettled(panel.getAnimations({ subtree: true }).map(animation => animation.finished));
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 });
+
+async function openComparisonHome(page) {
+  // The fixed CI baseline predates the shared menu. Keep that compatibility
+  // local to before/after captures; current-version tests use the real menu.
+  if (await page.locator('#xenglish-root .launcher-menu').count()) await openHome(page);
+  else await launcher(page).tap();
+}
 
 async function decorate(page) {
   await page.addStyleTag({ content: `
@@ -145,7 +152,7 @@ async function shot(page, { variant, renderer, browserVersion, scenario, kind })
               await capture('word-expanded');
               await close(page);
               await expect(dialog(page)).toBeHidden();
-              await launcher(page).tap();
+              await openComparisonHome(page);
               await capture('home');
               await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
               await page.getByLabel('API Key', { exact: true }).fill('');

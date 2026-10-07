@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { DEFAULT_CONFIG, SENTENCE, DEFINITION, mount, trigger, dialog, pickWord, requestCount, requests, close, launcher, scrollPage } = require('./helpers');
+const { DEFAULT_CONFIG, SENTENCE, DEFINITION, mount, enterPicking, dialog, pickWord, requestCount, requests, close, launcher, scrollPage } = require('./helpers');
 
 const sourceSelector = '#tweet-a [data-testid="tweetText"]';
 
@@ -99,12 +99,12 @@ for (const disableHighlightAPI of [false, true]) {
 
 test('a manually selected phrase stays attached while script repaint is delayed', async ({ page }) => {
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await pickWord(page, 'sop').tap();
   await pickWord(page, 'critics').tap();
   await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('sop to his critics');
-  const selector = `[data-xenglish-pick-start="${SENTENCE.indexOf('sop')}"]`;
+  const selector = `[data-xenglish-pick-start="${SENTENCE.indexOf('sop')}"][aria-label="选择 sop"]`;
   await expectNativeScrollAlignment(page, selector, 'sop');
   await expect(page.locator(selector)).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('sop to his critics');
@@ -113,7 +113,7 @@ test('a manually selected phrase stays attached while script repaint is delayed'
 
 test('the active lookup highlight follows native page scroll without losing its result or querying again', async ({ page }) => {
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, 'apology').tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   await expectNativeScrollAlignment(page, '[data-xenglish-active-word="apology"]', 'apology');
@@ -125,7 +125,7 @@ test('the active lookup highlight follows native page scroll without losing its 
 test('starting below the top, resizing, then tapping source coordinates looks up that occurrence', async ({ page }) => {
   await mount(page);
   await scrollPage(page, 130);
-  await trigger(page).tap();
+  await enterPicking(page);
   await page.setViewportSize({ width: 320, height: 844 });
   await scrollPage(page, 180);
   const target = pickWord(page, 'contrition');
@@ -147,7 +147,7 @@ test('starting below the top, resizing, then tapping source coordinates looks up
 for (const detail of [0, 1]) {
   test(`a stale target cannot query a different word after reflow, including detail=${detail} coordinate clicks`, async ({ page }) => {
     await mount(page);
-    await trigger(page).tap();
+    await enterPicking(page);
     const target = pickWord(page, 'apology');
     await expect(target).toBeVisible();
     await holdAnimationFrames(page);
@@ -182,7 +182,7 @@ for (const detail of [0, 1]) {
 
 test('recycled source text clears selected ranges and old hit targets', async ({ page }) => {
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, 'apology').tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   await expect(page.locator('[data-xenglish-active-word="apology"]')).toHaveCount(1);
@@ -191,8 +191,10 @@ test('recycled source text clears selected ranges and old hit targets', async ({
     expect(await page.evaluate(() => [...CSS.highlights.get('xenglish-selected')].map(range => range.toString()))).toEqual(['apology']);
   }
   await page.locator(sourceSelector).evaluate(el => { el.textContent = 'This replacement post has completely different wording.'; });
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.locator('[data-xenglish-active-word], [data-xenglish-pick-start]')).toHaveCount(0);
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(page.locator('[data-xenglish-active-word]')).toHaveCount(0);
+  await expect(pickWord(page, 'apology')).toHaveCount(0);
+  await expect(pickWord(page, 'replacement')).toBeVisible();
   await expect.poll(() => page.evaluate(() => ['xenglish-recommended', 'xenglish-selected'].reduce((total, key) =>
     total + (window.CSS?.highlights?.get(key)?.size || 0), 0))).toBe(0);
   expect(await requestCount(page)).toBe(1);
@@ -213,7 +215,7 @@ test('document-relative markers do not enlarge the page and the overlay controls
   const dimensions = () => page.evaluate(() => ({ width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight }));
   const before = await dimensions();
   const launcherBefore = await settledLauncher();
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await pickWord(page, 'sop').tap();
   await pickWord(page, 'critics').tap();
@@ -221,9 +223,9 @@ test('document-relative markers do not enlarge the page and the overlay controls
   expect(await dimensions()).toEqual(before);
   const positions = await page.locator('#xenglish-root').evaluate(host => ({
     overlay: getComputedStyle(host.shadowRoot.querySelector('.overlay')).position,
-    launcher: getComputedStyle(host.shadowRoot.querySelector('.launcher')).position
+    dock: getComputedStyle(host.shadowRoot.querySelector('.article-dock')).position
   }));
-  expect(positions).toEqual({ overlay: 'fixed', launcher: 'fixed' });
+  expect(positions).toEqual({ overlay: 'fixed', dock: 'fixed' });
   await close(page);
   const launcherAfter = await settledLauncher();
   expect(launcherAfter.x).toBeCloseTo(launcherBefore.x, 1);

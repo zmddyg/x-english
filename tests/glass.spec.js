@@ -1,6 +1,6 @@
 const { test, expect, chromium, devices } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, launcher, dialog, close, selectText, DEFINITION, requestCount } = require('./helpers');
+const { mount, launcher, dialog, close, selectText, DEFINITION, requestCount, openHome } = require('./helpers');
 
 const settle = page => dialog(page).evaluate(async panel => {
   await Promise.allSettled(panel.getAnimations({ subtree: true }).map(animation => animation.finished));
@@ -85,7 +85,7 @@ for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width: 320, height: 844 });
     await page.emulateMedia({ colorScheme, reducedMotion: 'no-preference' });
     await mount(page);
-    await launcher(page).tap();
+    await openHome(page);
     await dialog(page).getByText('本机今日用量', { exact: true }).tap();
     await settle(page);
     const home = await surface(page);
@@ -117,7 +117,7 @@ for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme, contrast: 'more', reducedMotion: 'reduce' });
     await mount(page);
     expect(await page.evaluate(() => matchMedia('(prefers-contrast: more)').matches)).toBe(true);
-    await launcher(page).tap();
+    await openHome(page);
     assertSolid(await surface(page));
     await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
     assertSolid(await surface(page));
@@ -141,7 +141,7 @@ test('reduced transparency uses opaque accessible surfaces independently of incr
     await mount(page);
     expect(await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches)).toBe(true);
     expect(await page.evaluate(() => matchMedia('(prefers-contrast: more)').matches)).toBe(false);
-    const launcherStyle = await launcher(page).evaluate(node => {
+    const launcherStyle = await page.locator('.launcher-core').evaluate(node => {
       const style = getComputedStyle(node);
       return { background: style.backgroundColor, backdrop: style.backdropFilter, image: style.backgroundImage,
         contour: getComputedStyle(node, '::before').display };
@@ -150,7 +150,7 @@ test('reduced transparency uses opaque accessible surfaces independently of incr
     expect(launcherStyle.backdrop).toBe('none');
     expect(launcherStyle.image).toBe('none');
     expect(launcherStyle.contour).toBe('none');
-    await launcher(page).tap();
+    await openHome(page);
     assertSolid(await surface(page));
     await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
     assertSolid(await surface(page));

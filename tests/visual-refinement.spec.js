@@ -2,8 +2,8 @@ const { test, expect, chromium, devices } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
 const {
   CONFIG_KEY, MANUAL_CONFIG, DEFINITION, EXAMPLE, mount, inject, dialog,
-  launcher, openSettings, close, selectText, requestCount
-} = require('./helpers');
+  launcher, openSettings, close, selectText, requestCount, openHome
+ } = require('./helpers');
 
 const displayConfig = { ...MANUAL_CONFIG, showPhonetic: true, showPartOfSpeech: true };
 const checkbox = (page, name) => page.getByRole('checkbox', { name, exact: true });
@@ -126,7 +126,7 @@ test('display switch rows support touch and keyboard and save independent prefer
   await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page, { config: displayConfig });
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   const phonetic = checkbox(page, '显示音标');
   const partOfSpeech = checkbox(page, '显示词性');
@@ -153,7 +153,7 @@ test('display switch rows support touch and keyboard and save independent prefer
   expect(await page.evaluate(key => window.__gm.store()[key], CONFIG_KEY)).toMatchObject({ showPhonetic: true, showPartOfSpeech: false });
   await page.reload();
   await inject(page);
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   await expect(checkbox(page, '显示音标')).toBeChecked();
   await expect(checkbox(page, '显示词性')).not.toBeChecked();
@@ -163,7 +163,7 @@ test('display switch rows support touch and keyboard and save independent prefer
 test('reduced-motion switch reversals settle immediately and cancelling discards the draft', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page, { config: displayConfig });
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   const original = await page.evaluate(key => window.__gm.store()[key], CONFIG_KEY);
   const phonetic = checkbox(page, '显示音标');
@@ -193,7 +193,7 @@ for (const colorScheme of ['light', 'dark']) {
   test(`${colorScheme} display switches keep visible thumb contrast in both states`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await mount(page, { config: displayConfig });
-    await launcher(page).tap();
+    await openHome(page);
     await openSettings(page);
     const phonetic = checkbox(page, '显示音标');
     await phonetic.scrollIntoViewIfNeeded();
@@ -219,7 +219,7 @@ test('forced colors keeps both switch states visible and keyboard operable witho
     const page = await context.newPage();
     await mount(page, { config: displayConfig });
     expect(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)).toBe(true);
-    await launcher(page).tap();
+    await openHome(page);
     await openSettings(page);
     const phonetic = checkbox(page, '显示音标');
     await phonetic.scrollIntoViewIfNeeded();

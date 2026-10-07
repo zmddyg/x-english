@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { webkit, devices, expect } = require('@playwright/test');
-const { mount, dialog, launcher, close, trigger, pickWord, selectText, MANUAL_CONFIG, DEFINITION } = require('./helpers');
+const { mount, dialog, launcher, close, enterPicking, pickWord, selectText, MANUAL_CONFIG, DEFINITION, openHome } = require('./helpers');
 
 // Render the installation script itself, on local mock content. No credentials,
 // production X data, traces, or service traffic belong in these review assets.
@@ -49,7 +49,7 @@ async function shot(page, name) {
         beforeInject: async page => {
           await page.locator('.lead-space').evaluate(node => { node.textContent = '界面预览 · 模拟正文与释义'; node.style.height = '72px'; });
         } });
-      await trigger(page).tap();
+      await enterPicking(page);
       await shot(page, `picker-${suffix}`);
       await pickWord(page, 'contrition').tap();
       await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
@@ -57,7 +57,7 @@ async function shot(page, name) {
       await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
       await shot(page, `word-expanded-${suffix}`);
       await close(page);
-      await launcher(page).tap();
+      await openHome(page);
       await shot(page, `home-${suffix}`);
       await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
       await page.getByLabel('API Key', { exact: true }).fill('');

@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { chromium, devices, expect } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, dialog, DEFAULT_CONFIG, launcher, trigger, termButton } = require('./helpers');
+const { mount, dialog, DEFAULT_CONFIG, launcher, enterPicking, termButton, openHome } = require('./helpers');
 
 // The real userscript is rendered on a simulated X post. All service responses
 // are mocked, including the phrase taken from the reported visual issue.
@@ -118,11 +118,11 @@ async function record(browser) {
   await at(400); await termButton(page, PHRASE).tap();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await at(2200); await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
-  await at(3200); await launcher(page).tap();
+  await at(3200); await openHome(page);
   await at(4500); await dialog(page).getByText('本机今日用量', { exact: true }).tap();
   await at(5500); await dialog(page).getByText('本机今日用量', { exact: true }).tap();
   await at(6400); await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
-  await at(7300); await trigger(page).tap();
+  await at(7300); await enterPicking(page);
   await at(8700); await dialog(page).getByRole('button', { name: '关闭', exact: true }).tap();
   await at(9500); await termButton(page, PHRASE).tap();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);

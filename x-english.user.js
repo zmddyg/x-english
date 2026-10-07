@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.16.1
+// @version      0.17.0
 // @description  在 iPhone Safari 阅读 X 和 IEEE Spectrum 文章时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://x.com/*
@@ -31,7 +31,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.16.1';
+  const VERSION = '0.17.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -71,8 +71,8 @@
   };
   // Host-specific discovery is deliberately narrow. New sites require their own
   // reviewed adapter and metadata permission; no generic whole-page fallback.
-  const SPECTRUM_BODY = '.current_post_content .article_post--body-and-tags article .body-description';
-  const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.rblad-ieee_in_content,.around-the-web,.article__comments,.post-author-list,.read_also_posts,aside,footer,header';
+  const SPECTRUM_BODY = '.current_post_content .article_post--body-and-tags article .body-description, article .js-listicle-body:not(.js-update-url) > .body-description';
+  const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.photo-caption,.minibios-group,.snark-line,[class^="rblad-"],[class*=" rblad-"],.around-the-web,.article__comments,.post-author-list,.read_also_posts,.js-update-url,.infinite_scroll,.feature_post_full,.after_main_article_content,aside,footer,header';
   const platform = location.hostname === 'spectrum.ieee.org' ? {
     id: 'spectrum', label: 'IEEE Spectrum 文章试用', bodySelector: SPECTRUM_BODY, viewSelector: null, tweetSelector: null,
   } : {
@@ -134,8 +134,8 @@
   let popupFrame = null;
   let inlinePicker = null;
   let quickPicker = null;
-  // A reading session belongs to the article URL, never its first paragraph.
-  // Paragraph identity still guards every individual lookup and selected range.
+  // A reading session belongs to the open page, never its first paragraph or
+  // tweet. Source identity still guards each lookup and selected phrase.
   let articleSession = null;
   let readingPress = null;
   let handledArticleTap = null;
@@ -725,6 +725,34 @@
       [data-loading], [data-loading]::before { animation: none !important; }
     }
   `.replace(/\.sheet\b/g, ':is(.sheet, .motion-echo)').replace(/\.overlay\b/g, ':is(.overlay, .motion-exit)');
+  style.textContent += `
+    /* One connected control, with its menu surfaces sharing the same material. */
+    .article-dock { height: 48px; gap: 0; max-width: calc(100vw - 28px); isolation: isolate; }
+    .launcher-core { position: relative; display: flex; align-items: stretch; height: 48px; max-width: calc(100vw - 28px); border-radius: 26px; pointer-events: auto; background: var(--launcher-paper); color: var(--launcher-ink); border: 1px solid var(--launcher-line); box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; }
+    .article-dock .launcher, .article-dock .article-menu { position: relative; left: auto; bottom: auto; min-height: 46px; height: 46px; background: transparent; background-image: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .article-dock .launcher { padding: 8px 13px; min-width: 104px; max-width: calc(100vw - 76px); border-radius: 25px 0 0 25px; }
+    .article-dock .article-menu { width: 44px; min-width: 44px; border-radius: 0 25px 25px 0; }
+    .article-dock .launcher::before, .article-dock .article-menu::before { display: none; }
+    .article-dock .article-menu::after { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--launcher-ink); opacity: .12; pointer-events: none; }
+    .article-dock .launcher:active, .article-dock .article-menu:active { transform: none; background: rgb(127 115 170 / 12%); }
+    .launcher-menu { position: absolute; left: 0; bottom: 60px; display: flex; flex-direction: column-reverse; gap: 10px; width: 190px; max-width: calc(100vw - 28px); pointer-events: none; }
+    .launcher-option { position: relative; display: flex; align-items: center; justify-content: flex-start; min-height: 48px; width: 100%; padding: 11px 19px; border-radius: 25px; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 550 15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; transform-origin: 24px 50%; box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; -webkit-tap-highlight-color: transparent; }
+    .launcher-menu[inert] .launcher-option { pointer-events: none; }
+    .launcher-option:active { background-color: var(--soft); }
+    .launcher-option:disabled { opacity: .55; cursor: default; }
+    .launcher-option:focus-visible, .article-dock button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+      .launcher-core, .launcher-option { background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: transparent; -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); }
+      .launcher-core::before, .launcher-option::before { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1px solid var(--glass-edge-shade); border-top-color: var(--glass-edge-light); border-left-color: var(--glass-edge-light); pointer-events: none; }
+      @media (min-resolution: 2dppx) { .launcher-core::before, .launcher-option::before { border-width: .5px; } }
+    }
+    @media (prefers-color-scheme: dark) { .launcher-core, .launcher-option { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; } }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .launcher-core, .launcher-option { background: var(--launcher-paper); border-color: var(--launcher-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+      .launcher-core::before, .launcher-option::before { display: none; }
+    }
+    @media (max-height: 430px) { .launcher-menu { gap: 6px; bottom: 54px; } .launcher-option { min-height: 44px; padding-block: 8px; } }
+  `;
   shadow.append(style);
   const markerLayer = el('div', 'markers');
   shadow.append(markerLayer);
@@ -753,14 +781,6 @@
     `;
     document.documentElement.append(highlightStyle);
   }
-  const triggerStyle = el('style');
-  triggerStyle.id = 'xenglish-control-motion';
-  triggerStyle.textContent = `
-    [data-xenglish-trigger] { transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .18s ease; -webkit-tap-highlight-color: transparent; }
-    [data-xenglish-trigger]:active { transform: scale(.94); background-color: rgb(155 136 188 / 12%) !important; transition-duration: .075s; }
-    @media (prefers-reduced-motion: reduce) { [data-xenglish-trigger] { transition: none; } [data-xenglish-trigger]:active { transform: none; } }
-  `;
-  document.documentElement.append(triggerStyle);
   const launcher = button('', activateLauncher, 'launcher');
   launcher.setAttribute('aria-label', '打开英文助读');
   launcher.append(el('span', 'launcher-mark', 'Aa'), el('span', '', '助读'));
@@ -772,12 +792,188 @@
   });
   launcher.addEventListener('pointercancel', () => { pressedLookup = null; });
   launcher.addEventListener('touchcancel', () => { pressedLookup = null; }, { passive: true });
-  const articleMenu = button('⋯', () => { pressedLookup = null; open(null, articleMenu); syncArticleEntry(); }, 'article-menu');
-  articleMenu.setAttribute('aria-label', '打开英文助读设置与控制');
-  articleMenu.hidden = true;
+  const articleMenu = button('⋯', () => { pressedLookup = null; setLauncherMenu(!launcherMenuOpen, { focus: true }); }, 'article-menu');
+  articleMenu.setAttribute('aria-label', '更多阅读操作');
+  articleMenu.setAttribute('aria-haspopup', 'menu');
+  articleMenu.setAttribute('aria-expanded', 'false');
   const articleDock = el('div', 'article-dock');
-  articleDock.append(launcher, articleMenu);
+  const launcherCore = el('div', 'launcher-core');
+  launcherCore.append(launcher, articleMenu);
+  const launcherMenu = el('div', 'launcher-menu');
+  launcherMenu.id = 'xenglish-launcher-menu';
+  launcherMenu.setAttribute('role', 'menu');
+  launcherMenu.setAttribute('aria-label', '阅读快捷操作');
+  launcherMenu.hidden = true; launcherMenu.inert = true;
+  articleMenu.setAttribute('aria-controls', launcherMenu.id);
+  const menuHome = button('阅读控制', () => { setLauncherMenu(false); open(null, articleMenu); }, 'launcher-option');
+  const menuSettings = button('设置', () => { setLauncherMenu(false); open(null, articleMenu); void showSettings(); }, 'launcher-option');
+  const menuAutomatic = button('暂停自动标记', async () => {
+    if (launcherAutoSaving) return;
+    launcherAutoSaving = true; menuAutomatic.disabled = true;
+    try {
+      await configReady;
+      if (configReadFailed) { setLauncherMenu(false); open(null, articleMenu); void showSettings(); return; }
+      const previous = config.automatic;
+      const resume = !previous || Boolean(autoPauseReason);
+      config.automatic = resume;
+      try { await GM.setValue(STORAGE_KEY, { ...config }); }
+      catch (_) {
+        config.automatic = previous; setLauncherMenu(false);
+        open(null, articleMenu); status('设置未能保存，请稍后再试。', true); return;
+      }
+      if (resume) autoPauseReason = '';
+      stopDwell(); discardStaleRequests();
+      // Storage may complete after the user has dismissed the menu and resumed
+      // interacting with the page. Do not take focus back from that interaction.
+      const restoreFocus = launcherMenuOpen && articleDock.contains(shadow.activeElement);
+      setLauncherMenu(false, { focus: restoreFocus }); updateHomeStatus(); considerCandidate();
+    } finally {
+      launcherAutoSaving = false;
+      syncLauncherMenuLabel();
+    }
+  }, 'launcher-option');
+  for (const option of [menuHome, menuSettings, menuAutomatic]) { option.setAttribute('role', 'menuitem'); launcherMenu.append(option); }
+  articleDock.append(launcherCore, launcherMenu);
   shadow.append(articleDock);
+  let launcherMenuOpen = false;
+  let launcherAnimations = [];
+  let launcherGesture = null;
+  let launcherIgnoreClickUntil = 0;
+  let launcherAutoSaving = false;
+  // The dock's menu owns a reversible shared timeline, separate from content
+  // feedback animations. Repeated taps reverse the current pose, never reset it.
+  function syncLauncherMenuLabel() {
+    menuAutomatic.textContent = !config.automatic || autoPauseReason ? '恢复自动标记' : '暂停自动标记';
+    menuAutomatic.disabled = launcherAutoSaving || configReadFailed || !platformEnabled();
+  }
+  function finishLauncherMenu() {
+    if (launcherMenuOpen) return;
+    for (const animation of launcherAnimations) animation.cancel();
+    launcherAnimations = [];
+    launcherMenu.hidden = true;
+    syncArticleEntry();
+  }
+  function setLauncherMenu(open, { immediate = false, focus = false } = {}) {
+    const changed = launcherMenuOpen !== open;
+    launcherMenuOpen = open;
+    launcherMenu.inert = !open;
+    launcherMenu.setAttribute('aria-hidden', String(!open));
+    articleMenu.setAttribute('aria-expanded', String(open));
+    articleDock.toggleAttribute('data-expanded', open);
+    if (open) {
+      pressedLookup = null; stopDwell(); syncLauncherMenuLabel();
+      launcherMenu.hidden = false; articleDock.hidden = false;
+    }
+    if (immediate || reducedMotion.matches || typeof launcherMenu.animate !== 'function') {
+      for (const animation of launcherAnimations) animation.cancel();
+      launcherAnimations = [];
+      launcherMenu.hidden = !open;
+      if (!open) syncArticleEntry();
+    } else if (changed) {
+      if (!launcherAnimations.length && open) {
+        const core = launcherCore.getBoundingClientRect();
+        const started = document.timeline.currentTime;
+        for (const [index, option] of [...launcherMenu.children].entries()) {
+          const rect = option.getBoundingClientRect();
+          const travel = core.top + core.height / 2 - (rect.top + rect.height / 2);
+          const frames = springSamples.map(({ offset }) => {
+            // Higher damping limits overshoot without clipping a spring curve.
+            // Every surface starts on this clock and reaches rest at 456 ms.
+            const damping = .8; const frequency = 10.8; const damped = .6;
+            const p = offset === 1 ? 1 : 1 - Math.exp(-damping * frequency * offset) *
+              (Math.cos(frequency * damped * offset) + damping / damped * Math.sin(frequency * damped * offset));
+            return { offset, opacity: Math.min(1, offset / .28), transform: `translateY(${travel * (1 - p)}px) scale(${.82 + .18 * p}, ${.62 + .38 * p})` };
+          });
+          const animation = option.animate(frames, { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
+          animation.id = 'xenglish-launcher-split'; animation.startTime = started;
+          launcherAnimations.push(animation);
+        }
+        const coreAnimation = launcherCore.animate(springSamples.map(({ offset }) => {
+          const pressure = Math.sin(Math.PI * offset) * Math.exp(-offset * 4);
+          return { offset, transform: `scale(${1 + .065 * pressure}, ${1 - .07 * pressure})` };
+        }), { duration: 456, easing: 'linear', fill: 'both' });
+        coreAnimation.id = 'xenglish-launcher-core'; coreAnimation.startTime = started;
+        launcherAnimations.push(coreAnimation);
+      } else if (launcherAnimations.length) {
+        for (const animation of launcherAnimations) {
+          // Set the sign synchronously before play(): a pending rate update on
+          // a finished animation can otherwise make WebKit seek back to zero.
+          const time = animation.currentTime;
+          animation.playbackRate = open ? 1 : -1.8;
+          animation.currentTime = time;
+          animation.play();
+        }
+      }
+      const tail = launcherAnimations[launcherAnimations.length - 1];
+      if (tail) tail.onfinish = finishLauncherMenu;
+      else if (!open) finishLauncherMenu();
+    }
+    if (focus) (open ? menuHome : articleMenu).focus({ preventScroll: true });
+    if (!open) { lastMotion = performance.now(); considerCandidate(); }
+  }
+  function cancelLauncherPress() {
+    if (!launcherGesture) return;
+    clearTimeout(launcherGesture.timer);
+    launcherGesture = null;
+  }
+  launcher.addEventListener('pointerdown', event => {
+    cancelLauncherPress();
+    if (event.button !== 0 || event.isPrimary === false) return;
+    launcherIgnoreClickUntil = 0;
+    const gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, fired: false };
+    gesture.timer = setTimeout(() => {
+      if (launcherGesture !== gesture || launcher.hidden) return;
+      gesture.fired = true; pressedLookup = null;
+      launcherIgnoreClickUntil = performance.now() + 1200;
+      setLauncherMenu(true);
+    }, 440);
+    launcherGesture = gesture;
+  });
+  document.addEventListener('pointermove', event => {
+    if (launcherGesture?.id === event.pointerId && Math.hypot(event.clientX - launcherGesture.x, event.clientY - launcherGesture.y) > 8) {
+      launcherIgnoreClickUntil = performance.now() + 700;
+      cancelLauncherPress(); pressedLookup = null;
+    }
+  }, { passive: true, capture: true });
+  document.addEventListener('pointerup', event => {
+    if (launcherGesture?.id !== event.pointerId) return;
+    if (launcherGesture.fired) launcherIgnoreClickUntil = performance.now() + 700;
+    cancelLauncherPress();
+  }, { passive: true, capture: true });
+  document.addEventListener('pointercancel', () => { cancelLauncherPress(); pressedLookup = null; }, { passive: true, capture: true });
+  launcher.addEventListener('contextmenu', event => event.preventDefault());
+  articleDock.addEventListener('keydown', event => {
+    if (event.key === 'Tab') {
+      // Touch focus can briefly leave the shadow root before its synthetic
+      // click. Only keyboard departure should close a menu on focus change.
+      setTimeout(() => { if (launcherMenuOpen && !articleDock.contains(shadow.activeElement)) setLauncherMenu(false); }, 0);
+      return;
+    }
+    if (event.key === 'Escape' && launcherMenuOpen) {
+      event.preventDefault(); event.stopPropagation(); setLauncherMenu(false, { focus: true }); return;
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault(); event.stopPropagation();
+      if (!launcherMenuOpen) { setLauncherMenu(true, { focus: true }); return; }
+      const items = [...launcherMenu.children].filter(node => !node.disabled);
+      const index = items.indexOf(shadow.activeElement);
+      items[(index + (event.key === 'ArrowUp' ? 1 : items.length - 1)) % items.length]?.focus({ preventScroll: true });
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!launcherMenuOpen || event.composedPath().includes(articleDock)) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    setLauncherMenu(false);
+  }, true);
+  document.addEventListener('touchstart', event => {
+    if (event.touches?.length > 1) { launcherIgnoreClickUntil = performance.now() + 700; cancelLauncherPress(); pressedLookup = null; }
+  }, { passive: true, capture: true });
+  document.addEventListener('touchcancel', () => { cancelLauncherPress(); pressedLookup = null; }, { passive: true, capture: true });
+  document.addEventListener('scroll', () => {
+    if (launcherGesture) launcherIgnoreClickUntil = performance.now() + 700;
+    cancelLauncherPress(); if (launcherMenuOpen) setLauncherMenu(false);
+  }, { passive: true, capture: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { cancelLauncherPress(); setLauncherMenu(false, { immediate: true }); } });
   const overlay = el('div', 'overlay');
   overlay.hidden = true;
   const sheet = el('section', 'sheet');
@@ -980,7 +1176,9 @@
       motion(overlay, [{ backgroundColor: 'transparent' }, { backgroundColor: getComputedStyle(overlay).backgroundColor }], { duration: 260 }, 'backdrop');
     }
   }
-  reducedMotion.addEventListener?.('change', () => { if (reducedMotion.matches) stopAllMotions(); });
+  reducedMotion.addEventListener?.('change', () => {
+    if (reducedMotion.matches) { stopAllMotions(); setLauncherMenu(launcherMenuOpen, { immediate: true }); }
+  });
   reveal(launcher, 'launcher');
 
   // iOS keeps the layout viewport tall when its keyboard opens. Follow the visible
@@ -1083,13 +1281,13 @@
     if (tweet.node) {
       const fresh = refreshSource(tweet);
       if (!fresh || fresh.node !== tweet.node || fresh.text !== tweet.text) {
-        if (tweet.kind === 'article' && articleSessionActive()) continueArticlePicking();
+        if (articleSessionActive()) continueArticlePicking();
         else close({ restoreFocus: false });
         return;
       }
       const range = occurrenceRange(tweet, item);
       if (!range) {
-        if (tweet.kind === 'article' && articleSessionActive()) continueArticlePicking();
+        if (articleSessionActive()) continueArticlePicking();
         else close({ restoreFocus: false });
         return;
       }
@@ -1229,6 +1427,7 @@
   }, true);
 
   function open(tweet, trigger) {
+    cancelLauncherPress(); setLauncherMenu(false);
     cancelRequest();
     selected = tweet;
     returnFocus = trigger;
@@ -1283,6 +1482,7 @@
   }
 
   function updateHomeStatus() {
+    syncLauncherMenuLabel();
     const wasPaused = launcher.hasAttribute('data-paused');
     if (!platformEnabled() || autoPauseReason || !config.automatic || automaticBudgetReached() || usageStorageIssue) launcher.setAttribute('data-paused', 'true');
     else launcher.removeAttribute('data-paused');
@@ -1296,7 +1496,7 @@
     const dwell = automaticDwellMs() / 1000;
     if (hint) textFeedback(hint, !articleCount && !detectedCount ? '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
     const readingHint = body.querySelector('.reading-hint');
-    if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点推文旁的「选词」，或长按正文后点「查词」。');
+    if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点左下角「选词」后直接点原文，滚动后可继续选。');
     const diagnostics = body.querySelector('.diagnostics');
     if (diagnostics) textFeedback(diagnostics, diagnosticText());
     const pilotToggle = body.querySelector('[data-spectrum-toggle]');
@@ -1333,7 +1533,7 @@
     detection.append(count, hint);
     const actions = el('div', 'actions');
     const resume = button(longformSources.length ? '在原文选词' : '返回阅读', () => {
-      const articleSource = getReadingArticleSource();
+      const articleSource = getReadingSource();
       if (articleSource) { open(articleSource, launcher); syncArticleEntry(); }
       else close();
     }, 'button primary');
@@ -2224,7 +2424,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const turn = revision;
     currentView = 'word';
     isOpen = true;
-    if (tweet.kind === 'article') articleSession = { url: tweet.url, mode: 'quick', source: tweet };
+    // A recommendation opens a single contextual card. Explicit manual picking
+    // continues across the feed; merely inspecting an automatic mark must not
+    // turn off future automatic reading after that card scrolls offscreen.
+    if (tweet.kind === 'article' || articleSessionActive()) beginReadingSession(tweet, 'quick');
     else articleSession = null;
     wordAnchor = { tweet, item, point, line: null };
     panelMode(true);
@@ -2357,9 +2560,19 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return { kind: 'tweet', text, url, node: textNode, article, container: article };
   }
 
+  function spectrumTitle(root) {
+    // Spectrum renders its headline and body in separate article fragments
+    // with the same editorial id. Never borrow a nearby recommendation title.
+    const id = root.closest('article[elid]')?.getAttribute('elid');
+    if (!id) return null;
+    return [...document.querySelectorAll('article[elid] h1.widget__headline')].find(node =>
+      node.closest('article')?.getAttribute('elid') === id && !node.closest(SPECTRUM_EXCLUDED)) || null;
+  }
+
   function articleBlockAllowed(node, root) {
     if (platform.id === 'spectrum') {
       if (!root.matches(SPECTRUM_BODY) || node.closest(SPECTRUM_EXCLUDED)) return false;
+      if (!root.contains(node) && spectrumTitle(root) !== node) return false;
       // Never reveal or extract hidden/gated DOM. Ancestors matter as well as
       // the paragraph itself; snapshotText only sees descendants.
       for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
@@ -2397,14 +2610,15 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       // must not reappear as one big source after its own text was filtered.
       const leaves = candidates.filter(node => !blocks.some(other => other !== node && node.contains(other)));
       const view = platform.id === 'spectrum' ? root : root.closest(LONGFORM_VIEW) || (root.matches('.x-article-body') ? root.closest('article') : null) || root;
-      const titleNode = view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
-      if (titleNode && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
+      const titleNode = platform.id === 'spectrum' ? spectrumTitle(root) : view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
+      if (titleNode && (platform.id !== 'spectrum' || articleBlockAllowed(titleNode, root)) && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
       for (const node of leaves) {
         const text = snapshotText(node).text;
         if (!/[a-zA-Z]/.test(text)) continue;
         const heading = node === titleNode || node.matches('h1,h2,h3,h4,[role="heading"]') ||
           Boolean(node.querySelector('h1,h2,h3,h4,[role="heading"]')) || /longform-header/.test(node.className);
-        const source = { kind: 'article', node, text, container: root, scope: view, article: node, isTitle: node === titleNode,
+        const scope = platform.id === 'spectrum' && node === titleNode ? node.closest('article') : view;
+        const source = { kind: 'article', node, text, container: root, scope, article: node, isTitle: node === titleNode,
           url: location.origin + location.pathname, blockIndex: sources.length, heading, autoEligible: !heading };
         sources.push(source); nodes.set(node, source);
       }
@@ -2424,7 +2638,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       source.url !== location.origin + location.pathname) return null;
     const scope = source.scope || source.container;
     if (!scope.contains(source.node) || (!source.isTitle && !source.container.contains(source.node)) ||
-      !articleBlockAllowed(source.node, scope)) return null;
+      !articleBlockAllowed(source.node, platform.id === 'spectrum' ? source.container : scope)) return null;
     const text = snapshotText(source.node).text;
     return /[a-zA-Z]/.test(text) ? { ...live, text } : null;
   }
@@ -2450,20 +2664,40 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return visible.sort((a, b) => a.distance - b.distance).map(entry => entry.source);
   }
 
-  function getReadingArticleSource() {
-    const visible = visibleArticleSources();
-    const source = visible.find(item => !item.heading) || visible[0];
-    return source ? refreshSource(source) : null;
+  function readingPageId() { return location.origin + location.pathname + location.search; }
+
+  function readingKind(source) { return source.kind === 'article' ? 'article' : 'feed'; }
+
+  function visibleReadingSources(kind = null) {
+    if (kind === 'article') return visibleArticleSources();
+    const visible = [];
+    for (const source of posts) {
+      if (kind && readingKind(source) !== kind) continue;
+      const bounds = visiblePost(source);
+      if (!bounds) continue;
+      const distance = Math.abs((bounds.top + bounds.bottom) / 2 - (bounds.view.top + bounds.view.bottom) / 2);
+      visible.push({ source, distance });
+    }
+    return visible.sort((a, b) => a.distance - b.distance).map(entry => entry.source);
+  }
+
+  function getReadingSource(kind = null) {
+    const visible = visibleReadingSources(kind).map(refreshSource).filter(Boolean);
+    return visible.find(source => !source.heading) || visible[0] || null;
+  }
+
+  function beginReadingSession(source, mode) {
+    articleSession = { kind: readingKind(source), url: readingPageId(), mode, source };
   }
 
   function articleSessionActive() {
-    return Boolean(isOpen && articleSession && articleSession.url === location.origin + location.pathname &&
+    return Boolean(isOpen && articleSession && articleSession.url === readingPageId() &&
       (currentView === 'inline-picker' || currentView === 'word'));
   }
 
   function continueArticlePicking() {
     if (!articleSessionActive()) { close({ restoreFocus: false }); return; }
-    renderInlinePicker(getReadingArticleSource() || articleSession.source, articleSession.mode);
+    renderInlinePicker(getReadingSource(articleSession.kind) || articleSession.source, articleSession.mode);
   }
 
   function snapshotText(root) {
@@ -2561,16 +2795,19 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function syncArticleEntry() {
-    const articleSource = getReadingArticleSource();
-    const articleMode = Boolean(articleSource);
+    const source = getReadingSource();
+    const articleMode = source?.kind === 'article';
     const reading = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
     const term = nativeLookup?.item.term;
     const active = articleSessionActive();
-    const nextEntry = term ? `selection:${term}` : active ? 'article-active' : articleMode ? 'article' : 'home';
-    const changed = (launcher.getAttribute('data-xenglish-entry') || 'home') !== nextEntry;
+    const needsEnable = platform.id === 'spectrum' && !platformEnabled();
+    const nextEntry = term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : articleMode ? 'article' : 'feed';
+    const changed = launcher.getAttribute('data-xenglish-entry') !== nextEntry;
     launcher.hidden = !reading;
+    launcherCore.hidden = !reading;
+    articleDock.hidden = !reading && launcherMenu.hidden;
     articleDock.toggleAttribute('data-article', articleMode);
-    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : active ? '继续文章选词' : articleMode ? '在文章原文中选词' : '打开英文助读');
+    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : needsEnable ? '启用 IEEE Spectrum 助读' : active ? '继续原文选词' : articleMode ? '在文章原文中选词' : '在原文中选词');
     if (changed) {
       launcher.setAttribute('data-xenglish-entry', nextEntry);
       if (term) {
@@ -2578,14 +2815,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         launcher.replaceChildren(el('span', '', '查词'), el('span', 'launcher-selection', `· ${term}`));
       } else {
         launcher.removeAttribute('data-xenglish-selection');
-        launcher.replaceChildren(el('span', 'launcher-mark', 'Aa'), el('span', '', active ? '选词中' : articleMode ? '选词' : '助读'));
+        launcher.replaceChildren(el('span', 'launcher-mark', 'Aa'), el('span', '', needsEnable ? '启用助读' : active ? '选词中' : '选词'));
       }
-      reveal(launcher, 'feedback');
+      if (!launcherMenuOpen && !launcherAnimations.length) reveal(launcher, 'feedback');
     }
-    const wasHidden = articleMenu.hidden;
-    articleMenu.hidden = !reading || !articleMode || Boolean(term);
-    if (wasHidden && !articleMenu.hidden) reveal(articleMenu, 'launcher');
-    return articleSource;
+    articleMenu.hidden = !reading;
+    return source;
   }
 
   function updateNativeSelection() {
@@ -2594,13 +2829,15 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function activateLauncher() {
+    if (performance.now() < launcherIgnoreClickUntil) { launcherIgnoreClickUntil = 0; pressedLookup = null; return; }
+    setLauncherMenu(false);
     const pressed = pressedLookup && performance.now() - pressedLookup.at < 1500 ? pressedLookup.lookup : null;
     const lookup = pressed || nativeLookup;
     pressedLookup = null;
     if (!lookup || !freshLookup(lookup)) {
       updateNativeSelection();
       if (articleSessionActive()) { continueArticlePicking(); return; }
-      const articleSource = getReadingArticleSource();
+      const articleSource = getReadingSource();
       open(articleSource, launcher);
       syncArticleEntry();
       return;
@@ -2682,7 +2919,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     title.textContent = rangeMode ? '选词组' : '原文查词';
     textFeedback(state.hint, rangeMode
       ? (!state.chosen ? (state.tweet.kind === 'article' ? '在同一段原文点两个词，选中它们之间的词组。' : '在原文点两个词，选中它们之间的词组。') : state.anchor === state.endpoint ? (state.tweet.kind === 'article' ? '再点同一段里的另一个词，连成词组。' : '再点另一个词，连成词组。') : '点外侧扩选，点选区内缩选。')
-      : state.tweet.kind === 'article' ? '点可见段落里的词；滚动后可以继续选。' : '点原文里的词，直接查看释义。');
+      : state.tweet.kind === 'article' ? '点可见段落里的词；滚动后可以继续选。' : '点任意推文里的词；滚动或换推文后可以继续选。');
     state.summary.hidden = !rangeMode;
     textFeedback(state.summary, state.chosen ? state.tweet.text.slice(state.chosen.start, state.chosen.end) : '还没有选词');
     state.confirm.hidden = !rangeMode;
@@ -2697,7 +2934,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function chooseInlineToken(state, token) {
     if (inlinePicker !== state && inlinePicker?.mode === 'range' &&
       articlePickers.get(state.tweet.node) === state && freshInlinePicker(state)) {
-      // Tapping another paragraph starts a new phrase in the same mode.
+      // Tapping another source starts a new phrase in the same mode.
       renderInlinePicker(state.tweet, 'range', token); return;
     }
     if (inlinePicker !== state || !freshInlinePicker(state)) {
@@ -2728,15 +2965,14 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   function renderInlinePicker(tweet, mode = 'quick', seed = null) {
     const fresh = refreshSource(tweet);
     if (!fresh || fresh.node !== tweet.node || fresh.text !== tweet.text) {
-      if (tweet.kind !== 'article' || !articleSessionActive()) { close({ restoreFocus: false }); return; }
-      tweet = getReadingArticleSource() || tweet;
+      if (!articleSessionActive()) { close({ restoreFocus: false }); return; }
+      tweet = getReadingSource(articleSession.kind) || tweet;
       seed = null;
     }
     stopAllMotions();
     cancelRequest();
     selected = tweet; currentView = 'inline-picker'; isOpen = true;
-    if (tweet.kind === 'article') articleSession = { url: tweet.url, mode, source: tweet };
-    else articleSession = null;
+    beginReadingSession(tweet, mode);
     restorePageScroll(); stopDwell(); wordAnchor = null; quickPicker = null;
     articlePickers.clear();
     if (popupFrame) cancelAnimationFrame(popupFrame);
@@ -2769,7 +3005,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     }, 'button primary');
     state.confirm.disabled = true;
     state.modeToggle = button('选词组', () => {
-      const source = tweet.kind === 'article' && state.mode === 'quick' ? getReadingArticleSource() || tweet : tweet;
+      const source = state.mode === 'quick' ? getReadingSource(articleSession?.kind) || tweet : tweet;
       renderInlinePicker(source, state.mode === 'quick' ? 'range' : 'quick');
     }, 'button quiet');
     state.reset = button('重选', () => resetInlinePicker(state), 'button quiet');
@@ -2785,8 +3021,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   async function analyzeInlinePicker() {
-    if (inlinePicker?.tweet.kind === 'article' && inlinePicker.mode === 'quick') {
-      const source = getReadingArticleSource();
+    if (inlinePicker?.mode === 'quick') {
+      const source = getReadingSource(articleSession?.kind);
       if (!source) { inlineNotice(inlinePicker, '滚动到正文后，再检查这一段的词汇。'); return; }
       if (source && source.node !== inlinePicker.tweet.node) renderInlinePicker(source);
     }
@@ -2806,7 +3042,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       const result = await model('select', { tweet: state.tweet.text },
         { valid: () => isOpen && turn === revision && freshInlinePicker(state) });
       if (!isOpen || inlinePicker !== state || turn !== revision) return;
-      if (!freshInlinePicker(state)) { close({ restoreFocus: false }); return; }
+      if (!freshInlinePicker(state)) { if (articleSessionActive()) continueArticlePicking(); else close({ restoreFocus: false }); return; }
       state.anchor = null; state.chosen = null; state.confirm.disabled = true;
       state.recommendations = result.items;
       state.summary.hidden = false; state.reset.hidden = false;
@@ -3060,7 +3296,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (articleSession && !articleSessionActive()) { close({ restoreFocus: false }); return; }
       if (currentView === 'inline-picker' && isOpen && !freshInlinePicker()) {
         if (!articleSessionActive()) { close({ restoreFocus: false }); return; }
-        // A replaced paragraph retires just its selection, not article mode.
+        // A replaced paragraph or tweet retires its selection, not the session.
         if (inlinePicker.chosen || inlinePicker.recommendations || inlinePicker.pending) {
           cancelRequest();
           Object.assign(inlinePicker, { chosen: null, anchor: null, endpoint: null, recommendations: null, pending: false });
@@ -3137,12 +3373,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function paintReadingPicker(wanted, state) {
-    if (state.tweet.kind !== 'article') {
+    if (!articleSessionActive()) {
       articlePickers.clear(); paintInlinePicker(wanted, state); return;
     }
-    // Every visible paragraph is selectable. Off-screen paragraphs need no
-    // token map or word rectangles; model requests remain per deliberate tap.
-    const sources = visibleArticleSources().filter(source => source.url === state.tweet.url);
+    // Every visible source in this reading session is selectable. Off-screen
+    // tweets/paragraphs need no token map; requests remain per deliberate tap.
+    const sources = visibleReadingSources(articleSession?.kind || readingKind(state.tweet));
     const retained = new Set();
     for (const old of sources) {
       const source = refreshSource(old);
@@ -3162,6 +3398,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function automaticAllowed() {
+    if (launcherMenuOpen) return false;
     if (articleSessionActive()) return false;
     const focused = document.activeElement;
     const readingFeed = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
@@ -3255,24 +3492,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
 
   function scan() {
     if (!host.isConnected) document.documentElement.append(host);
-    if (!triggerStyle.isConnected) document.documentElement.append(triggerStyle);
     if (highlightStyle && !highlightStyle.isConnected) document.documentElement.append(highlightStyle);
     longformSources = readArticleSources();
     const fresh = [...longformSources];
     for (const article of platform.tweetSelector ? document.querySelectorAll(platform.tweetSelector) : []) {
       const tweet = readTweet(article);
-      const existing = [...article.querySelectorAll('[data-xenglish-trigger]')].filter(node => node.closest(ARTICLE) === article);
-      if (!tweet) { existing.forEach(node => node.remove()); continue; }
-      fresh.push({ ...tweet, article });
-      let trigger = existing.shift(); existing.forEach(node => node.remove());
-      if (!trigger) {
-        trigger = el('button', '', '选词');
-        trigger.type = 'button';
-        trigger.setAttribute('data-xenglish-trigger', '');
-        trigger.setAttribute('aria-label', '选词');
-        trigger.style.cssText = 'appearance:none;-webkit-appearance:none;display:block;position:relative;z-index:1;min-height:44px;min-width:60px;margin:4px 0;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:#81748d;font:500 12px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer;touch-action:manipulation;';
-      }
-      if (tweet.node.nextElementSibling !== trigger) tweet.node.after(trigger);
+      if (tweet) fresh.push({ ...tweet, article });
     }
     posts = fresh;
     discardStaleRequests();
@@ -3297,7 +3522,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       // React may have just replaced a paragraph before the delayed scan.
       scan(); source = sourceForNode(element);
     }
-    if (source?.kind !== 'article' || source.url !== articleSession.url || source.text.length > MAX_TEXT) return false;
+    if (!source || readingKind(source) !== articleSession.kind || source.text.length > MAX_TEXT) return false;
     const bounds = visiblePost(source);
     if (!bounds || x < bounds.view.left || x > bounds.view.right || y < bounds.view.top || y > bounds.view.bottom) return false;
     const snapshot = snapshotText(source.node);
@@ -3335,18 +3560,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
           if (!path.includes(host) && pickArticleAtPoint(event.clientX, event.clientY, event.target)) {
             event.preventDefault(); event.stopImmediatePropagation(); return;
           }
-          // Blank space, an image, or a missed glyph never ends article mode.
+          // Blank space, an image, or a missed glyph never ends reading mode.
           // Native links keep working; a URL change retires the session.
         } else close({ restoreFocus: false });
       }
     }
-    const trigger = event.target instanceof Element ? event.target.closest('[data-xenglish-trigger]') : null;
-    if (!trigger) return;
-    const article = trigger.closest(ARTICLE);
-    const tweet = article && readTweet(article);
-    if (!tweet) return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    open(tweet, trigger);
   }, true);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && isOpen && (currentView === 'word' || currentView === 'inline-picker') && !event.composedPath().includes(host)) {

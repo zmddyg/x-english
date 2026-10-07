@@ -1,10 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { mount, dialog, MANUAL_CONFIG, CONFIG_KEY, requestCount } = require('./helpers');
+const { mount, dialog, launcher, MANUAL_CONFIG, CONFIG_KEY, requestCount } = require('./helpers');
 const fixture = fs.readFileSync(path.join(__dirname, 'spectrum-fixture.html'), 'utf8');
 const url = 'https://spectrum.ieee.org/reading-pilot';
-const entry = page => page.getByRole('button', { name: '在文章原文中选词', exact: true });
+const entry = launcher;
 
 test('failed config reads cannot overwrite saved credentials through the pilot toggle', async ({ page }) => {
   const saved = { ...MANUAL_CONFIG, spectrumEnabled: true, apiKey: 'test-existing-key', serviceProfiles: {} };

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { CONFIG_KEY, MANUAL_CONFIG, recommendationTerms, pickWord, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, openSettings, inject, trigger, analyzeTweet, dialog, termButton, requestCount, requests, close } = require('./helpers');
+const { CONFIG_KEY, MANUAL_CONFIG, recommendationTerms, pickWord, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, openSettings, openHome, inject, launcher, enterPicking, analyzeTweet, dialog, termButton, requestCount, requests, close } = require('./helpers');
 const waitForRequests = (page, count) => expect.poll(() => requestCount(page)).toBe(count);
 
 async function openWord(page) {
@@ -8,21 +8,26 @@ async function openWord(page) {
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
 }
 
-test('injects once per tweet, handles added posts, and respects paused automatic marking', async ({ page }) => {
+test('injects one shared entry, handles added posts, and respects paused automatic marking', async ({ page }) => {
   await mount(page);
-  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(2);
+  await expect(page.locator('#xenglish-root')).toHaveCount(1);
+  await expect(launcher(page)).toBeVisible();
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
   await page.evaluate(() => {
     const article = document.querySelector('#tweet-a').cloneNode(true);
     article.id = 'tweet-c';
-    article.querySelectorAll('[data-xenglish-trigger]').forEach(button => button.remove());
     article.querySelector('[data-testid="tweetText"]').textContent = 'Practice makes progress, even when it feels slow.';
-    document.querySelector('main').append(article);
+    document.querySelector('main .filler').before(article);
   });
-  await expect(trigger(page, 'tweet-c')).toHaveCount(1);
   await inject(page);
   await page.locator('#tweet-a').evaluate(el => el.setAttribute('data-scan-trigger', 'changed'));
-  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(3);
+  await expect(page.locator('#xenglish-root')).toHaveCount(1);
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
   expect(await requestCount(page)).toBe(0);
+  await enterPicking(page, 'tweet-c');
+  await pickWord(page, 'Practice').tap();
+  await expect(dialog(page).getByRole('heading', { name: 'Practice', exact: true })).toBeVisible();
+  expect((await requests(page))[0].input).toMatchObject({ task: 'define', tweet: 'Practice makes progress, even when it feels slow.', term: 'Practice' });
 });
 
 test('selection has no compulsory lesson; definition and same-sense example are separate opt-in calls', async ({ page }) => {
@@ -164,7 +169,7 @@ test('opening settings prevents a late definition from replacing the settings fo
   await termButton(page).click();
   await waitForRequests(page, 2);
   await close(page);
-  await page.getByRole('button', { name: '打开英文助读', exact: true }).click();
+  await openHome(page);
   await openSettings(page);
   await expect(page.getByLabel('API 地址', { exact: true })).toBeVisible();
   await page.evaluate(() => window.__gm.respond(1));

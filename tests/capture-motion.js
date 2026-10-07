@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { chromium, webkit, devices, expect } = require('@playwright/test');
-const { mount, dialog, DEFAULT_CONFIG, MANUAL_CONFIG, DEFINITION, EXAMPLE, launcher, close, trigger, termButton } = require('./helpers');
+const { mount, dialog, DEFAULT_CONFIG, MANUAL_CONFIG, DEFINITION, EXAMPLE, launcher, close, enterPicking, termButton, openHome } = require('./helpers');
 
 const destination = path.join(__dirname, '..', 'artifacts');
 const temporary = path.join(destination, '.motion-recording');
@@ -65,7 +65,7 @@ async function captureOpeningMotion(browser, renderer) {
   await launcher(page).waitFor();
   const at = timeline(page);
   await at(500);
-  await launcher(page).tap();
+  await openHome(page);
   await at(1700);
   const disclosure = dialog(page).getByText('本机今日用量', { exact: true });
   await disclosure.tap();
@@ -81,7 +81,7 @@ async function captureOpeningMotion(browser, renderer) {
   await at(7100);
   await close(page);
   await at(8000);
-  await trigger(page).tap();
+  await enterPicking(page);
   await at(9000);
   await page.getByRole('button', { name: '选择 contrition', exact: true }).first().tap();
   // Simulate a short network response time so the real pending state is visible.

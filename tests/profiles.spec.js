@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { CONFIG_KEY, SELECTION, recommendationTerms, mount, openSettings, trigger, analyzeTweet, dialog, termButton, requests, requestCount, close } = require('./helpers');
+const { CONFIG_KEY, SELECTION, recommendationTerms, mount, openSettings, analyzeTweet, dialog, termButton, requests, requestCount, close } = require('./helpers');
 
 const richText = 'Her perspicacious rejoinder exposed his equivocation and punctured the prevailing complacency.';
 const richItems = ['perspicacious', 'rejoinder', 'equivocation', 'complacency'].map((term, index) => ({
@@ -32,8 +32,8 @@ test('longer substantive text can retain more worthwhile candidates than a short
   await mount(page, { beforeInject: replaceText(context), responses: { select: { items } } });
   await analyzeTweet(page);
   await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('标出 6 处值得留意的表达');
-  // The per-post entry is below this long text. Return to its opening lines
-  // before inspecting overlays, which intentionally only cover visible words.
+  // Analysis starts from the text's center. Return to its opening lines before
+  // inspecting overlays, which intentionally only cover visible words.
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect.poll(async () => (await recommendationTerms(page)).length).toBe(6);
   expect(await requestCount(page)).toBe(1);

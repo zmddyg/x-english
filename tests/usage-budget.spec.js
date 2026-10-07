@@ -2,8 +2,8 @@ const { test, expect } = require('@playwright/test');
 const {
   CONFIG_KEY, DEFAULT_CONFIG, MANUAL_CONFIG, DEFINITION, mount, inject,
   analyzeTweet, dialog, launcher, openSettings, requestCount, requests,
-  close, selectText, scrollPage
-} = require('./helpers');
+  close, selectText, scrollPage, openHome
+ } = require('./helpers');
 
 const USAGE_KEY = 'xenglish.usage.v1';
 const TODAY = '2026-10-05';
@@ -185,7 +185,7 @@ for (const operation of ['getValue', 'setValue']) {
 
 test('automatic pace and budget settings persist without a setup or validation request', async ({ page }) => {
   await metered(page, { config: MANUAL_CONFIG });
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   await page.getByLabel('自动标记节奏', { exact: true }).selectOption('saving');
   await page.getByLabel('每日自动标记上限', { exact: true }).selectOption('50');
@@ -194,7 +194,7 @@ test('automatic pace and budget settings persist without a setup or validation r
   expect(await requestCount(page)).toBe(0);
   await page.reload();
   await inject(page);
-  await launcher(page).tap();
+  await openHome(page);
   await openSettings(page);
   await expect(page.getByLabel('自动标记节奏', { exact: true })).toHaveValue('saving');
   await expect(page.getByLabel('每日自动标记上限', { exact: true })).toHaveValue('50');

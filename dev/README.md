@@ -12,7 +12,8 @@ article fixtures in `tests/`. Edit that script and save: the preview reloads whe
 its modification time changes. Disable auto-refresh to inspect an in-progress
 animation. The separate dev toolbar never ships inside the userscript.
 
-Available states: word/phrase cards, automatic recommendations, article
+Available states: word/phrase cards, automatic recommendations, the reversible
+reading menu (`scene=launcher`), article
 selection, article word card, home/settings, loading, HTTP 429, and an unknown
 meaning. Switch between 320/390/430 px, light/dark/system, and simulated reduced
 motion. “Complete waiting” resolves the loading state's held mock responses;

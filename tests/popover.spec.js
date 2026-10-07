@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, trigger, dialog, launcher, selectText, requests, requestCount, close, openSettings, gestureScroll, scrollPage } = require('./helpers');
+const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, enterPicking, dialog, launcher, selectText, requests, requestCount, close, openSettings, gestureScroll, scrollPage } = require('./helpers');
 
 const lookup = (page, term) => page.getByRole('button', { name: `查询选中的 ${term}`, exact: true });
 async function openFromSelection(page, term = 'apology') {
@@ -233,7 +233,7 @@ test('direct popover settings use a modal sheet while phrase selection returns t
 
 test('tapping a word on the original text replaces its toolbar with an anchored popup', async ({ page }) => {
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'false');
   await page.getByRole('button', { name: '选择 apology', exact: true }).tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();

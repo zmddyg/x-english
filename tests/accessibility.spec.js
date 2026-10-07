@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { mount, launcher, dialog, trigger, pickWord, openSettings, close, requestCount } = require('./helpers');
+const { mount, launcherMenu, dialog, enterPicking, pickWord, openSettings, close, requestCount, openHome } = require('./helpers');
 
 test('opening settings keeps keyboard focus in the modal without opening the software keyboard', async ({ page }) => {
   // The first WebKit worker can spend ~9s creating its page on CI. Keep
@@ -7,7 +7,7 @@ test('opening settings keeps keyboard focus in the modal without opening the sof
   test.setTimeout(45_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page);
-  await launcher(page).click();
+  await openHome(page);
   const settings = dialog(page).getByRole('button', { name: '设置', exact: true });
   await settings.focus();
   await page.keyboard.press('Enter');
@@ -29,7 +29,7 @@ test('the control modal isolates the page and restores page focus on close', asy
   // the normal assertion limits; allow cold startup within the total budget.
   test.setTimeout(45_000);
   await mount(page);
-  await launcher(page).click();
+  await openHome(page);
   expect(await page.evaluate(() => document.body.inert)).toBe(true);
   const focusedPageLink = await page.locator('#tweet-a a').evaluate(link => {
     link.focus();
@@ -38,31 +38,32 @@ test('the control modal isolates the page and restores page focus on close', asy
   expect(focusedPageLink).toBe(false);
   await close(page);
   expect(await page.evaluate(() => document.body.inert)).toBe(false);
-  await expect(launcher(page)).toBeFocused();
+  await expect(launcherMenu(page)).toBeFocused();
   await page.locator('#tweet-a a').focus();
   await expect(page.locator('#tweet-a a')).toBeFocused();
 });
 
 test('returning from settings to original-text selection removes modal isolation', async ({ page }) => {
   await mount(page);
-  await trigger(page).click();
-  await pickWord(page, 'apology').click();
+  await enterPicking(page);
+  // Keep word activation on the same touch input as the mobile entry.
+  await pickWord(page, 'apology').tap();
   await expect(dialog(page).locator('.entry-definition')).toBeVisible();
   await openSettings(page);
   expect(await page.evaluate(() => document.body.inert)).toBe(true);
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'false');
   expect(await page.evaluate(() => document.body.inert)).toBe(false);
-  await pickWord(page, 'sounded').click();
+  await pickWord(page, 'sounded').tap();
   await expect(dialog(page).getByRole('heading', { name: 'sounded', exact: true })).toBeVisible();
 });
 
 test('closing a modal preserves a page inert state that already existed', async ({ page }) => {
   await mount(page, { beforeInject: page => page.evaluate(() => { document.body.inert = true; }) });
-  await launcher(page).click();
+  await openHome(page);
   await close(page);
   expect(await page.evaluate(() => document.body.inert)).toBe(true);
-  await expect(launcher(page)).toBeFocused();
+  await expect(launcherMenu(page)).toBeFocused();
 });
 
 for (const replacementInert of [false, true]) {
@@ -71,7 +72,7 @@ for (const replacementInert of [false, true]) {
       document.body.inert = inert;
       document.body.style.overflow = 'auto';
     }, !replacementInert) });
-    await launcher(page).click();
+    await openHome(page);
     await openSettings(page);
     await page.getByLabel('API Key', { exact: true }).fill('draft-survives-body-replacement');
     await page.evaluate(inert => {

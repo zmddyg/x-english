@@ -1,6 +1,6 @@
 {
   "name": "x-english-userscript",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "private": true,
   "description": "Personal iPhone Safari userscript for studying English while reading X.",
   "scripts": {
@@ -9,14 +9,15 @@
     "test:webkit": "playwright test --project=iphone-webkit",
     "test:report": "playwright show-report",
     "dev": "node dev/server.js",
-    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/accessibility.spec.js tests/visual-refinement.spec.js tests/typography.spec.js",
+    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/accessibility.spec.js tests/visual-refinement.spec.js tests/typography.spec.js tests/launcher.spec.js",
     "preview": "node tests/capture-spring.js",
     "preview:glass": "node tests/capture-glass.js",
     "preview:review": "node tests/capture-review.js",
     "preview:edge": "node tests/capture-glass-edge.js",
     "preview:iphone": "node tests/capture-iphone-glass.js",
     "test:queue": "node --test tests/request-queue-unit.cjs",
-    "preview:spectrum": "node tests/capture-spectrum.js"
+    "preview:spectrum": "node tests/capture-spectrum.js",
+    "preview:launcher": "node tests/capture-launcher.js"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"

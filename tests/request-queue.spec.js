@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const {
   MANUAL_CONFIG, DEFAULT_CONFIG, DEFINITION, EXAMPLE, mount, dialog, close,
-  selectText, requestCount, requests, pickWord, openSettings, scrollPage
+  selectText, requestCount, requests, pickWord, openSettings, scrollPage, openHome
 } = require('./helpers');
 
 const NOW = new Date('2026-10-06T12:00:00Z');
@@ -369,12 +369,12 @@ test('resuming automatic marking during backoff stays blocked and never retries 
   await mountQueue(page, { config: DEFAULT_CONFIG });
   await advance(page, 1700);
   await reject(page, 0, { status: 429, responseHeaders: 'Retry-After: 10\r\n', responseText: '{"error":{"message":"rate limit"}}' });
-  await page.getByRole('button', { name: '打开英文助读', exact: true }).tap();
+  await openHome(page);
   await dialog(page).getByRole('button', { name: '恢复自动标记', exact: true }).tap();
   await close(page);
   await advance(page, 2000);
   expect(await requestCount(page)).toBe(1);
-  await page.getByRole('button', { name: '打开英文助读', exact: true }).tap();
+  await openHome(page);
   await expect(dialog(page).locator('[data-auto-state]')).toContainText(/自动标记已暂停：脚本还会等待 \d+ 秒/);
   await expect(dialog(page).locator('[data-auto-state]')).toContainText('主动查词和手动重试仍可使用');
   await expect(dialog(page).locator('[data-auto-state]')).not.toContainText('服务正在冷却');

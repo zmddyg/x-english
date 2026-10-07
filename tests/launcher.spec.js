@@ -1,0 +1,345 @@
+const { test, expect } = require('@playwright/test');
+const {
+  CONFIG_KEY, DEFAULT_CONFIG, mount, launcher, launcherMenu,
+  dialog, close, pickWord, requestCount
+} = require('./helpers');
+
+const menu = page => page.getByRole('menu', { name: '阅读快捷操作' });
+const item = (page, name) => page.getByRole('menuitem', { name, exact: true });
+const host = page => page.locator('#xenglish-root');
+
+async function ready(page, options = {}) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await mount(page, options);
+  await expect(launcher(page)).toBeVisible();
+}
+
+async function settleMenu(page) {
+  await host(page).evaluate(async node => {
+    const animations = [...node.shadowRoot.querySelectorAll('.launcher-core, .launcher-option')]
+      .flatMap(surface => surface.getAnimations()).filter(animation => animation.id.startsWith('xenglish-launcher-'));
+    await Promise.all(animations.map(animation => animation.finished.catch(() => {})));
+  });
+}
+
+async function expectClosed(page) {
+  await expect(launcherMenu(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#xenglish-root .launcher-menu')).toBeHidden();
+  await expect(page.locator('#xenglish-root .launcher-menu')).toHaveAttribute('inert', '');
+}
+
+test('the single reading dock enters original-text picking without per-tweet controls or a request', async ({ page }) => {
+  await ready(page);
+  await expect(launcher(page)).toHaveCount(1);
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
+  await launcher(page).tap();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(pickWord(page, 'contrition')).toBeVisible();
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('real touch taps toggle the companion menu without a delayed reopen', async ({ page }) => {
+  await ready(page);
+  for (let turn = 0; turn < 3; turn++) {
+    await launcherMenu(page).tap();
+    await expect(launcherMenu(page)).toHaveAttribute('aria-expanded', 'true');
+    await expect(menu(page).getByRole('menuitem')).toHaveCount(3);
+    await launcherMenu(page).tap();
+    await expectClosed(page);
+  }
+  await page.waitForTimeout(500);
+  await expectClosed(page);
+  await expect(dialog(page)).toBeHidden();
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('ordinary menu taps reach settings and reading controls without querying prose', async ({ page }) => {
+  await ready(page);
+  await launcherMenu(page).tap();
+  await item(page, '设置').tap();
+  await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
+  await expectClosed(page);
+  await close(page);
+  await launcherMenu(page).tap();
+  await item(page, '阅读控制').tap();
+  await expect(dialog(page).getByRole('heading', { name: '英文助读', exact: true })).toBeVisible();
+  await expectClosed(page);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('holding a browser pointer opens the menu and its release click cannot enter picking', async ({ page }) => {
+  await ready(page);
+  const box = await launcher(page).boundingBox();
+  // WebKit's public automation API has touch taps but no touch-hold primitive.
+  // A trusted mouse pointer covers the shared press timer and release click.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(launcherMenu(page)).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.up();
+  await settleMenu(page);
+  await expect(menu(page)).toBeVisible();
+  await expect(dialog(page)).toBeHidden();
+  expect(await requestCount(page)).toBe(0);
+  // A new deliberate touch must work even inside the old compatibility-click
+  // suppression window; it is a different press, not the release above.
+  await launcher(page).tap();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('a touch that moves beyond tap tolerance cancels long press and its compatibility click', async ({ page }) => {
+  await ready(page);
+  await launcher(page).evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const init = { bubbles: true, composed: true, pointerId: 42, pointerType: 'touch', isPrimary: true, button: 0,
+      clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2 };
+    // Exercise Safari's pointer/compatibility-click lifecycle. These scripted
+    // events supplement real touch taps; they do not emulate a device swipe.
+    node.dispatchEvent(new PointerEvent('pointerdown', init));
+    node.dispatchEvent(new PointerEvent('pointermove', { ...init, clientY: init.clientY + 12 }));
+    node.dispatchEvent(new PointerEvent('pointerup', { ...init, clientY: init.clientY + 12 }));
+    node.dispatchEvent(new MouseEvent('click', { ...init, detail: 1, cancelable: true }));
+  });
+  await page.waitForTimeout(500);
+  await expectClosed(page);
+  await expect(dialog(page)).toBeHidden();
+  expect(await requestCount(page)).toBe(0);
+  await launcher(page).tap();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+});
+
+test('a second finger cancels a pending long press without leaving the launcher stuck', async ({ page }) => {
+  await ready(page);
+  await launcher(page).evaluate(node => {
+    node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerId: 42,
+      pointerType: 'touch', isPrimary: true, button: 0, clientX: 50, clientY: 600 }));
+    const event = new Event('touchstart', { bubbles: true, composed: true });
+    Object.defineProperty(event, 'touches', { value: [{ identifier: 42 }, { identifier: 43 }] });
+    node.dispatchEvent(event);
+  });
+  await page.waitForTimeout(500);
+  await expectClosed(page);
+  await expect(dialog(page)).toBeHidden();
+  await launcher(page).tap();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('an outside touch dismisses the menu without activating the page underneath', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.textContent = 'Fixture page action';
+    button.style.cssText = 'position:fixed;top:100px;right:12px;width:180px;height:48px';
+    button.addEventListener('click', () => { window.__outsideClicks = (window.__outsideClicks || 0) + 1; });
+    document.body.append(button);
+  });
+  await launcherMenu(page).tap();
+  await page.getByRole('button', { name: 'Fixture page action', exact: true }).tap();
+  await expectClosed(page);
+  expect(await page.evaluate(() => window.__outsideClicks || 0)).toBe(0);
+  await page.getByRole('button', { name: 'Fixture page action', exact: true }).tap();
+  expect(await page.evaluate(() => window.__outsideClicks)).toBe(1);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('split surfaces share a clock and settle together while only transform and opacity animate', async ({ page }) => {
+  await ready(page);
+  const result = await launcherMenu(page).evaluate(node => {
+    node.click();
+    const root = node.getRootNode();
+    return [...root.querySelectorAll('.launcher-core, .launcher-option')].flatMap(surface => surface.getAnimations())
+      .filter(animation => animation.id.startsWith('xenglish-launcher-'))
+      .map(animation => ({ start: animation.startTime, end: animation.effect.getComputedTiming().endTime,
+        properties: [...new Set(animation.effect.getKeyframes().flatMap(frame => Object.keys(frame)))],
+        frames: animation.effect.getKeyframes().length }));
+  });
+  expect(result).toHaveLength(4);
+  expect(new Set(result.map(animation => animation.start)).size).toBe(1);
+  expect(new Set(result.map(animation => animation.end)).size).toBe(1);
+  expect(result[0].end).toBeGreaterThan(0);
+  for (const animation of result) {
+    expect(animation.frames).toBeGreaterThan(2);
+    expect(animation.properties.filter(property => !['offset', 'computedOffset', 'easing', 'composite', 'transform', 'opacity'].includes(property))).toEqual([]);
+  }
+  await settleMenu(page);
+  await expect(menu(page)).toBeVisible();
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('rapid open-close-open reverses the same animations without resetting their visible pose', async ({ page }) => {
+  await ready(page);
+  const result = await launcherMenu(page).evaluate(node => {
+    node.click();
+    const surfaces = [...node.getRootNode().querySelectorAll('.launcher-core, .launcher-option')];
+    const animations = () => surfaces.flatMap(surface => surface.getAnimations()).filter(animation => animation.id.startsWith('xenglish-launcher-'));
+    const original = animations();
+    const sample = () => surfaces.map(surface => {
+      const style = getComputedStyle(surface);
+      return { transform: style.transform, opacity: style.opacity };
+    });
+    original.forEach(animation => { animation.pause(); animation.currentTime = 180; });
+    const beforeClose = sample();
+    node.click();
+    const afterClose = sample();
+    const closingRates = original.map(animation => animation.playbackRate);
+    const sameClosing = animations().every((animation, index) => animation === original[index]);
+    original.forEach(animation => { animation.pause(); animation.currentTime = 120; });
+    const beforeReopen = sample();
+    node.click();
+    return { beforeClose, afterClose, closingRates, sameClosing, beforeReopen, afterReopen: sample(),
+      sameReopening: animations().every((animation, index) => animation === original[index]),
+      openingRates: original.map(animation => animation.playbackRate) };
+  });
+  expect(result.sameClosing).toBe(true);
+  expect(result.sameReopening).toBe(true);
+  expect(result.afterClose).toEqual(result.beforeClose);
+  expect(result.afterReopen).toEqual(result.beforeReopen);
+  expect(result.closingRates.every(rate => rate < 0)).toBe(true);
+  expect(result.openingRates.every(rate => rate > 0)).toBe(true);
+  await settleMenu(page);
+  await expect(menu(page)).toBeVisible();
+  await launcherMenu(page).tap();
+  await expectClosed(page);
+});
+
+test('reduced motion settles an in-progress split immediately and keeps later toggles animation-free', async ({ page }) => {
+  await ready(page);
+  await launcherMenu(page).evaluate(node => {
+    node.click();
+    for (const surface of node.getRootNode().querySelectorAll('.launcher-core, .launcher-option')) {
+      for (const animation of surface.getAnimations()) {
+        if (!animation.id.startsWith('xenglish-launcher-')) continue;
+        animation.pause(); animation.currentTime = 140;
+      }
+    }
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(menu(page)).toBeVisible();
+  const count = () => host(page).evaluate(node => [...node.shadowRoot.querySelectorAll('.launcher-core, .launcher-option')]
+    .flatMap(surface => surface.getAnimations()).filter(animation => animation.id.startsWith('xenglish-launcher-')).length);
+  await expect.poll(count).toBe(0);
+  await launcherMenu(page).tap();
+  await expectClosed(page);
+  await launcherMenu(page).tap();
+  await expect(menu(page)).toBeVisible();
+  expect(await count()).toBe(0);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('keyboard arrows navigate the options, Escape restores focus and Tab can leave the menu', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.textContent = 'After reading dock';
+    button.style.cssText = 'position:fixed;top:20px;right:10px';
+    document.documentElement.append(button);
+  });
+  await launcherMenu(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(item(page, '阅读控制')).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(item(page, '设置')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(item(page, '阅读控制')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expectClosed(page);
+  await expect(launcherMenu(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(item(page, '设置')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(item(page, '恢复自动标记')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'After reading dock', exact: true })).toBeFocused();
+  await expectClosed(page);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('the open menu suspends automatic dwell and pausing from it saves without an API request', async ({ page }) => {
+  await ready(page, { config: DEFAULT_CONFIG });
+  await launcherMenu(page).tap();
+  await page.waitForTimeout(2200);
+  expect(await requestCount(page)).toBe(0);
+  await item(page, '暂停自动标记').tap();
+  await expectClosed(page);
+  expect(await page.evaluate(key => window.__gm.store()[key].automatic, CONFIG_KEY)).toBe(false);
+  await launcherMenu(page).tap();
+  await expect(item(page, '恢复自动标记')).toBeVisible();
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('a pending automatic-mode save stays locked through page rescans and menu reopening', async ({ page }) => {
+  await ready(page, { beforeInject: async currentPage => currentPage.evaluate(() => {
+    const original = window.GM.setValue;
+    window.__pendingConfigWrites = [];
+    window.GM.setValue = (key, value) => {
+      if (key !== 'xenglish.config.v1') return original(key, value);
+      return new Promise((resolve, reject) => {
+        window.__pendingConfigWrites.push(async () => {
+          try { await original(key, value); resolve(); } catch (error) { reject(error); }
+        });
+      });
+    };
+  }) });
+  await launcherMenu(page).tap();
+  await item(page, '恢复自动标记').tap();
+  const toggle = page.locator('#xenglish-root .launcher-option').last();
+  await expect(toggle).toBeDisabled();
+  expect(await page.evaluate(() => window.__pendingConfigWrites.length)).toBe(1);
+  await page.evaluate(() => {
+    const update = document.createElement('span');
+    update.textContent = 'An unrelated page update.';
+    document.body.append(update);
+  });
+  // This label change confirms the asynchronous page rescan reached menu
+  // synchronization; the pending save must remain locked through that update.
+  await expect(toggle).toHaveText('暂停自动标记');
+  await expect(toggle).toBeDisabled();
+  await launcherMenu(page).tap();
+  await expectClosed(page);
+  await launcherMenu(page).tap();
+  await expect(toggle).toBeDisabled();
+  // Also exercise the handler guard directly: a duplicated dispatched action
+  // must not create an out-of-order second write even if UI state is refreshed.
+  await toggle.evaluate(node => node.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
+  expect(await page.evaluate(() => window.__pendingConfigWrites.length)).toBe(1);
+  expect(await requestCount(page)).toBe(0);
+  await launcherMenu(page).tap();
+  await expectClosed(page);
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.id = 'native-reply';
+    input.setAttribute('aria-label', 'Fixture reply');
+    input.style.cssText = 'position:fixed;top:80px;left:20px;width:200px;height:44px';
+    document.body.append(input);
+  });
+  const reply = page.getByRole('textbox', { name: 'Fixture reply', exact: true });
+  await reply.tap();
+  await expect(reply).toBeFocused();
+  await page.evaluate(async () => window.__pendingConfigWrites[0]());
+  await expectClosed(page);
+  await expect(reply).toBeFocused();
+  await launcherMenu(page).tap();
+  await expect(item(page, '暂停自动标记')).toBeEnabled();
+  expect(await page.evaluate(key => window.__gm.store()[key].automatic, CONFIG_KEY)).toBe(true);
+  expect(await page.evaluate(() => window.__pendingConfigWrites.length)).toBe(1);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('all menu controls remain inside a short 320px viewport with touch-sized targets', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 430 });
+  await ready(page);
+  await launcherMenu(page).tap();
+  await settleMenu(page);
+  for (const control of [launcher(page), launcherMenu(page), item(page, '阅读控制'), item(page, '设置'), item(page, '恢复自动标记')]) {
+    const box = await control.boundingBox();
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.y + box.height).toBeLessThanOrEqual(430);
+  }
+  expect(await requestCount(page)).toBe(0);
+});

@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { webkit, devices, expect } = require('@playwright/test');
-const { MANUAL_CONFIG, mount, dialog, close, selectText, scrollPage, requestCount } = require('./helpers');
+const { MANUAL_CONFIG, mount, dialog, launcher, close, selectText, scrollPage, requestCount } = require('./helpers');
 
 const DEFINITION = {
   certainty: 'clear', sense: 'showing careful and sensible judgment',
@@ -64,7 +64,7 @@ const DEFINITION = {
         await page.screenshot({ path: path.join(destination, `${name}.png`) });
         metadata.captures.push({ name, viewport: { width, height: 844 }, dialog: bounds, overflow, baselineDocumentWidth: baselineWidth });
       };
-      await page.getByRole('button', { name: '在文章原文中选词', exact: true }).tap();
+      await launcher(page).tap();
       await expect(dialog(page).getByRole('button', { name: '启用 Spectrum 试用', exact: true })).toBeVisible();
       await capture(`spectrum-consent-${width}-light`);
       await page.emulateMedia({ colorScheme: 'dark' });

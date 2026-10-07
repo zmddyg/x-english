@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { DEFAULT_CONFIG, SENTENCE, DEFINITION, dialog, launcher, pickWord, requestCount, requests, close, selectText, scrollPage, trigger } = require('./helpers');
+const { DEFAULT_CONFIG, SENTENCE, DEFINITION, dialog, launcher, openHome, pickWord, requestCount, requests, close, selectText, scrollPage } = require('./helpers');
 const { ARTICLE_URL, articleEntry, articleMenu, articleText, mountArticle, centerArticleParagraph } = require('./article-helpers');
 
 const lookup = (page, term) => page.getByRole('button', { name: `查询选中的 ${term}`, exact: true });
@@ -54,7 +54,7 @@ for (const testid of ['twitterArticleRichTextView', 'longformRichTextComponent']
     await expect(articleEntry(page)).toBeVisible();
     await expect(articleMenu(page)).toBeVisible();
     await expect(page.locator('#article-read [data-xenglish-trigger]')).toHaveCount(0);
-    await expect(trigger(page, 'comment')).toHaveCount(1);
+    await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
     expect(await requestCount(page)).toBe(0);
     const before = await page.locator('#p-contrition').innerHTML();
     await articleEntry(page).tap();
@@ -67,13 +67,19 @@ for (const testid of ['twitterArticleRichTextView', 'longformRichTextComponent']
     expect(calls[0].input).toMatchObject({ tweet: SENTENCE, term: 'contrition', start: SENTENCE.indexOf('contrition') });
     expect(calls[0].input.tweet).not.toContain('Reinforcement Learning');
     expect(await page.locator('#p-contrition').innerHTML()).toBe(before);
+    await close(page);
+    await centerArticleParagraph(page, 'comment');
+    await articleEntry(page).tap();
+    await pickWord(page, 'thoughtful').tap();
+    await expect(dialog(page).getByRole('heading', { name: 'thoughtful', exact: true })).toBeVisible();
+    expect((await requests(page))[1].input).toMatchObject({ term: 'thoughtful', tweet: 'A thoughtful article gives us plenty to discuss afterwards.' });
   });
 }
 
 test('the article overflow entry opens controls without making a lookup request', async ({ page }) => {
   await mountArticle(page);
   await expect(articleMenu(page)).toBeVisible();
-  await articleMenu(page).tap();
+  await openHome(page);
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   await expect(dialog(page)).toContainText('文章');
@@ -264,6 +270,7 @@ test('a read view nested inside a status wrapper is not also treated as a tweet'
   await expect(articleEntry(page)).toBeVisible();
   await expect(page.locator('#status-wrapper [data-xenglish-trigger]')).toHaveCount(0);
   await articleEntry(page).tap();
+  await expect(page.getByRole('button', { name: '选择 Outside', exact: true })).toHaveCount(0);
   await pickWord(page, 'contrition').tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   expect((await requests(page))[0].input.tweet).toBe(SENTENCE);
@@ -289,23 +296,25 @@ test('recycling an article paragraph discards its pending card but keeps origina
   expect(await requestCount(page)).toBe(1);
 });
 
-test('navigating from an article to a timeline restores the normal entry and retires the article session', async ({ page }) => {
+test('navigating from an article ends its session and the unified launcher can start timeline picking', async ({ page }) => {
   await mountArticle(page, { beforeInject: page => centerArticleParagraph(page, 'p-contrition') });
   expect(page.url()).toBe(ARTICLE_URL);
   await articleEntry(page).tap();
+  const replacement = 'The reviewer gave a trenchant response after reading the full discussion.';
   await page.locator('main').evaluate((el, text) => {
     history.pushState({}, '', '/home');
     el.innerHTML = `<article id="tweet-a" data-testid="tweet"><div data-testid="tweetText" lang="en">${text}</div></article><div style="height:1400px"></div>`;
-  }, SENTENCE);
+  }, replacement);
   await scrollPage(page, 0);
   await expect(dialog(page)).toBeHidden();
-  await expect(launcher(page)).toBeVisible();
-  await expect(articleMenu(page)).toBeHidden();
-  await expect(trigger(page)).toHaveCount(1);
-  await trigger(page).tap();
-  await pickWord(page, 'contrition').tap();
+  await expect(page.locator('.inline-hit')).toHaveCount(0);
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
+  expect(await requestCount(page)).toBe(0);
+  await page.locator('.launcher').tap();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await pickWord(page, 'trenchant').tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
-  expect((await requests(page))[0].input.tweet).toBe(SENTENCE);
+  expect((await requests(page))[0].input).toMatchObject({ tweet: replacement, term: 'trenchant' });
 });
 
 test('the first phrase tap chooses its visible paragraph while other paragraphs stay available', async ({ page }) => {
@@ -373,11 +382,13 @@ test('the public SSR layout from the supplied URL works without any article data
 test('article editors are excluded from read-only paragraph recognition', async ({ page }) => {
   await mountArticle(page, { beforeInject: page => page.locator('#article-read').evaluate(root => { root.contentEditable = 'true'; }) });
   await expect(launcher(page)).toBeVisible();
-  await expect(articleEntry(page)).toHaveCount(0);
-  await expect(articleMenu(page)).toBeHidden();
+  await expect(articleMenu(page)).toBeVisible();
   await expect(page.locator('#article-read [data-xenglish-trigger]')).toHaveCount(0);
   await selectText(page, 'contrition', { selector: '#p-contrition' });
   await expect(page.locator('[data-xenglish-selection]')).toHaveCount(0);
+  await openHome(page);
+  await expect(dialog(page).getByText('识别到 1 条英文正文', { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(/识别到 \d+ 段文章正文/)).toHaveCount(0);
   expect(await requestCount(page)).toBe(0);
 });
 
@@ -476,8 +487,9 @@ test('a complete rich-text body inside a preview link is not treated as an opene
   }) });
   await advance(page, 2500);
   await expect(launcher(page)).toBeVisible();
-  await expect(articleEntry(page)).toHaveCount(0);
-  await expect(articleMenu(page)).toBeHidden();
+  await expect(articleMenu(page)).toBeVisible();
+  await openHome(page);
+  await expect(dialog(page).getByText('还没找到正文。页面加载后可重新识别。', { exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(0);
 });
 

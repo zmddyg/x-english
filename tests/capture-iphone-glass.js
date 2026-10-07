@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { webkit, chromium, devices, expect } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, dialog, launcher, close, trigger, pickWord, MANUAL_CONFIG, DEFINITION } = require('./helpers');
+const { mount, dialog, launcher, close, enterPicking, pickWord, MANUAL_CONFIG, DEFINITION, openHome } = require('./helpers');
 
 // Run with: node tests/capture-iphone-glass.js
 // Real installation-script rendering on fictional feed content, not screenshots
@@ -197,7 +197,7 @@ async function capture(page, scenario, kind, expectedTasks, networkRequests) {
               // directly below the source and gray media/text remain above it.
               await scrollToSource(page, 218);
               if (width === 390) {
-                await trigger(page).tap();
+                await enterPicking(page);
                 await scrollToSource(page, 194);
                 await capture(page, scenario, 'picker', [], networkRequests);
                 await pickWord(page, 'contrition').tap();
@@ -205,7 +205,7 @@ async function capture(page, scenario, kind, expectedTasks, networkRequests) {
                 await scrollToSource(page, 178);
                 await capture(page, scenario, 'word', ['define'], networkRequests);
               } else {
-                await launcher(page).tap();
+                await openHome(page);
                 await capture(page, scenario, 'home', [], networkRequests);
                 await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
                 // Clear explicitly even though this scenario starts without a key.

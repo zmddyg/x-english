@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const {
-  DEFAULT_CONFIG, DEFINITION, mount, analyzeTweet, dialog, trigger, pickWord,
+  DEFAULT_CONFIG, DEFINITION, mount, analyzeTweet, dialog, enterPicking, pickWord,
   termButton, recommendationTerms, marks, requests, requestCount
 } = require('./helpers');
 
@@ -24,7 +24,7 @@ async function automatic(page, options = {}) {
 }
 
 async function lookup(page, term = 'contrition') {
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, term).tap();
 }
 
@@ -83,9 +83,9 @@ test('missing scope yields a quiet cached zero without stopping later automatic 
   await page.evaluate(() => window.__gm.respond(1, { items: [] }));
   await page.clock.runFor(100);
 
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
-  await page.clock.runFor(100); // Let the first geometry frame build the touch targets.
+  await page.clock.runFor(350); // Settle the entry's centering scroll and its geometry frame.
   await page.getByRole('button', { name: '选择 SI', exact: true }).last().tap();
   await pickWord(page, 'dooming').tap();
   await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('SI dooming');

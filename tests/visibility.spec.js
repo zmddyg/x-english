@@ -1,9 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { MANUAL_CONFIG, SENTENCE, ZERO, mount, openSettings, dialog, trigger, analyzeTweet, termButton, requestCount } = require('./helpers');
+const { MANUAL_CONFIG, SENTENCE, ZERO, mount, openSettings, openHome, dialog, launcher, analyzeTweet, termButton, requestCount } = require('./helpers');
 
-const launcher = page => page.getByRole('button', { name: '打开英文助读', exact: true });
 const sentence = SENTENCE;
 
 test('Userscripts lifecycle starts the entry before a slow page resource finishes loading', async ({ page }) => {
@@ -37,7 +36,7 @@ test('provides a visible entry and settings even when X has not rendered any twe
   const bounds = await launcher(page).boundingBox();
   expect(bounds.width).toBeGreaterThanOrEqual(44);
   expect(bounds.height).toBeGreaterThanOrEqual(44);
-  await launcher(page).click();
+  await openHome(page);
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).getByRole('button', { name: '重新识别', exact: true })).toBeVisible();
   await openSettings(page);
@@ -53,7 +52,8 @@ for (const { name, markup } of [
 ]) {
   test(`recognizes ${name} and explains its actual text`, async ({ page }) => {
     await mount(page, { beforeInject: page => page.locator('main').evaluate((el, content) => { el.innerHTML = content; }, markup) });
-    await expect(trigger(page)).toHaveCount(1);
+    await expect(launcher(page)).toBeVisible();
+    await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
     await analyzeTweet(page);
     await expect(termButton(page)).toBeVisible();
     const messages = await page.evaluate(() => JSON.parse(window.__gm.requests[0].data).messages);
@@ -78,9 +78,9 @@ test('does not mistake surrounding controls or an embedded quote for the primary
         </div>
       </article>`;
   }) });
-  await expect(trigger(page)).toHaveCount(1);
+  await expect(launcher(page)).toBeVisible();
   await expect(page.locator('#quote-only [data-xenglish-trigger]')).toHaveCount(0);
-  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(1);
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
   await analyzeTweet(page);
   await expect(dialog(page).getByText(ZERO, { exact: true })).toBeVisible();
   const messages = await page.evaluate(() => JSON.stringify(JSON.parse(window.__gm.requests[0].data).messages));
@@ -96,14 +96,16 @@ test('survives injection before body exists and notices the body when it arrives
     document.body.remove();
   }) });
   await page.evaluate(() => { document.documentElement.append(window.__fixtureBody); });
-  await expect(trigger(page)).toHaveCount(1);
   await expect(launcher(page)).toBeVisible();
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
+  await analyzeTweet(page);
+  await expect(termButton(page)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test('continues recognizing new tweets after the site replaces its body', async ({ page }) => {
   await mount(page);
-  await expect(trigger(page)).toHaveCount(1);
+  await expect(launcher(page)).toBeVisible();
   await page.evaluate(() => {
     const replacement = document.createElement('body');
     replacement.innerHTML = '<main><p>Loading another view…</p></main>';
@@ -119,7 +121,7 @@ test('continues recognizing new tweets after the site replaces its body', async 
     article.append(tweet);
     document.querySelector('main').append(article);
   }, sentence);
-  await expect(trigger(page, 'replacement')).toHaveCount(1);
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
   await expect(launcher(page)).toBeVisible();
   await analyzeTweet(page, 'replacement');
   await expect(termButton(page)).toBeVisible();
@@ -130,7 +132,7 @@ test('an unresponsive settings read does not hide the entry or prevent manual co
     GM.getValue = () => new Promise(resolve => { window.__finishStorageRead = resolve; });
   }) });
   await expect(launcher(page)).toBeVisible();
-  await launcher(page).click();
+  await openHome(page);
   await openSettings(page);
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   await page.getByLabel('API Key', { exact: true }).fill('my-new-test-key');
@@ -145,7 +147,7 @@ test('an unresponsive settings read does not hide the entry or prevent manual co
 
 test('home has no pasted text workflow and returns directly to original word lookup', async ({ page }) => {
   await mount(page);
-  await launcher(page).click();
+  await openHome(page);
   await expect(dialog(page).getByText('也可以粘贴英文', { exact: true })).toHaveCount(0);
   await expect(dialog(page).locator('textarea, .picker-copy, .source')).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: '检查词汇', exact: true })).toHaveCount(0);
@@ -153,7 +155,7 @@ test('home has no pasted text workflow and returns directly to original word loo
   await expect(dialog(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(0);
   await dialog(page).getByRole('button', { name: '返回阅读', exact: true }).click();
-  await trigger(page).click();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
   await page.getByRole('button', { name: '选择 apology', exact: true }).tap();
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(1);
@@ -161,7 +163,7 @@ test('home has no pasted text workflow and returns directly to original word loo
 
 test('unrecognized markup offers re-detection without a removed paste fallback or request', async ({ page }) => {
   await mount(page, { beforeInject: page => page.locator('main').evaluate(el => { el.innerHTML = '<p>The timeline markup has changed.</p>'; }) });
-  await launcher(page).click();
+  await openHome(page);
   await expect(dialog(page).getByText('还没找到正文。页面加载后可重新识别。', { exact: true })).toBeVisible();
   await expect(dialog(page).locator('textarea')).toHaveCount(0);
   await expect(dialog(page).getByText(/粘贴/)).toHaveCount(0);
@@ -174,6 +176,10 @@ test('unrecognized markup offers re-detection without a removed paste fallback o
   await dialog(page).getByRole('button', { name: '重新识别', exact: true }).click();
   await expect(dialog(page).getByText('识别到 1 条英文正文', { exact: true })).toBeVisible();
   await dialog(page).getByRole('button', { name: '返回阅读', exact: true }).click();
-  await expect(trigger(page)).toBeVisible();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
   expect(await requestCount(page)).toBe(0);
+  await page.getByRole('button', { name: '选择 apology', exact: true }).tap();
+  await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(1);
 });

@@ -2,6 +2,8 @@
 
 项目仓库：[zmddyg/x-english](https://github.com/zmddyg/x-english)。这是个人使用项目，目前没有选择开源许可证。GitHub Actions 用于检查和测试，不会自动发布网站。
 
+0.17.0 从 `design/reading-surfaces-v0.15` 的 0.16.1 继续，工作分支为 `feat/spectrum-glass-launcher`。本轮修复 PR 以设计分支为 base，保留 DOTS 的玻璃、词卡、设置和请求队列；不是从较旧的主分支重做这些功能。继续协作前先核对当前分支及远端进度，避免用旧的本地目录覆盖它。
+
 ## 首次获取源码
 
 在本机或 DOTS 云电脑运行：

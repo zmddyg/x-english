@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { SENTENCE, DEFINITION, mount, trigger, dialog, launcher, pickWord, requestCount, requests, close, gestureScroll, scrollPage } = require('./helpers');
+const { SENTENCE, DEFINITION, mount, enterPicking, dialog, launcher, pickWord, requestCount, requests, close, gestureScroll, scrollPage } = require('./helpers');
 
 const selection = page => dialog(page).locator('[data-picker-selection]');
 const confirm = page => dialog(page).getByRole('button', { name: '查看词义', exact: true });
@@ -13,7 +13,7 @@ for (const width of [390, 320]) {
       window.__originalInlineText = el.innerHTML;
       window.__originalInlineSpan = el.querySelector('span');
     }) });
-    await trigger(page).tap();
+    await enterPicking(page);
     await expect(dialog(page)).toHaveClass(/inline-mode/);
     await expect(dialog(page)).toHaveAttribute('aria-modal', 'false');
     await expect(dialog(page).locator('.picker-copy, .source')).toHaveCount(0);
@@ -54,12 +54,12 @@ for (const width of [390, 320]) {
 
 test('scroll keeps the selected original words visible and aligned without replacing touch targets', async ({ page }) => {
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await phraseMode(page);
   await pickWord(page, 'sop').tap();
   await pickWord(page, 'critics').tap();
   await expect(selection(page)).toHaveText('sop to his critics');
-  const selector = `[data-xenglish-pick-start="${SENTENCE.indexOf('sop')}"]`;
+  const selector = `[data-xenglish-pick-start="${SENTENCE.indexOf('sop')}"][aria-label="选择 sop"]`;
   await expect(page.locator(selector)).toBeVisible();
   const { before, samples } = await gestureScroll(page, selector, 50, true);
   for (const sample of samples) {
@@ -81,7 +81,7 @@ test('scroll keeps the selected original words visible and aligned without repla
 
 test('reselecting ignores a late recommendation and closing clears the quick lookup session', async ({ page }) => {
   await mount(page, { autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '检查词汇', exact: true }).tap();
   await expect.poll(() => requestCount(page)).toBe(1);
   await dialog(page).getByRole('button', { name: '重选', exact: true }).tap();
@@ -97,7 +97,7 @@ test('reselecting ignores a late recommendation and closing clears the quick loo
   await page.evaluate(() => window.__gm.respond(1));
   await expect(page.locator('.inline-hit')).toHaveCount(0);
   await expect(dialog(page)).toBeHidden();
-  await trigger(page).tap();
+  await enterPicking(page);
   await expect(confirm(page)).toHaveCount(0);
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toHaveCount(0);
   await phraseMode(page);
@@ -106,38 +106,39 @@ test('reselecting ignores a late recommendation and closing clears the quick loo
   expect((await requests(page)).map(call => call.input.task)).toEqual(['select', 'define']);
 });
 
-test('recycling the original text exits picking and cannot apply a pending recommendation', async ({ page }) => {
+test('recycling the original text retires its recommendation while feed picking continues', async ({ page }) => {
   await mount(page, { autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '检查词汇', exact: true }).tap();
   await expect.poll(() => requestCount(page)).toBe(1);
   await page.locator(sourceSelector).evaluate(el => { el.textContent = 'The morning was quiet and the coffee was warm.'; });
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.locator('.inline-hit')).toHaveCount(0);
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(pickWord(page, 'contrition')).toHaveCount(0);
+  await expect(pickWord(page, 'morning')).toBeVisible();
   await page.evaluate(() => window.__gm.respond(0));
-  await expect(dialog(page)).toBeHidden();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
   await expect(page.locator('[data-xenglish-mark]')).toHaveCount(0);
-  await expect(launcher(page)).toBeVisible();
   expect((await requests(page)).map(call => call.input.task)).toEqual(['select']);
 });
 
 test('replacing a tweet text node with identical text retires its pending quick lookup', async ({ page }) => {
   await mount(page, { autoRespond: false });
-  await trigger(page).tap();
+  await enterPicking(page);
   await pickWord(page, 'apology').tap();
   await expect.poll(() => requestCount(page)).toBe(1);
   await page.locator(sourceSelector).evaluate(el => { el.replaceWith(el.cloneNode(true)); });
-  await expect(dialog(page)).toBeHidden();
-  await expect(page.locator('.inline-hit')).toHaveCount(0);
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(page.locator('[data-xenglish-active-word="apology"]')).toHaveCount(0);
+  await expect(pickWord(page, 'apology')).toBeVisible();
   await page.evaluate(() => window.__gm.respond(0));
-  await expect(dialog(page)).toBeHidden();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
   expect(await requestCount(page)).toBe(1);
 });
 
 test('picking the second occurrence of a repeated word sends its actual source offsets', async ({ page }) => {
   const text = 'The bank approved the loan, then we rested on the river bank.';
   await mount(page, { beforeInject: page => page.locator(sourceSelector).evaluate((el, text) => { el.textContent = text; }, text) });
-  await trigger(page).tap();
+  await enterPicking(page);
   const second = page.locator(`[data-xenglish-pick-start="${text.lastIndexOf('bank')}"]`).first();
   await second.tap();
   await expect(dialog(page).getByRole('heading', { name: 'bank', exact: true })).toBeVisible();
@@ -151,7 +152,7 @@ test('original links remain directly tappable and never receive picking hit targ
     window.__inlineSourceLink = el.querySelector('a');
     window.__inlineSourceLink.addEventListener('click', event => { event.preventDefault(); window.__inlineLinkClicks = (window.__inlineLinkClicks || 0) + 1; });
   }) });
-  await trigger(page).tap();
+  await enterPicking(page);
   await expect(page.getByRole('button', { name: '选择 source', exact: true })).toHaveCount(0);
   await page.locator(`${sourceSelector} a`).tap();
   expect(await page.evaluate(() => window.__inlineLinkClicks)).toBe(1);
@@ -164,7 +165,7 @@ test('a phrase crossing a link keeps its valid range and can still be adjusted i
   await mount(page, { beforeInject: page => page.locator(sourceSelector).evaluate(el => {
     el.innerHTML = 'We should read this <a href="/source">source</a> before discussing contrition.';
   }) });
-  await trigger(page).tap();
+  await enterPicking(page);
   await phraseMode(page);
   await pickWord(page, 'should').tap();
   await pickWord(page, 'this').tap();
@@ -187,7 +188,7 @@ test('phrase selection expands and shrinks both ends directly in the original te
     window.__sourceMarkup = el.innerHTML;
     window.__sourceNodes = [...el.childNodes];
   }) });
-  await trigger(page).tap();
+  await enterPicking(page);
   await phraseMode(page);
   await expect(confirm(page)).toBeDisabled();
   await expect(dialog(page).getByRole('button', { name: /^改[起终]点$/ })).toHaveCount(0);
@@ -221,7 +222,7 @@ test('phrase selection expands and shrinks both ends directly in the original te
 
 test('right-to-left picking keeps later edits attached to the nearest phrase boundary', async ({ page }) => {
   await mount(page);
-  await trigger(page).tap();
+  await enterPicking(page);
   await phraseMode(page);
   await pickWord(page, 'sop').tap();
   await pickWord(page, 'less').tap();
@@ -242,7 +243,7 @@ test('right-to-left picking keeps later edits attached to the nearest phrase bou
 test('overlong phrases preserve the last useful range and can still be shortened', async ({ page }) => {
   const text = 'Beginning middle further ' + 'longword '.repeat(16) + 'ending';
   await mount(page, { beforeInject: page => page.locator(sourceSelector).evaluate((el, text) => { el.textContent = text; }, text) });
-  await trigger(page).tap();
+  await enterPicking(page);
   await phraseMode(page);
   await pickWord(page, 'Beginning').tap();
   await pickWord(page, 'further').tap();

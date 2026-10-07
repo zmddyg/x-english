@@ -3,14 +3,13 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const {
   CONFIG_KEY, MANUAL_CONFIG, DEFAULT_CONFIG, DEFINITION, mount, inject,
-  dialog, launcher, close, pickWord, selectText, scrollPage, requestCount, requests, openSettings
+  dialog, launcher, openHome, close, pickWord, selectText, scrollPage, requestCount, requests, openSettings
 } = require('./helpers');
 
 const URL = 'https://spectrum.ieee.org/reading-pilot';
 const fixture = fs.readFileSync(path.join(__dirname, 'spectrum-fixture.html'), 'utf8');
 const BODY = '.current_post_content .article_post--body-and-tags article .body-description';
-const articleEntry = page => page.getByRole('button', { name: '在文章原文中选词', exact: true });
-const articleMenu = page => page.locator('.article-menu');
+const articleEntry = launcher;
 const advance = (page, milliseconds = 200) => page.clock.runFor(milliseconds);
 
 async function center(page, id) {
@@ -84,7 +83,7 @@ for (const setting of ['service', 'display']) {
     // lookup remains usable instead of checking only the saved flag.
     test.slow();
     await mountSpectrum(page);
-    await articleMenu(page).tap();
+    await openHome(page);
     await openSettings(page);
     if (setting === 'service') {
       await page.getByLabel('AI 服务', { exact: true }).selectOption('zhipu');
@@ -105,7 +104,7 @@ for (const setting of ['service', 'display']) {
     await page.reload();
     await inject(page);
     await advance(page);
-    await articleMenu(page).tap();
+    await openHome(page);
     await expect(dialog(page).getByRole('button', { name: '停用 Spectrum 试用', exact: true })).toBeVisible();
     expect(await page.evaluate(key => window.__gm.store()[key], CONFIG_KEY)).toMatchObject({ spectrumEnabled: true, ...expected });
     await openSettings(page);
@@ -152,7 +151,7 @@ test('only article prose and section headings are recognized; excluded site cont
     await expect(page.getByRole('button', { name: /^查询选中的 / })).toHaveCount(0);
   }
   await page.evaluate(() => { window.getSelection().removeAllRanges(); document.dispatchEvent(new Event('selectionchange')); });
-  await articleMenu(page).tap();
+  await openHome(page);
   await expect(dialog(page).locator('[data-detection-count]')).toHaveText('识别到 4 段文章正文');
   await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
   expect(await requestCount(page)).toBe(0);
@@ -286,7 +285,7 @@ test('article picking survives scrolling and suppresses automatic requests until
   await center(page, 'prose-c');
   await advance(page, 3000);
   await expect(dialog(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: '继续文章选词', exact: true })).toBeVisible();
+  await expect(launcher(page)).toBeVisible();
   expect((await requests(page)).map(request => request.input.task)).toEqual(['define']);
   await center(page, 'prose-b');
   await advance(page, 3000);
@@ -338,18 +337,18 @@ test('an unrecognized Spectrum layout has no whole-page or generic-article fallb
     main.innerHTML = '<article data-testid="tweet"><h1>Unrecognized layout</h1><p id="unrecognized" data-testid="tweetText" lang="en">A judicious reader should not send this generic article automatically.</p></article>';
   }) });
   await advance(page, 10_000);
-  await expect(articleEntry(page)).toHaveCount(0);
+  await expect(launcher(page)).toBeVisible();
   await expect(page.locator('[data-xenglish-trigger]')).toHaveCount(0);
   await selectText(page, 'judicious', { selector: '#unrecognized' });
   await expect(page.getByRole('button', { name: /^查询选中的 / })).toHaveCount(0);
-  await launcher(page).tap();
+  await openHome(page);
   await expect(dialog(page).locator('[data-detection-count]')).toHaveText('识别到 0 条英文正文');
   expect(await requestCount(page)).toBe(0);
 });
 
 test('disabling the pilot persists across reload and prevents both automatic and manual transmission', async ({ page }) => {
   await mountSpectrum(page, { config: { ...DEFAULT_CONFIG, spectrumEnabled: true } });
-  await articleMenu(page).tap();
+  await openHome(page);
   await dialog(page).getByRole('button', { name: '停用 Spectrum 试用', exact: true }).tap();
   await advance(page);
   expect(await page.evaluate(key => window.__gm.store()[key].spectrumEnabled, CONFIG_KEY)).toBe(false);

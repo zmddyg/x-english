@@ -1,0 +1,51 @@
+{
+  "version": "0.17.0",
+  "generatedAt": "2026-10-07T00:19:41.738Z",
+  "source": {
+    "path": "../../x-english.user.js",
+    "sha256": "e9a0e5041d41fb5e94758c63e8c191a808bc79d39ac094cd0003e3676021de59"
+  },
+  "captureScript": "../../tests/capture-launcher.js",
+  "command": "node tests/capture-launcher.js --webkit",
+  "renderer": "Chromium desktop, iPhone viewport emulation",
+  "fixture": "Invented reading notes rendered through tests/fixture.html and tests/helpers.js",
+  "responses": "Local GM mocks; no real API requests or credentials",
+  "network": "External resources blocked; x.com fixture fulfilled locally",
+  "deviceCapture": false,
+  "imageEdits": false,
+  "captures": [
+    {
+      "file": "launcher-v0.17.0-light.png",
+      "colorScheme": "light",
+      "browserVersion": "151.0.7922.173",
+      "viewport": {
+        "width": 390,
+        "height": 700
+      },
+      "deviceScaleFactor": 1,
+      "pixelSize": {
+        "width": 390,
+        "height": 700
+      },
+      "bytes": 62408,
+      "sha256": "a5903737af5d7ec43ffac254d56a06a4f4ee3eca6e8ee0a9f17f32a407d38b32"
+    },
+    {
+      "file": "launcher-v0.17.0-dark.png",
+      "colorScheme": "dark",
+      "browserVersion": "151.0.7922.173",
+      "viewport": {
+        "width": 390,
+        "height": 700
+      },
+      "deviceScaleFactor": 1,
+      "pixelSize": {
+        "width": 390,
+        "height": 700
+      },
+      "bytes": 61267,
+      "sha256": "10ee2280dd740de3edd57a2891e96466ee798f58503f7db648b1086fa6d2493e"
+    }
+  ],
+  "note": "These are desktop browser mock screenshots, not iPhone device captures. They do not establish native Safari rendering, touch selection or frame rate."
+}

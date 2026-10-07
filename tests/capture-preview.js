@@ -1,10 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { webkit, chromium, devices, expect } = require('@playwright/test');
-const { mount, dialog, DEFAULT_CONFIG, MANUAL_CONFIG, DEFINITION, EXAMPLE, launcher, close, trigger, selectText } = require('./helpers');
+const { mount, dialog, DEFAULT_CONFIG, MANUAL_CONFIG, DEFINITION, EXAMPLE, launcher, close, enterPicking, selectText, openHome } = require('./helpers');
 
 async function startPhrasePicker(page) {
-  await trigger(page).tap();
+  await enterPicking(page);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
 }
 
@@ -26,7 +26,7 @@ async function captureInteractionPreviews(context, destination, renderer) {
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.screenshot({ path: path.join(destination, `mobile-${name}-${suffix}.png`), caret: 'initial', animations: 'allow' });
     };
-    await trigger(page).tap();
+    await enterPicking(page);
     await shot('quick-entry');
     await page.getByRole('button', { name: '选择 contrition', exact: true }).first().tap();
     await dialog(page).getByText(DEFINITION.definition, { exact: true }).waitFor();
@@ -90,7 +90,7 @@ async function captureControlPreviews(context, destination, renderer) {
         el.textContent = `控制界面预览 · ${renderer} 模拟页面`;
       }, renderer)
     });
-    await launcher(page).tap();
+    await openHome(page);
     for (const view of ['home', 'settings']) {
       if (view === 'settings') {
         await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
@@ -188,7 +188,7 @@ async function captureControlPreviews(context, destination, renderer) {
     await shot('mobile-selection');
     await page.evaluate(() => { window.getSelection().removeAllRanges(); document.dispatchEvent(new Event('selectionchange')); });
     await page.emulateMedia({ colorScheme: 'dark' });
-    await launcher(page).click();
+    await openHome(page);
     await page.getByRole('button', { name: '暂停自动标记', exact: true }).waitFor();
     await shot('mobile-home-dark');
     await page.emulateMedia({ colorScheme: 'light' });

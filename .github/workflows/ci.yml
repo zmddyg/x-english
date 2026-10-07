@@ -61,7 +61,7 @@ jobs:
         run: sudo apt-get install -y ffmpeg
       - name: Capture actual-script WebKit layouts and motion
         if: ${{ !cancelled() }}
-        run: npm run preview:review && npm run preview && npm run preview:iphone && npm run preview:spectrum
+        run: npm run preview:review && npm run preview && npm run preview:iphone && npm run preview:spectrum && npm run preview:launcher
       - name: Check out fixed comparison baseline
         if: ${{ !cancelled() }}
         uses: actions/checkout@v7.0.1
@@ -84,6 +84,7 @@ jobs:
             artifacts/glass-edge/
             artifacts/iphone-glass/
             artifacts/spectrum-pilot/
+            artifacts/launcher-review/
             artifacts/spring-*.png
             artifacts/spring-*.mp4
             artifacts/spring-*-preview-info.json
