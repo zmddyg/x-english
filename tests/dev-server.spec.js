@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const http = require('node:http');
 const { createServer } = require('../dev/server');
+const { selectText } = require('./helpers');
 
 let server;
 let origin;
@@ -43,6 +44,55 @@ test('loading can be resolved from the dev toolbar and the 429 scene stays local
   await expect(frame.getByText(/今日请求次数已到上限/)).toBeVisible();
   await expect(page.locator('#status')).toContainText('1 次模拟请求');
   expect(await page.locator('#preview').evaluate(node => node.getBoundingClientRect().width)).toBe(320);
+});
+
+test('anonymous free-pool settings, directory refresh, lookup and cache remain entirely local', async ({ page }) => {
+  const network = [];
+  const pageErrors = [];
+  page.on('request', request => network.push(request.url()));
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(`${origin}/preview?scene=settings&theme=light&motion=reduce`);
+  await expect(page.getByLabel('AI 服务', { exact: true })).toBeVisible();
+  await page.getByLabel('AI 服务', { exact: true }).selectOption('kilo');
+  await expect(page.getByLabel('API Key', { exact: true })).toBeHidden();
+  await page.getByRole('button', { name: '保存并返回', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '英文助读', exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '0');
+  await expect(page.locator('html')).toHaveAttribute('data-preview-catalog-requests', '0');
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.locator('#tweet-a').scrollIntoViewIfNeeded();
+  await selectText(page, 'contrition');
+  await page.getByRole('button', { name: '查询选中的 contrition', exact: true }).tap();
+  await expect(page.getByText('Sincere regret for something wrong you have done.', { exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '1');
+  await expect(page.locator('html')).toHaveAttribute('data-preview-catalog-requests', '1');
+  const routing = await page.evaluate(() => ({
+    catalogURL: window.__xenglishPreview.catalogRequests[0].options.url,
+    inferenceURL: window.__xenglishPreview.requests[0].options.url,
+    authorization: window.__xenglishPreview.requests[0].options.headers.Authorization,
+  }));
+  expect(routing.catalogURL).toBe('https://api.kilo.ai/api/gateway/models');
+  expect(routing.inferenceURL).toBe('https://api.kilo.ai/api/gateway/chat/completions');
+  expect(routing.authorization).toBeUndefined();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await selectText(page, 'contrition');
+  await page.getByRole('button', { name: '查询选中的 contrition', exact: true }).tap();
+  await expect(page.getByText('Sincere regret for something wrong you have done.', { exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '1');
+  await expect(page.locator('html')).toHaveAttribute('data-preview-catalog-requests', '1');
+  const safeBoundary = await page.evaluate(async () => {
+    const unknown = await GM.xmlHttpRequest({ method: 'GET', url: 'https://unknown.invalid/models' });
+    let loaded = false; let aborted = 0;
+    const cancelled = GM.xmlHttpRequest({ method: 'GET', url: 'https://api.kilo.ai/api/gateway/models',
+      onload() { loaded = true; }, onabort() { aborted += 1; } });
+    cancelled.abort(); cancelled.abort();
+    const rejection = await cancelled.then(() => false, () => true);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return { status: unknown.status, message: JSON.parse(unknown.responseText).error.message, loaded, aborted, rejection };
+  });
+  expect(safeBoundary).toEqual({ status: 400, message: 'Unsupported local preview metadata endpoint.', loaded: false, aborted: 1, rejection: true });
+  expect(pageErrors).toEqual([]);
+  expect(network.every(url => url.startsWith(`${origin}/`))).toBe(true);
 });
 
 test('a cloud workbench on another origin can embed the playground and use the real word card', async ({ page }) => {

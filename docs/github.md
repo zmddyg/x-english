@@ -2,9 +2,9 @@
 
 项目仓库：[zmddyg/x-english](https://github.com/zmddyg/x-english)。这是个人使用项目，目前没有选择开源许可证。GitHub Actions 用于检查和测试，不会自动发布网站。
 
-后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.20.0 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.20.0/x-english-0.20.0.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
+后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.21.0 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.21.0/x-english-0.21.0.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
 
-[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.20.0)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.20.0/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
+[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.21.0)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.21.0/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
 
 版本来源：0.17.0 接着 `design/reading-surfaces-v0.15` 的 0.16.1 开发，`feat/spectrum-glass-launcher` 补充了统一入口与 Spectrum 手机修复，保留 DOTS 的玻璃、词卡、设置和请求队列。这两条分支是本轮的开发历史，后续工作不再以它们为默认起点。
 
