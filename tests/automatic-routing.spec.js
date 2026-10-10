@@ -387,6 +387,21 @@ test('an account-wide Groq quota stays account-wide even if its error names the 
   await expect(dialog(page).getByRole('alert')).toBeVisible();
 });
 
+for (const [name, status, code, message] of [
+  ['explicit shared organization limit', 429, 'rate_limit_exceeded', 'organization-wide quota exceeded, shared across all models'],
+  ['billing rejection', 402, 'billing_error', 'billing account cannot authorize this request'],
+  ['insufficient account quota', 429, 'insufficient_quota', 'quota unavailable']
+]) test(`account scope overrides a model-limit prefix for ${name}`, async ({ page }) => {
+  await setup(page, { ...ROUTING, ...GROQ, serviceProfiles: { groq: GROQ } }); await lookup(page);
+  await reject(page, 0, failure(status, code, `Rate limit reached for model ${GROQ.model} on requests per day (RPD): ${message}.`));
+  await tick(page, 1000);
+  expect(await requestCount(page)).toBe(1);
+  await expect(dialog(page).getByRole('alert')).toBeVisible();
+  await lookup(page, 'contrition');
+  expect(await requestCount(page)).toBe(1);
+  await expect(dialog(page).getByRole('alert')).toBeVisible();
+});
+
 test('automatic failover takes priority over repeatedly refreshing a busy GLM', async ({ page }) => {
   await setup(page, { ...ROUTING, glmFastMode: true, glmRetrySeconds: 0 }); await lookup(page);
   await reject(page, 0, busyGLM()); await tick(page, 100);
@@ -405,6 +420,16 @@ test('after the immediate pool is busy, enabled GLM fast mode resumes its short 
   await tick(page, 2); expect(await requestCount(page)).toBe(3);
   expect((await requests(page))[2].url).toBe(GLM_ENDPOINT);
   await respond(page, 2); await tick(page);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  // Recovery must clear the old locally imposed busy cooldown; the next word
+  // can use this now-working service before the original 30 s delay expires.
+  await pickWord(page, 'contrition').tap(); await tick(page);
+  const calls = await requests(page);
+  expect(calls).toHaveLength(4);
+  expect(calls[3].url).toBe(GLM_ENDPOINT);
+  expect(calls[3].input.term).toBe('contrition');
+  await respond(page, 3); await tick(page);
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await expectSerial(page);
 });

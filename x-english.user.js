@@ -2406,6 +2406,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const detail = responseErrorDetail(response);
     const namedModel = detail.match(/\brate limit\s+(?:reached|exceeded)\s+for\s+(?:the\s+)?model\s+[`'"]?([A-Za-z0-9_.\/-]+)/i)?.[1];
     if (provider === 'groq' && ['rate', 'quota'].includes(kind) && namedModel === route.model &&
+      Number(response?.status) !== 402 && !/insufficient[_ -]?quota|\b(?:organization|organisation|account)[_ -]wide\b|shared\s+across\s+(?:all\s+)?models/i.test(detail) &&
       /\b(?:tpm|rpm|tpd|rpd)\b|(?:tokens?|requests?)\s*(?:per|\/)\s*(?:minute|day)/i.test(detail)) account = false;
     if (kind === 'auth' || kind === 'model') until = Infinity;
     else if (kind === 'quota' && after === null) {
@@ -2590,7 +2591,16 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         response = await job.transport.promise;
         if (job.epoch !== configEpoch) throw cancelledRequest();
         const result = validateResult(job.task, decodeResponse(response, job.transport.provider), job.data);
-        if (job.routed) successfulRoute = { key: routeIdentity(route), until: Date.now() + 600000, epoch: configEpoch };
+        if (job.routed) {
+          // A successful fast retry proves this route recovered. Remove its
+          // busy health blocks so the next word can immediately reuse it;
+          // authentication, quota and provider rate-limit blocks stay intact.
+          for (const key of [accountIdentity(route), routeIdentity(route)]) {
+            const entry = routingCooldowns.get(key);
+            if (entry?.epoch === configEpoch && entry.kind === 'busy') routingCooldowns.delete(key);
+          }
+          successfulRoute = { key: routeIdentity(route), until: Date.now() + 600000, epoch: configEpoch };
+        }
         await cachePut(cacheKey(job.task, job.data, route), result);
         job.resolve(result);
       } catch (error) {
