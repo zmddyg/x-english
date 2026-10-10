@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.19.1
+// @version      0.20.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -33,14 +33,22 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.19.1';
+  const VERSION = '0.20.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
     groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
     custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
+  // General-purpose text models in the official free-plan catalog, checked
+  // 2026-10-09. No probes, paid models, guardrails or retired aliases in the pool.
+  // https://console.groq.com/docs/rate-limits
+  // https://docs.bigmodel.cn/cn/guide/models/free/glm-4.7-flash
+  const FREE_MODELS = {
+    zhipu: ['glm-4.7-flash'],
+    groq: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
+  };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, autoFallback: true, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
@@ -1526,6 +1534,8 @@
     if (autoState) textFeedback(autoState, !platformEnabled() ? '启用后沿用当前服务与自动标记偏好。' : wikipediaHome ? '首页仅主动查词，不自动筛选；词条仍沿用你的自动标记偏好。' : autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
     const usageSummary = body.querySelector('[data-usage-summary]');
     if (usageSummary) textFeedback(usageSummary, usageSummaryText());
+    const routingStatus = body.querySelector('[data-routing-status]');
+    if (routingStatus) textFeedback(routingStatus, routingStatusText());
     const autoToggle = body.querySelector('[data-auto-toggle]');
     if (autoToggle) textFeedback(autoToggle, autoPauseReason || !config.automatic ? '恢复自动标记' : '暂停自动标记');
     const fastToggle = body.querySelector('[name="glmFastMode"]');
@@ -1534,7 +1544,7 @@
       fastToggle.disabled = configState === '正在读取' || configReadFailed || providerKind(config.endpoint) !== 'zhipu';
     }
     const fastHint = body.querySelector('[data-glm-fast-hint]');
-    if (fastHint) textFeedback(fastHint, providerKind(config.endpoint) !== 'zhipu' ? '切换到智谱 API 后可用。' : '停留 1.2 秒开始筛选；临时失败后隔 0.3～0.5 秒再试，成功就停。服务要求等待时按它的时间来，加试也计入用量。');
+    if (fastHint) textFeedback(fastHint, providerKind(config.endpoint) !== 'zhipu' ? '切换到智谱 API 后可用。' : `停留 1.2 秒开始筛选；${config.autoFallback ? '有可用备用模型时先自动接力。' : ''}临时失败后隔 0.3～0.5 秒再试，成功就停。服务要求等待时按它的时间来，加试也计入用量。`);
     const retryField = body.querySelector('[data-glm-retry-duration]');
     if (retryField) retryField.hidden = !glmFastEnabled();
     const retryDuration = body.querySelector('[name="glmRetrySeconds"]');
@@ -1596,6 +1606,9 @@
     usageSummary.setAttribute('data-usage-summary', '');
     usageSummary.style.whiteSpace = 'pre-line';
     usageDetails.append(el('summary', '', '本机今日用量'), usageSummary, el('p', 'hint', '实际请求含失败，缓存不计；token 以服务返回为准，不代表账户余额。'));
+    const routingStatus = el('p', 'hint');
+    routingStatus.setAttribute('data-routing-status', '');
+    routingStatus.setAttribute('role', 'status');
     const fastMode = el('div', 'glm-fast-control');
     const fastLabel = el('label', 'display-option');
     const fastToggle = el('input');
@@ -1631,7 +1644,7 @@
     }
     fastToggle.addEventListener('change', () => { void saveFastPreference(fastToggle, 'glmFastMode', fastToggle.checked); });
     retryDuration.addEventListener('change', () => { void saveFastPreference(retryDuration, 'glmRetrySeconds', Number(retryDuration.value)); });
-    home.append(detection, actions, readingHint, autoStatus, fastMode, usageDetails, diagnostics);
+    home.append(detection, actions, readingHint, autoStatus, routingStatus, fastMode, usageDetails, diagnostics);
     if (siteTrial) {
       const pilot = el('p', 'hint', platform.id === 'wikipedia' ? `${siteTrial.hint}查词或自动标记时，只将当前段落发送给已配置的 AI，沿用现有缓存和额度，不提前分析整篇条目。` : `${siteTrial.hint}启用后，主动查询的段落和停留筛选的段落会发送给设置中的 AI 服务，沿用当前 Key、自动标记偏好和本机额度。不会提前发送整篇文章。`);
       const enable = button('', async () => {
@@ -1804,8 +1817,35 @@
       service.value = activeService;
       textFeedback(serviceHint, SERVICES[activeService].hint);
     });
-    connection.append(el('p', 'hint', '自动标记发送当前正文，点词和例句分别按需请求。请确认账户使用免费计划；脚本无法核验是否收费。'));
-    form.append(connection, savings, display, learning);
+    connection.append(el('p', 'hint', '在「AI 服务」分别填写智谱与 Groq 的 Key，再保存一次即可。各服务保留自己的 Key；当前选项作为首选。请确认账户使用免费计划。'));
+    const routing = el('section', 'control-group');
+    routing.append(el('h3', '', '免费模型自动接力'));
+    const fallbackLabel = el('label', 'display-option');
+    const fallback = el('input');
+    fallback.type = 'checkbox'; fallback.name = 'autoFallback'; fallback.checked = config.autoFallback;
+    fallback.setAttribute('aria-describedby', 'routing-pool-hint');
+    fallbackLabel.append(el('span', '', '自动接力免费模型'), fallback);
+    const poolHint = el('p', 'hint');
+    poolHint.id = 'routing-pool-hint';
+    const updatePoolHint = () => {
+      const current = fieldValues();
+      const profiles = { ...drafts, [providerKind(current.endpoint)]: current };
+      const routes = routingCandidates({ ...config, ...current, autoFallback: fallback.checked, serviceProfiles: serviceProfiles(profiles) });
+      const currentKind = providerKind(current.endpoint);
+      if (!fallback.checked) poolHint.textContent = '只使用首选服务；已有 Key 和缓存继续保留。';
+      else if (!FREE_MODELS[currentKind]?.includes(current.model)) poolHint.textContent = '当前自定义地址或模型只按你的设置请求，不参与免费池自动切换。';
+      else if (configError(current)) poolHint.textContent = '先填写当前服务的 Key；切换服务填写另一把 Key 后可一起保存。';
+      else {
+        const providers = [...new Set(routes.map(route => SERVICES[providerKind(route.endpoint)].label))].join('、');
+        poolHint.textContent = routes.length > 1 ? `已就绪：${providers}，共 ${routes.length} 个模型。繁忙或额度不足时自动接力，成功后继续沿用；不发送后台探测。` : '当前只有 GLM。可在「AI 服务」再填 Groq 的免费方案 Key，让查词自动接力。';
+      }
+    };
+    for (const input of Object.values(fields)) input.addEventListener('input', updatePoolHint);
+    service.addEventListener('change', updatePoolHint);
+    fallback.addEventListener('change', updatePoolHint);
+    routing.append(fallbackLabel, poolHint, el('p', 'hint', 'GLM-4.7-Flash 与 Groq 的 GPT OSS 20B / 120B、Qwen3.8-27B。自定义服务不作为备用；切换不会增加免费额度，失败请求也计入本机用量。'));
+    updatePoolHint();
+    form.append(connection, routing, savings, display, learning);
     const notice = el('p', 'error');
     notice.setAttribute('role', 'alert');
     if (configReadFailed) notice.textContent = '未能读取已有设置，请重新填写并保存。';
@@ -1817,7 +1857,7 @@
     form.append(notice, actions);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       const error = configError(next);
       if (error) { textFeedback(notice, error, 'error'); return; }
       drafts[providerKind(next.endpoint)] = fieldValues();
@@ -1827,7 +1867,7 @@
       notice.textContent = '';
       try {
         await GM.setValue(STORAGE_KEY, next);
-        const changed = ['endpoint', 'model', 'apiKey', 'selectionProfile'].some(key => next[key] !== config[key]);
+        const changed = ['endpoint', 'model', 'apiKey', 'selectionProfile', 'autoFallback'].some(key => next[key] !== config[key]) || JSON.stringify(next.serviceProfiles) !== JSON.stringify(config.serviceProfiles);
         config = next;
         configReadFailed = false;
         configState = '正常';
@@ -1866,9 +1906,9 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return Math.min(12, Math.max(4, Math.ceil(words.length / 25)));
   }
 
-  function cacheKey(task, data) {
+  function cacheKey(task, data, route = config) {
     pruneCache();
-    return JSON.stringify([CACHE_REVISION, config.endpoint, config.model, task === 'select' ? config.selectionProfile : null, task, canonicalCacheData(task, data)]);
+    return JSON.stringify([CACHE_REVISION, route.endpoint, route.model, task === 'select' ? config.selectionProfile : null, task, canonicalCacheData(task, data)]);
   }
 
   function cachePut(key, value) {
@@ -2027,8 +2067,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     updateHomeStatus();
   }
 
-  function requestCompletion(task, data) {
-    const provider = providerKind(config.endpoint);
+  function requestCompletion(task, data, route = config, timeoutMs = 45000) {
+    const provider = providerKind(route.endpoint);
     let handle;
     let finish;
     let timer;
@@ -2043,29 +2083,30 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       timer = setTimeout(() => {
         finish(Object.assign(new Error('请求超时，自动标记已暂停。请稍后手动重试。'), { transient: true }));
         try { handle?.abort(); } catch (_) { /* Best effort only. */ }
-      }, 45000);
+      }, timeoutMs);
       const input = task === 'select' ? { ...data, selection: { profile: config.selectionProfile, minimumValue: PROFILES[config.selectionProfile].minimum, maxItems: selectionLimit(data.tweet) } } : { ...data };
       // A previous selection hint is unverified and unnecessary for this lookup.
       if (task === 'define') delete input.sense;
       const outputLimit = task === 'select' ? 900 + selectionLimit(data.tweet) * 190 : 1000;
       const payload = {
-        model: config.model,
+        model: route.model,
         messages: [{ role: 'system', content: `${BASE_PROMPT}\n${TASK_PROMPTS[task]}` }, { role: 'user', content: JSON.stringify({ task, ...input }) }],
         stream: false,
       };
       if (provider === 'zhipu') {
         payload.max_tokens = outputLimit;
         payload.response_format = { type: 'json_object' };
-        if (config.model.toLowerCase() === 'glm-4.7-flash') payload.thinking = { type: 'disabled' };
+        if (route.model.toLowerCase() === 'glm-4.7-flash') payload.thinking = { type: 'disabled' };
       } else {
         payload.max_completion_tokens = outputLimit;
-        if (config.model.startsWith('openai/gpt-oss-')) payload.reasoning_effort = 'low';
+        if (route.model.startsWith('openai/gpt-oss-')) payload.reasoning_effort = 'low';
+        else if (provider === 'groq' && route.model === 'qwen/qwen3.8-27b') payload.reasoning_effort = 'none';
       }
       try {
         handle = GM.xmlHttpRequest({
-          method: 'POST', url: config.endpoint,
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-          data: JSON.stringify(payload), timeout: 45000, responseType: 'text',
+          method: 'POST', url: route.endpoint,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${route.apiKey}` },
+          data: JSON.stringify(payload), timeout: timeoutMs, responseType: 'text',
           onload: response => finish(null, response),
           onerror: () => finish(Object.assign(new Error('连接失败。请检查网络、API 地址和 Userscripts 网站权限。'), { transient: true })),
           ontimeout: () => finish(Object.assign(new Error('请求超时，请稍后手动重试。'), { transient: true })),
@@ -2181,7 +2222,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         else message = `服务暂时不可用${provider !== 'zhipu' && code ? `（HTTP ${code}）` : ''}。请稍后手动重试。`;
       }
       const diagnostic = [Number.isInteger(code) && code >= 100 && code <= 599 ? `HTTP ${code}` : '', businessCode ? `智谱错误码 ${businessCode}` : ''].filter(Boolean).join('；');
-      throw new Error(`${message}${provider === 'zhipu' && diagnostic ? `（${diagnostic}）` : ''}`);
+      throw Object.assign(new Error(`${message}${provider === 'zhipu' && diagnostic ? `（${diagnostic}）` : ''}`), { routingKind: responseFailureKind(response, provider) });
     }
     let envelope;
     try { envelope = JSON.parse(response.responseText ?? response.response); }
@@ -2190,6 +2231,9 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     // Even a truncated or malformed completion can have consumed tokens.
     try { recordTokenUsage(envelope?.usage); } catch (_) { /* Best effort only. */ }
     const choice = envelope?.choices?.[0];
+    if (choice?.finish_reason === 'content_filter' || choice?.message?.refusal) {
+      throw Object.assign(new Error('服务的内容审核拦截了这次结果。可以换一段正文再试。'), { routingKind: 'policy' });
+    }
     if (choice?.finish_reason === 'length') throw new Error('这次结果超出长度限制。可以稍后手动重试。');
     const text = choice?.message?.content;
     if (typeof text !== 'string') throw new Error('服务没有返回文本结果。');
@@ -2275,6 +2319,157 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return Object.assign(new Error('请求已取消。'), { cancelled: true });
   }
 
+  // Route identity includes its own credential, but is held only in memory;
+  // neither status text nor the persistent result cache contains API keys.
+  const routingCooldowns = new Map();
+  let successfulRoute = null;
+
+  function routingCandidates(value = config) {
+    for (const [key, entry] of routingCooldowns) {
+      if (entry.epoch !== configEpoch || entry.until <= Date.now()) routingCooldowns.delete(key);
+    }
+    const snapshot = route => Object.freeze({ endpoint: route.endpoint, model: route.model, apiKey: route.apiKey });
+    const primary = snapshot(value);
+    if (value.autoFallback !== true || typeof FREE_MODELS === 'undefined') return Object.freeze([primary]);
+    const primaryProvider = providerKind(primary.endpoint);
+    if (!FREE_MODELS[primaryProvider]?.includes(primary.model)) return Object.freeze([primary]);
+    const candidates = [];
+    const append = route => {
+      if (!route || !['endpoint', 'model', 'apiKey'].every(key => typeof route[key] === 'string') || configError(route)) return;
+      if (!candidates.some(item => item.endpoint === route.endpoint && item.model === route.model && item.apiKey === route.apiKey)) candidates.push(snapshot(route));
+    };
+    append(primary);
+    for (const provider of Object.keys(FREE_MODELS)) {
+      // An exact official endpoint is required; a custom gateway never receives
+      // another provider's key, even if its model has the same spelling.
+      const profile = primaryProvider === provider ? primary : value.serviceProfiles?.[provider];
+      if (!profile || providerKind(profile.endpoint) !== provider || !FREE_MODELS[provider].includes(profile.model)) continue;
+      append(profile);
+      for (const model of FREE_MODELS[provider]) append({ ...profile, model });
+    }
+    return Object.freeze(candidates.length ? candidates : [primary]);
+  }
+
+  function routeIdentity(route) {
+    return JSON.stringify([route.endpoint, route.model, route.apiKey]);
+  }
+
+  function accountIdentity(route) {
+    return JSON.stringify([route.endpoint, route.apiKey]);
+  }
+
+  function routeCoolingUntil(route, allowBusyRetry = false) {
+    let until = 0;
+    for (const key of [accountIdentity(route), routeIdentity(route)]) {
+      const entry = routingCooldowns.get(key);
+      if (!entry) continue;
+      if (entry.epoch !== configEpoch || entry.until <= Date.now()) routingCooldowns.delete(key);
+      else until = Math.max(until, allowBusyRetry && entry.kind === 'busy' ? entry.advisedUntil : entry.until);
+    }
+    return until;
+  }
+
+  function responseErrorDetail(response) {
+    try {
+      const raw = response?.responseText ?? response?.response;
+      if (typeof raw !== 'string' || raw.length > 16384) return '';
+      const error = JSON.parse(raw)?.error;
+      return [error?.message, error?.type, error?.code].filter(value => typeof value === 'string' || typeof value === 'number').join(' ').slice(0, 8192);
+    } catch (_) { return ''; }
+  }
+
+  function responseFailureKind(response, provider) {
+    const status = Number(response?.status);
+    const code = provider === 'zhipu' ? zhipuErrorCode(response) : '';
+    const detail = responseErrorDetail(response);
+    if (code === '1301' || /content[_ -]?(?:filter|policy)|safety|moderation|prohibited|内容审核|违规内容/i.test(detail)) return 'policy';
+    if (code === '1261' || /context[_ -]length|maximum context|input.{0,20}(?:too long|limit)/i.test(detail)) return 'input';
+    if (status === 402 || ['1113', '1308', '1309', '1310'].includes(code) || /^13(?:1[6-9]|2[01])$/.test(code) || definiteQuotaError(response)) return 'quota';
+    if (status === 401 || status === 403 || ['1000', '1001', '1002', '1003', '1004', '1101', '1102', '1110', '1111', '1112', '1314', '1315'].includes(code)) return 'auth';
+    if (code === '1305') return 'busy';
+    if (status === 429 || code === '1302' || code === '1313') return 'rate';
+    if (status === 408 || status === 425 || status >= 500 || !status) return 'busy';
+    if (status === 400 || status === 404 || ['1211', '1212', '1221', '1222', '1311'].includes(code)) return 'model';
+    return 'terminal';
+  }
+
+  function rememberRouteFailure(job, route, response, error) {
+    const provider = providerKind(route.endpoint);
+    const kind = error.routingKind || (response && Number(response.status) >= 200 && Number(response.status) < 300 ? 'format' : error.transient ? 'busy' : 'terminal');
+    if (['policy', 'input', 'terminal'].includes(kind)) return false;
+    const after = retryAfterSeconds(response);
+    let until = Date.now() + (after === null ? 30000 : after * 1000);
+    let account = !['model', 'format'].includes(kind);
+    // Groq documents per-model Free Plan limits. Rotate only when a structured
+    // limit explicitly identifies this model; ambiguous/account limits stay
+    // shared across all its models and never become a same-account retry loop.
+    const detail = responseErrorDetail(response);
+    const namedModel = detail.match(/\brate limit\s+(?:reached|exceeded)\s+for\s+(?:the\s+)?model\s+[`'"]?([A-Za-z0-9_.\/-]+)/i)?.[1];
+    if (provider === 'groq' && ['rate', 'quota'].includes(kind) && namedModel === route.model &&
+      /\b(?:tpm|rpm|tpd|rpd)\b|(?:tokens?|requests?)\s*(?:per|\/)\s*(?:minute|day)/i.test(detail)) account = false;
+    if (kind === 'auth' || kind === 'model') until = Infinity;
+    else if (kind === 'quota' && after === null) {
+      const nextDay = new Date();
+      nextDay.setHours(24, 0, 0, 0);
+      until = nextDay.getTime();
+    }
+    const key = account ? accountIdentity(route) : routeIdentity(route);
+    const previous = routingCooldowns.get(key);
+    const prior = previous?.epoch === configEpoch ? previous : null;
+    routingCooldowns.set(key, { until: Math.max(prior?.until || 0, until), epoch: configEpoch,
+      kind: prior && prior.until > until ? prior.kind : kind,
+      advisedUntil: Math.max(prior?.advisedUntil || 0, after === null ? 0 : Date.now() + after * 1000) });
+    // Retain one eligible GLM failure for the separately enabled legacy retry
+    // policy, used only after every immediately available fallback was tried.
+    if (provider === 'zhipu') {
+      job.glmFailure = { route, response, error };
+      // Capture the original finite retry window at its first eligible GLM
+      // failure, while immediately available alternatives continue to run.
+      fastRetryDelay(job, response, error, 'zhipu');
+    }
+    return true;
+  }
+
+  function orderedRoutes(job) {
+    const routes = [...job.routes];
+    if (successfulRoute?.epoch === configEpoch && successfulRoute.until > Date.now()) {
+      const index = routes.findIndex(route => routeIdentity(route) === successfulRoute.key);
+      if (index > 0) routes.unshift(...routes.splice(index, 1));
+    }
+    return routes;
+  }
+
+  function findRouteCache(task, data, routes) {
+    for (const route of routes) {
+      const key = cacheKey(task, data, route);
+      if (cache.has(key)) return { key, value: cache.get(key) };
+    }
+    return null;
+  }
+
+  function availableRoute(job) {
+    // This operation's explicit GLM fast mode can bypass a locally imposed
+    // busy cooldown, while new lookups still avoid that unhealthy account.
+    // Provider Retry-After and every nonbusy block remain authoritative.
+    if (job.retryRoute) return routeCoolingUntil(job.retryRoute, true) <= Date.now() ? job.retryRoute : null;
+    return orderedRoutes(job).find(route => !job.attempted.has(routeIdentity(route)) && routeCoolingUntil(route) <= Date.now()) || null;
+  }
+
+  function routingPoolError(job) {
+    const earliest = Math.min(...job.routes.map(route => routeCoolingUntil(route) || Infinity));
+    const wait = Number.isFinite(earliest) && earliest > Date.now() ? `约 ${Math.ceil((earliest - Date.now()) / 1000)} 秒后可重试。` : '请稍后重试，或在设置中检查 Key。';
+    return new Error(`当前配置的免费模型暂时都不可用。${wait}`);
+  }
+
+  function routingStatusText() {
+    const routes = routingCandidates();
+    if (config.autoFallback !== true || routes.length < 2) return '仅使用当前服务；配置另一家免费服务后可自动接力。';
+    const providers = new Set(routes.map(route => providerKind(route.endpoint))).size;
+    const active = successfulRoute?.epoch === configEpoch && successfulRoute.until > Date.now() ?
+      routes.find(route => routeIdentity(route) === successfulRoute.key) : null;
+    return `已配置 ${providers} 家服务、${routes.length} 个免费模型。${active ? `正在使用 ${SERVICES[providerKind(active.endpoint)].label} · ${active.model}。` : '遇到繁忙或额度限制时自动接力。'}`;
+  }
+
   function cooldownError(endpoint) {
     const remaining = (providerCooldowns.get(endpoint) || 0) - Date.now();
     if (remaining <= 0) { providerCooldowns.delete(endpoint); return null; }
@@ -2306,8 +2501,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     } catch (_) { return false; }
   }
 
-  function fastRetryDelay(job, response, error) {
-    if (!glmFastEnabled() || job.transport?.provider !== 'zhipu' ||
+  function fastRetryDelay(job, response, error, provider = job.transport?.provider) {
+    if (!glmFastEnabled() || provider !== 'zhipu' ||
       document.visibilityState !== 'visible' || !job.consumers.some(consumer => consumer.valid())) return null;
     const automatic = !job.consumers.some(consumer => !consumer.automatic && consumer.valid());
     if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) return null;
@@ -2335,7 +2530,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       const job = requestQueue[index];
       const valid = job.consumers.some(consumer => consumer.valid());
       const retryStopped = job.retryError && (!glmFastEnabled() || document.visibilityState !== 'visible' || Date.now() >= job.retryUntil);
-      if (valid && !retryStopped) continue;
+      const fallbackStopped = job.routed && job.hadFailure && document.visibilityState !== 'visible';
+      if (valid && !retryStopped && !fallbackStopped) continue;
       requestQueue.splice(index, 1);
       if (jobs.get(job.key) === job) jobs.delete(job.key);
       if (valid && retryStopped) {
@@ -2347,7 +2543,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function scheduleRetryExpiry() {
-    const deadline = Math.min(...requestQueue.map(job => job.retryUntil || Infinity));
+    const deadline = Math.min(...requestQueue.map(job => job.retryError ? job.retryUntil || Infinity : Infinity));
     if (Number.isFinite(deadline)) requestWakeTimer = setTimeout(drainRequestQueue, Math.max(0, deadline - Date.now()));
   }
 
@@ -2375,28 +2571,73 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       let deferred = false;
       let response = null;
       try {
-        const cooling = automatic ? cooldownError(job.endpoint) : null;
-        if (cooling) throw cooling;
         if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) throw cancelledRequest();
+        const cached = findRouteCache(job.task, job.data, job.routes);
+        if (cached) { job.resolve(cached.value); return; }
+        const route = job.routed ? availableRoute(job) : job.routes[0];
+        if (!route) throw routingPoolError(job);
+        if (!job.routed && automatic) {
+          const cooling = cooldownError(job.endpoint);
+          if (cooling) throw cooling;
+        }
+        if (job.routed && job.hadFailure && document.visibilityState !== 'visible') throw cancelledRequest();
+        job.route = route;
+        job.retryRoute = null;
+        job.attempted.add(routeIdentity(route));
         recordRequestUsage(job.task, automatic);
-        job.transport = requestCompletion(job.task, job.data);
+        const hasReadyFallback = job.routed && job.routes.some(candidate => !job.attempted.has(routeIdentity(candidate)) && routeCoolingUntil(candidate) <= Date.now());
+        job.transport = requestCompletion(job.task, job.data, route, hasReadyFallback ? 12000 : 45000);
         response = await job.transport.promise;
         if (job.epoch !== configEpoch) throw cancelledRequest();
         const result = validateResult(job.task, decodeResponse(response, job.transport.provider), job.data);
-        await cachePut(job.key, result);
+        if (job.routed) successfulRoute = { key: routeIdentity(route), until: Date.now() + 600000, epoch: configEpoch };
+        await cachePut(cacheKey(job.task, job.data, route), result);
         job.resolve(result);
       } catch (error) {
-        const delay = !error.cancelled && job.epoch === configEpoch ? fastRetryDelay(job, response, error) : null;
-        if (delay !== null) {
-          job.retryError = error;
-          job.readyAt = Date.now() + delay;
-          job.transport = null;
-          requestQueue.push(job);
-          deferred = true;
+        if (job.routed && !error.cancelled && job.epoch === configEpoch && job.route) {
+          const canSwitch = rememberRouteFailure(job, job.route, response, error);
+          job.hadFailure = true;
+          if (canSwitch && job.consumers.some(consumer => consumer.valid()) && document.visibilityState === 'visible' &&
+            !(automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason))) {
+            if (availableRoute(job)) {
+              job.transport = null;
+              job.readyAt = 0;
+              requestQueue.push(job);
+              deferred = true;
+            } else if (job.glmFailure) {
+              const failure = job.glmFailure;
+              const delay = fastRetryDelay(job, failure.response, failure.error, 'zhipu');
+              const coolingUntil = routeCoolingUntil(failure.route, true);
+              const readyAt = Math.max(Date.now() + (delay || 0), coolingUntil);
+              if (delay !== null && readyAt < job.retryUntil) {
+                job.retryError = failure.error;
+                job.retryRoute = failure.route;
+                job.readyAt = readyAt;
+                job.transport = null;
+                requestQueue.push(job);
+                deferred = true;
+              }
+            }
+          }
+          if (!deferred) {
+            const retired = !job.consumers.some(consumer => consumer.valid()) || document.visibilityState !== 'visible';
+            const terminal = retired ? cancelledRequest() : canSwitch ? routingPoolError(job) : error;
+            if (!terminal.cancelled && job.consumers.some(consumer => consumer.valid())) pauseAutomatic(terminal.message);
+            job.reject(terminal);
+          }
         } else {
-          if (response) rememberCooldown(response, job.transport?.provider, job.endpoint);
-          if (!error.cancelled && job.epoch === configEpoch) pauseAutomatic(error.message);
-          job.reject(error);
+          const delay = !error.cancelled && job.epoch === configEpoch ? fastRetryDelay(job, response, error) : null;
+          if (delay !== null) {
+            job.retryError = error;
+            job.readyAt = Date.now() + delay;
+            job.transport = null;
+            requestQueue.push(job);
+            deferred = true;
+          } else {
+            if (response && !job.routed) rememberCooldown(response, job.transport?.provider, job.endpoint);
+            if (!error.cancelled && job.epoch === configEpoch) pauseAutomatic(error.message);
+            job.reject(error);
+          }
         }
       } finally {
         // Keep shared consumers attached across retries, but release the actual
@@ -2418,8 +2659,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       platformEnabled() && (options.valid ? options.valid() : options.automatic || (isOpen && turn === revision)) };
     await Promise.all([cacheReady, usageReady]);
     if (!consumer.valid()) throw cancelledRequest();
+    const routes = routingCandidates();
     const key = cacheKey(task, data);
-    if (cache.has(key)) return cache.get(key);
+    const cached = findRouteCache(task, data, routes);
+    if (cached) return cached.value;
     if (jobs.has(key)) {
       const shared = jobs.get(key);
       shared.consumers.push(consumer);
@@ -2432,9 +2675,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       updateHomeStatus();
       throw cancelledRequest();
     }
-    const cooling = options.automatic ? cooldownError(config.endpoint) : null;
+    const routed = config.autoFallback === true && routes.length > 1;
+    const cooling = options.automatic && !routed ? cooldownError(config.endpoint) : null;
     if (cooling) { pauseAutomatic(cooling.message); throw cooling; }
-    const job = { key, task, data, epoch, endpoint: config.endpoint, consumers: [consumer], transport: null };
+    const job = { key, task, data, epoch, endpoint: config.endpoint, routes, routed, attempted: new Set(), consumers: [consumer], transport: null };
     job.result = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
     job.cancel = () => {
       job.consumers = [];
@@ -3341,7 +3585,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       const chosen = offsetRange(state.tweet.node, state.tweet.text, state.chosen.start, state.chosen.end, snapshot);
       if (chosen) retainHighlight(`inline-selected:${markerOwner(state)}`, chosen, 'selected');
     }
-    const marked = currentView === 'word' ? cache.get(cacheKey('select', { tweet: state.tweet.text }))?.items || [] : [];
+    const marked = currentView === 'word' ? findRouteCache('select', { tweet: state.tweet.text }, routingCandidates())?.value.items || [] : [];
     for (const item of items) {
       // Preserve a recommendation's whole-phrase tap target while allowing
       // every unmarked word in the same post to be queried directly.
@@ -3591,7 +3835,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         if (!visiblePost(old)) continue;
         const post = refreshSource(old);
         if (!post || !visiblePost(post)) continue;
-        const result = cache.get(cacheKey('select', { tweet: post.text }));
+        const result = findRouteCache('select', { tweet: post.text }, routingCandidates())?.value;
         if (!result) continue;
         for (const item of result.items) {
           const range = termRange(post.node, post.text, item.term);
@@ -3664,12 +3908,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     candidate = null; candidateSince = 0;
   }
 
-  function automaticAllowed() {
+  function automaticAllowed(ongoing = false) {
     if (launcherMenuOpen) return false;
     if (articleSessionActive()) return false;
     const focused = document.activeElement;
     const readingFeed = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
-    return platformEnabled() && config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && !automaticBudgetReached() && !configReadFailed && !configError(config) && !autoPauseReason && readingFeed && !touching && !moving &&
+    return platformEnabled() && config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && (ongoing || !automaticBudgetReached()) && !configReadFailed && !configError(config) && !autoPauseReason && readingFeed && !touching && !moving &&
       document.visibilityState === 'visible' && !selectionActive() && !focused?.matches('input,textarea,[contenteditable="true"]');
   }
 
@@ -3691,7 +3935,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function considerCandidate() {
-    if (!automaticAllowed()) { stopDwell(); return; }
+    if (!automaticAllowed(Boolean(autoJob))) { stopDwell(); return; }
     const next = centralPost();
     if (!next) { stopDwell(); return; }
     const now = performance.now();
@@ -3700,7 +3944,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       candidate = next;
       candidateSince = now;
     }
-    if (cache.has(cacheKey('select', { tweet: next.text }))) { paintMarks(); return; }
+    if (findRouteCache('select', { tweet: next.text }, routingCandidates())) { paintMarks(); return; }
     if (autoJob || dwellTimer) return;
     const elapsed = now - Math.max(candidateSince, lastMotion);
     dwellTimer = setTimeout(() => {
@@ -3712,8 +3956,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       }
       const pending = model('select', { tweet: current.text }, { automatic: true,
         valid: () => {
-          if (!automaticAllowed() || !candidate || candidate.node !== current.node ||
-            performance.now() - Math.max(candidateSince, lastMotion) < automaticDwellMs() || automaticCooldownMs() > 0) return false;
+          // Pace and daily allowance gate new sends in the queue. They must
+          // not retire this paragraph just because its first attempt was metered.
+          if (!automaticAllowed(true) || !candidate || candidate.node !== current.node ||
+            performance.now() - Math.max(candidateSince, lastMotion) < automaticDwellMs()) return false;
           const live = centralPost();
           return live?.node === current.node && live.text === current.text &&
             Math.abs(candidate.top - live.top) <= 3 && Math.abs(candidate.height - live.height) <= 3;
