@@ -4,7 +4,7 @@ const path = require('node:path');
 const CONFIG_KEY = 'xenglish.config.v1';
 const DEFAULT_CONFIG = {
   endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-  model: 'openai/gpt-oss-20b', apiKey: 'test-key', automatic: true, selectionProfile: 'balanced', autoPace: 'standard', autoDailyLimit: 100
+  model: 'openai/gpt-oss-20b', apiKey: 'test-key', automatic: true, selectionProfile: 'balanced', autoPace: 'standard', autoDailyLimit: 100, autoFallback: false
 };
 const MANUAL_CONFIG = { ...DEFAULT_CONFIG, automatic: false };
 const SENTENCE = 'His apology sounded less like contrition than a sop to his critics.';
@@ -58,7 +58,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       store: readStore
     };
     window.GM = {
-      info: { script: { name: 'X English', version: '0.19.1' } },
+      info: { script: { name: 'X English', version: '0.20.0' } },
       async getValue(name, fallback) {
         const values = readStore();
         return Object.prototype.hasOwnProperty.call(values, name) ? values[name] : fallback;

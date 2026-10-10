@@ -34,12 +34,22 @@ requiring a backend or build step just to install it.
   not silently open reading control. Do not auto-expand or fetch
   hidden/full articles, or widen site matching to arbitrary websites.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
-  sharing, budgets and manual retries. GLM fast mode is opt-in from reading
-  control only: serial requests, optional retry windows (30/60/120 seconds,
+  sharing, budgets and manual retries. Automatic free-model failover is an
+  explicitly requested product feature from 0.20.0, enabled by default through
+  `autoFallback` and controlled in settings. Use only saved official GLM/Groq
+  profiles and the curated free presets. A custom endpoint or non-allowlisted
+  primary uses the original single-service path. Freeze each job's routing policy
+  and use each route's own endpoint and key. Preserve provider/model cache identity,
+  serial transport, account-wide quota/auth cooldowns and actual-attempt metering.
+  Only an explicit, structured model-specific rate limit may cool one model;
+  ambiguous rate limits and account/organisation limits must cool the account.
+  No background probes, keepalive, paid-model discovery or request prefetching.
+- GLM fast mode is opt-in from reading control only. Try ready fallback routes
+  before same-service retries; preserve optional retry windows (30/60/120 seconds,
   default 60) or explicit continuous retries. A retry waits 0.3–0.5 seconds after
   eligible failure, longer when required by the provider. Stale/hidden consumers,
   disabling the mode, non-retryable errors and daily automatic limits still stop
-  retries; never duplicate an active request or add prefetching/provider fallback.
+  retries; never duplicate an active request. Keep routing controls out of word cards.
 - Render model output as text, not HTML. Never commit real credentials, personal
   reading data, full test traces or local configuration.
 - Check 320 px, light/dark, shortened Safari viewports and accessibility modes.
