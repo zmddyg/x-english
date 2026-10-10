@@ -23,8 +23,13 @@ for example `/preview?scene=article-word&theme=light&motion=reduce`.
 
 All model requests end in `dev/mock.js`. It contains a small, deliberate
 vocabulary; other selected words return “meaning unknown” instead of a made-up
-definition. Values are stored in memory only. Reloading resets settings, cache,
-and request counts. Do not enter a real API Key. The mock has no real-network
+definition. The public Kilo model-directory GET is also mocked with three free
+text-model fixtures, so settings and anonymous-pool routing can be exercised.
+Metadata resolves independently of the held loading scene and is counted separately
+in `window.__xenglishPreview.catalogRequests`; the toolbar's simulated-request count
+continues to count inference only. Other GET addresses return a fixed local error.
+Values are stored in memory only. Reloading resets settings, cache, and both request
+counts. Do not enter a real API Key. The mock has no real-network
 fallback, and the development server's CSP blocks external connections. No X
 login or API quota is required. Only an explicit public-file allowlist is served;
 project secrets and arbitrary filesystem paths are not exposed.

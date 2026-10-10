@@ -36,6 +36,7 @@
 | 触摸和滚动 | `readingPress`、`onMotion`、`touchstart` / `touchend` 监听 |
 | 模型提示与校验 | `TASK_PROMPTS`、`validateResult`、`model` |
 | 请求、接力和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`autoFallback`、`fastRetryDelay`、`discardStaleRequests`、`rememberCooldown`、`decodeResponse` |
+| 免费来源与动态名单 | `SERVICES`、`FREE_MODELS`、`catalogModel`、`ensureFreeCatalog`、`freeModelsFor`、`routingCandidates` |
 | 语境缓存 | `cacheKey`、`canonicalCacheData`、`loadSavedCache`、`cachePut` |
 | 本机用量 | `ensureUsageDay`、`queueUsageWrite`、`recordRequestUsage` |
 
@@ -64,9 +65,10 @@
 
 | key | 内容 |
 | --- | --- |
-| `xenglish.config.v1` | 服务、各服务密钥、自动接力开关、界面偏好 |
+| `xenglish.config.v1` | 服务、各服务密钥、自动接力及免 Key 池开关、Mistral 免费模式确认、界面偏好 |
 | `xenglish.cache.v1` | 7 天、最多 400 项、2 MiB 预算的语境缓存，不含 Key |
 | `xenglish.usage.v1` | 设备本地日期的请求和已报告 token 计数 |
+| `xenglish.free-models.v1` | Kilo 公开免费目录的精简候选与核对时间，24 小时，不含 Key 或阅读原文 |
 
 软件版本与缓存 revision 分开。只改外观时不要清空缓存或改 key。扩展存储没有跨标签页原子事务，本机上限是省额辅助，不是服务商硬配额。
 
@@ -130,6 +132,8 @@ Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成
 
 ## 0.20.0 免费模型自动接力
 
+以下记录初版接力；0.21.0 的新来源与目录缓存见下一节。
+
 `autoFallback` 默认 true，开关位于设置。接力只对当前官方端点和允许列表内的免费预设生效：智谱 `glm-4.7-flash`，Groq `openai/gpt-oss-20b`、`openai/gpt-oss-120b` 与 `qwen/qwen3.8-27b`。备用配置来自既有 `serviceProfiles`，服务密钥分别保存；每条路线使用自己的 endpoint、model 与 Key，不改写全局首选配置。手填其他模型或自定义端点继续使用单服务路径，不自动发现付费模型，也不新增 Kilo 或后端。
 
 每个任务冻结当前路线与配置快照。先查候选路线的语境缓存；需要发送时，优先使用本标签页最近成功的路线，这个偏好持续约 10 分钟，否则从当前首选开始。失败后对错误分类，跳过冷却路线，再由原串行队列接力，每条候选在本轮接力中最多尝试一次。认证、账户 / 组织限额和未明确归属的限流使整个服务账户冷却；只有结构化错误明确指出本次模型及其模型限额时，才仅冷却那个模型。连接失败、模型不可用或无效输出可以尝试下一条路线；模型有效返回「不确定」是合法结果，不能为了强行给出释义而再次接力。输入过长和内容审核错误也不会触发换模型。遵守有效 `Retry-After`，没有后台探测或定时 ping。
@@ -139,3 +143,19 @@ Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成
 可用备用路线优先于 GLM 高频加试，之后才按已启用的加试设置处理适合重试的智谱错误。显式高频加试可跳过本地对临时繁忙设置的避让时间，仍等待约 0.3–0.5 秒，并遵守服务的等待建议；其他错误的冷却继续有效。切词、关闭、页面变化、切后台或设置变化使消费者失效后，不再为该任务发送下一次接力；已发请求可完成并缓存，设置变化仍取消旧传输。自动任务每次发送仍检查本机上限，单个失败服务不会在其他服务可用时先暂停自动标记。全部候选都不可用且不能加试时进入正常失败流程，不承诺免费额度无限或持续可用。
 
 设计参考 [dsh-our-free-model](https://github.com/Ebony-Vinyl/dsh-our-free-model) 的模型能力目录、调用配置快照与故障冷却思路；这里自行实现轻量路由，没有复制其桌面网关、账号授权流程或定时模型探测。Groq 预设依据[官方免费账户限额表](https://console.groq.com/docs/rate-limits.md)，名单需随官方模型调整维护。浏览器测试使用模拟服务，不能替代真实账户额度、模型质量和 iPhone 原生传输验收。
+
+## 0.21.0 多来源与动态免费目录
+
+扩展仍直接运行在 iPhone，没有新增后端或账号池服务器。`serviceProfiles` 每家保存一份 endpoint / model / Key：沿用智谱和 Groq，增加 Mistral 的 `mistral-small-latest`、OpenRouter 的 `openrouter/free`，以及 Kilo 免 Key 来源。`mistralFreeMode` 默认 false，读者确认账户处于免费模式后才让 Mistral 参加免费接力；脚本不能读取或更改其计费套餐。`communityPool` 默认 false，在设置明确加入 Kilo 备用；直接将 Kilo 选为首选也可免 Key 调用。自定义和未确认的付费路线不会混入免费池，DeepSeek 付费接口仍不参与。
+
+Kilo 使用公开目录按需更新候选。`catalogModel` 只接受 `isFree === true`、所有价格为零、支持文本输入输出的通用模型，排除审核和代码专用模型，最多保存 8 个候选。`ensureFreeCatalog` 在 GM 存储缓存目录 24 小时，供下一次打开页面复用。Kilo 作为备用且缺少有效目录时，先使用已配服务；它们没有可用路线后才 GET，不为名单网络请求耽误健康服务。Kilo 作为首选、或没有可用的已配服务时，先取得目录；设置也提供「更新免费模型名单」。失败后自动刷新至少冷却 5 分钟，手动按钮可立即再试。目录刷新共享在途请求，等待不占推理传输位置；不发测试推理、原文或鉴权 Key，不计入 AI 用量，没有周期探测。目录成功返回不代表模型实际可用，运行时健康状态仍来自当前学习请求。
+
+候选先纳入首选，再纳入其他已配置服务的首选模型，最后补入同服务的额外免费模型。任务创建后冻结配置、各服务凭据与已取得的候选，不在排队期间改用另一套设置。尚未取得目录的 Kilo，只在这份配置允许且确实需要备用时补入一次经过校验的候选；后续配置或账号变化不能加入旧任务。普通接力最多实际发送 8 次，每条路线至多一次；目录候选数量与单次尝试预算是两个不同上限。已有 GLM 高频加试作为单独、显式开启的尾部策略，不因新增来源而默认开启。
+
+冻结路线不能永久授权已过期的价格。Kilo 在实际发送前再次校验当前免费目录；过期或不再符合条件的候选不发送，也不产生虚构用量。`freeCatalogCacheModels` 只保留旧模型 ID 供词义缓存匹配，不授权新请求，因此有效的旧释义可以在目录过期时直接读出，无需先刷新公开目录。
+
+免费额度必须按真实范围处理。OpenRouter 不同免费模型共用账户额度；Kilo 的匿名和登录模型共用 IP 限额，因此它的账户级冷却不能按 Key 拆开。Mistral 月度免费额度可能由组织共享，明确月额度错误不能按日额度处理，也不能通过换模型继续撞限额。Groq 只有结构化错误明确指出模型与具体模型限额时才能缩小冷却范围。更多模型或多把同账号 Key 并不产生独立账户额度。
+
+新增服务继续沿用串行传输、逐次计量、同语境缓存、在途共享、消费者过期判断和最近成功路线偏好。Kilo 无 Key 时不附加 Bearer 空鉴权；若网关返回 SSE，即使请求为非流式，也先收集完整内容再经同一结果校验入口处理，不逐字改变词卡。目录和服务控制只放在设置与阅读控制，词卡结构不变。缓存 revision 无需随目录扩展更新。
+
+相关回归在 `tests/free-pool.spec.js`，检查目录筛选与缓存、免 Key 配置、各服务草稿、独立服务优先、次数上限、共有额度冷却和 SSE 解码；浏览器响应均为模拟数据。官方规则于 2026-10-10 核对：[Kilo 鉴权](https://kilo.ai/docs/gateway/authentication)、[Kilo 限额](https://kilo.ai/docs/gateway/usage-and-billing)、[OpenRouter 限额](https://openrouter.ai/docs/api_reference/limits.md)、[Mistral 免费模式](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key)、[Mistral 用量](https://docs.mistral.ai/admin/billing-usage/subscriptions/usage-limits)。名单扩展解决维护与接力，实际质量和可用额度仍需真实账户验收。

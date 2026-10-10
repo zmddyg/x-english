@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.20.0
+// @version      0.21.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -33,27 +33,34 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.20.0';
+  const VERSION = '0.21.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
     groq: { label: 'Groq', endpoint: 'https://api.groq.com/openai/v1/chat/completions', model: 'openai/gpt-oss-20b', hint: '免费方案有请求次数和 token 限额，以账户为准。' },
+    mistral: { label: 'Mistral 免费账户', endpoint: 'https://api.mistral.ai/v1/chat/completions', model: 'mistral-small-latest', hint: '先在 Mistral 控制台选择 Free 模式；同组织的模型共用限额。' },
+    openrouter: { label: 'OpenRouter 免费路由', endpoint: 'https://openrouter.ai/api/v1/chat/completions', model: 'openrouter/free', hint: '需注册并填写 Key；只请求零价格供应商，免费账户仍有日限额。' },
+    kilo: { label: 'Kilo 免 Key 免费池', endpoint: 'https://api.kilo.ai/api/gateway/chat/completions', model: 'openrouter/free', hint: '无需 Key；仅使用目录确认免费的文本模型，同一 IP 共用限额。上游可能保留输入用于训练。' },
     custom: { label: '自定义', endpoint: '', model: '', hint: '需兼容 Chat Completions；Key 只用于所填服务。' },
   };
-  // General-purpose text models in the official free-plan catalog, checked
-  // 2026-10-09. No probes, paid models, guardrails or retired aliases in the pool.
+  // General-purpose text presets in official free plans. Mistral additionally
+  // requires confirmation of the account's Free mode; aliases alone are not
+  // proof of account pricing. No probes, guardrails or retired aliases.
   // https://console.groq.com/docs/rate-limits
   // https://docs.bigmodel.cn/cn/guide/models/free/glm-4.7-flash
   const FREE_MODELS = {
     zhipu: ['glm-4.7-flash'],
     groq: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
+    mistral: ['mistral-small-latest'],
+    openrouter: ['openrouter/free'],
+    kilo: [], // Populated only from the verified public zero-price directory.
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, autoFallback: true, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, autoFallback: true, communityPool: false, mistralFreeMode: false, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
       if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return 'custom';
-      for (const kind of ['zhipu', 'groq']) if (url.href.replace(/\/$/, '') === SERVICES[kind].endpoint) return kind;
+      for (const kind of Object.keys(SERVICES)) if (kind !== 'custom' && url.href.replace(/\/$/, '') === SERVICES[kind].endpoint) return kind;
     } catch (_) { /* A partially edited address is a custom draft. */ }
     return 'custom';
   }
@@ -62,10 +69,159 @@
     for (const kind of Object.keys(SERVICES)) {
       const saved = value?.[kind];
       if (saved && ['endpoint', 'model', 'apiKey'].every(key => typeof saved[key] === 'string' && saved[key].length < 4096) && providerKind(saved.endpoint) === kind) {
-        profiles[kind] = { endpoint: saved.endpoint, model: saved.model, apiKey: saved.apiKey };
+        profiles[kind] = { endpoint: saved.endpoint, model: saved.model, apiKey: kind === 'kilo' ? '' : saved.apiKey };
       }
     }
     return profiles;
+  }
+  // Keep only public capabilities and zero-price attestations, never credentials
+  // or the provider's full catalog. Refresh on demand; no model-health pings.
+  const FREE_CATALOG_KEY = 'xenglish.free-models.v1';
+  const FREE_CATALOG_TTL = 24 * 60 * 60 * 1000;
+  const FREE_CATALOG_URL = 'https://api.kilo.ai/api/gateway/models';
+  let freeCatalog = { version: 1, checkedAt: 0, models: [] };
+  let freeCatalogPromise = null;
+  let freeCatalogFailureUntil = 0;
+  let freeCatalogFailed = false;
+  let freeCatalogLoaded = false;
+
+  function freeProfileAllowed(provider, value = config) {
+    return provider !== 'mistral' || value.mistralFreeMode === true;
+  }
+
+  function freeCatalogFresh() {
+    const age = Date.now() - freeCatalog.checkedAt;
+    return freeCatalog.checkedAt > 0 && age >= 0 && age < FREE_CATALOG_TTL;
+  }
+
+  function freeModelsFor(provider) {
+    if (provider !== 'kilo') return FREE_MODELS[provider] || [];
+    return freeCatalogFresh() ? freeCatalog.models.filter(model => !model.expiresAt || model.expiresAt > Date.now()).map(model => model.id) : [];
+  }
+
+  function freeCatalogCacheModels() {
+    // IDs only for result-cache reads; this never authorizes a new request.
+    return freeCatalog.models.map(model => model.id);
+  }
+
+  function needsCommunityCatalog(value = config) {
+    const provider = providerKind(value.endpoint);
+    return provider === 'kilo' || (value.autoFallback === true && value.communityPool === true && freeProfileAllowed(provider, value) && Boolean(FREE_MODELS[provider]?.includes(value.model)));
+  }
+
+  function zeroPrice(value) {
+    return (typeof value === 'number' && value === 0) || (typeof value === 'string' && /^0(?:\.0+)?$/.test(value));
+  }
+
+  function catalogModel(value, saved = false) {
+    if (!value || typeof value !== 'object' || value.isFree !== true || typeof value.id !== 'string' || value.id.length > 160 || !/^[\w][\w./:-]*$/.test(value.id)) return null;
+    const descriptor = `${value.id} ${typeof value.name === 'string' ? value.name.slice(0, 200) : ''}`;
+    if (/(?:content[-_ ]?safety|guardrail|moderation|embedding|rerank|\btts\b|\basr\b|whisper|text[-_ ]?to[-_ ]?speech|\bcode\b)/i.test(descriptor)) return null;
+    if (typeof value.description === 'string' && /\b(?:latest|first|specialized|dedicated)\s+(?:agentic\s+)?coding\s+(?:agent\s+)?model\b/i.test(value.description.slice(0, 500))) return null;
+    const prices = value.pricing;
+    if (!prices || typeof prices !== 'object' || Array.isArray(prices) || Object.keys(prices).length > 32 || !zeroPrice(prices.prompt) || !zeroPrice(prices.completion)) return null;
+    // New fee fields must be zero too. Discount is known non-billing metadata;
+    // do not assume an unfamiliar surcharge is harmless because isFree is true.
+    if (Object.entries(prices).some(([key, price]) => key === 'discount' ? typeof price !== 'number' || !Number.isFinite(price) || price < 0 || price > 1 : !zeroPrice(price))) return null;
+    const input = saved ? value.input : value.architecture?.input_modalities;
+    const output = saved ? value.output : value.architecture?.output_modalities;
+    if (!Array.isArray(input) || input.length > 16 || !input.includes('text') || !Array.isArray(output) || output.length > 16 || !output.includes('text') || output.some(kind => kind !== 'text')) return null;
+    let expiresAt = 0;
+    if (saved) {
+      if (!Number.isFinite(value.expiresAt) || value.expiresAt < 0) return null;
+      expiresAt = value.expiresAt;
+    } else if (value.expiration_date !== undefined && value.expiration_date !== null) {
+      if (typeof value.expiration_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.expiration_date)) return null;
+      expiresAt = Date.parse(`${value.expiration_date}T23:59:59.999Z`);
+      if (!Number.isFinite(expiresAt) || new Date(expiresAt).toISOString().slice(0, 10) !== value.expiration_date) return null;
+    }
+    if (!saved && expiresAt && expiresAt <= Date.now()) return null;
+    const parameters = saved ? value.parameters : value.supported_parameters;
+    if (parameters !== undefined && (!Array.isArray(parameters) || parameters.length > 64)) return null;
+    const allowedParameters = Array.isArray(parameters) ? parameters.filter(key => ['response_format', 'reasoning', 'reasoning_effort', 'include_reasoning'].includes(key)) : [];
+    const priority = value.id === 'openrouter/free' ? 0 : value.id.startsWith('nvidia/nemotron-3-super-') ? 1 : value.id.startsWith('dots-studio/') ? 2 : value.id.startsWith('liquid/lfm-') ? 100 : 10;
+    return { id: value.id, isFree: true, pricing: { prompt: 0, completion: 0 }, input: ['text'], output: ['text'], parameters: [...new Set(allowedParameters)], expiresAt, priority };
+  }
+
+  function catalogSnapshot(value) {
+    if (!value || value.version !== 1 || !Number.isFinite(value.checkedAt) || value.checkedAt <= 0 || value.checkedAt > Date.now() + 60000 || !Array.isArray(value.models) || value.models.length > 8) return null;
+    const models = value.models.map(model => catalogModel(model, true));
+    if (models.some(model => !model) || new Set(models.map(model => model.id)).size !== models.length) return null;
+    return { version: 1, checkedAt: value.checkedAt, models };
+  }
+
+  const freeCatalogReady = (async () => {
+    let timer;
+    try {
+      const saved = await Promise.race([Promise.resolve().then(() => GM.getValue(FREE_CATALOG_KEY, null)), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('catalog storage timeout')), 2500); })]);
+      const checked = catalogSnapshot(saved);
+      if (checked) freeCatalog = checked;
+    } catch (_) { /* A public directory can be retrieved without local storage. */ }
+    finally { clearTimeout(timer); freeCatalogLoaded = true; }
+  })();
+
+  function freeCatalogState() {
+    return { state: freeCatalogPromise ? 'loading' : freeCatalogFresh() ? 'ready' : freeCatalogFailed ? 'unavailable' : freeCatalog.checkedAt ? 'stale' : 'disabled', models: freeModelsFor('kilo'), updatedAt: freeCatalog.checkedAt };
+  }
+
+  function freeCatalogStatusText() {
+    const result = freeCatalogState();
+    if (result.state === 'loading' || !freeCatalogLoaded) return '正在读取免费模型目录…';
+    if (result.state === 'ready') return `已核对 ${result.models.length} 个免费文本模型；目录保留 24 小时，查询时按需更新。`;
+    if (result.state === 'unavailable') return '免费目录暂时无法更新；过期模型不会请求，已有服务仍可接力。';
+    if (result.state === 'stale') return '免费目录已过期；下次需要此池时先核对价格和模型。';
+    return '使用前读取公开免费目录，不测试模型、不发送阅读正文。';
+  }
+
+  function requestFreeCatalog() {
+    return new Promise((resolve, reject) => {
+      let handle;
+      let settled = false;
+      const finish = (error, response) => {
+        if (settled) return;
+        settled = true; clearTimeout(timer);
+        if (error) reject(error); else resolve(response);
+      };
+      const timer = setTimeout(() => {
+        finish(new Error('catalog timeout'));
+        try { handle?.abort(); } catch (_) { /* Best effort only. */ }
+      }, 8000);
+      try {
+        handle = GM.xmlHttpRequest({ method: 'GET', url: FREE_CATALOG_URL, headers: { Accept: 'application/json' }, timeout: 8000, responseType: 'text',
+          onload: response => finish(null, response), onerror: () => finish(new Error('catalog unavailable')),
+          ontimeout: () => finish(new Error('catalog timeout')), onabort: () => finish(new Error('catalog cancelled')) });
+        if (handle && typeof handle.then === 'function') handle.then(response => finish(null, response), () => finish(new Error('catalog unavailable')));
+      } catch (_) { finish(new Error('catalog unavailable')); }
+    });
+  }
+
+  async function ensureFreeCatalog(value = config, { force = false } = {}) {
+    await freeCatalogReady;
+    if (!force && !needsCommunityCatalog(value)) return freeCatalogState();
+    if (freeCatalogPromise) return freeCatalogPromise;
+    if (!force && (freeCatalogFresh() || Date.now() < freeCatalogFailureUntil)) return freeCatalogState();
+    freeCatalogPromise = (async () => {
+      try {
+        const response = await requestFreeCatalog();
+        const raw = response?.responseText ?? response?.response;
+        if (Number(response?.status) !== 200 || typeof raw !== 'string' || raw.length > 2 * 1024 * 1024) throw new Error('catalog invalid');
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed?.data) || parsed.data.length > 2000) throw new Error('catalog invalid');
+        const models = [];
+        for (const candidate of parsed.data) {
+          const model = catalogModel(candidate);
+          if (model && !models.some(saved => saved.id === model.id)) models.push(model);
+        }
+        models.sort((a, b) => a.priority - b.priority || Number(b.parameters.includes('response_format')) - Number(a.parameters.includes('response_format')) || a.id.localeCompare(b.id));
+        freeCatalog = { version: 1, checkedAt: Date.now(), models: models.slice(0, 8) };
+        freeCatalogFailed = false; freeCatalogFailureUntil = 0;
+        // Storage is best effort and must not lengthen the first lookup.
+        Promise.resolve().then(() => GM.setValue(FREE_CATALOG_KEY, freeCatalog)).catch(() => {});
+      } catch (_) { freeCatalogFailed = true; freeCatalogFailureUntil = Date.now() + 5 * 60 * 1000; }
+      finally { freeCatalogPromise = null; }
+      return freeCatalogState();
+    })();
+    return freeCatalogPromise;
   }
   const PARTS_OF_SPEECH = {
     noun: ['n.', '名词'], verb: ['v.', '动词'], adjective: ['adj.', '形容词'], adverb: ['adv.', '副词'],
@@ -1519,7 +1675,7 @@
     const hint = body.querySelector('[data-detection-hint]');
     const dwell = automaticDwellMs() / 1000;
     const wikipediaHome = platform.id === 'wikipedia' && wikipediaMainPage();
-    if (hint) textFeedback(hint, !platformEnabled() ? '此站点尚未启用，启用后即可原文查词。' : !articleCount && !detectedCount ? platform.id === 'wikipedia' ? '等待正文加载；折叠的章节需先展开。' : '还没找到正文。页面加载后可重新识别。' : configError(config) ? '先在设置中连接 AI 服务。' : wikipediaHome ? '首页支持原文点词，正文链接也能查。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
+    if (hint) textFeedback(hint, !platformEnabled() ? '此站点尚未启用，启用后即可原文查词。' : !articleCount && !detectedCount ? platform.id === 'wikipedia' ? '等待正文加载；折叠的章节需先展开。' : '还没找到正文。页面加载后可重新识别。' : routingConfigError(config, { pendingCatalog: true }) ? '先在设置中连接 AI 服务。' : wikipediaHome ? '首页支持原文点词，正文链接也能查。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
     const readingHint = body.querySelector('.reading-hint');
     if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点左下角「选词」后直接点原文，滚动后可继续选。');
     const diagnostics = body.querySelector('.diagnostics');
@@ -1531,7 +1687,7 @@
       textFeedback(pilotToggle, configReadFailed ? '请先在设置中修复读取问题' : `${platformEnabled() ? '停用' : '启用'}${label}试用`);
     }
     const autoState = body.querySelector('[data-auto-state]');
-    if (autoState) textFeedback(autoState, !platformEnabled() ? '启用后沿用当前服务与自动标记偏好。' : wikipediaHome ? '首页仅主动查词，不自动筛选；词条仍沿用你的自动标记偏好。' : autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '正文会发送给所选 AI 服务；释义和例句按需请求。'));
+    if (autoState) textFeedback(autoState, !platformEnabled() ? '启用后沿用当前服务与自动标记偏好。' : wikipediaHome ? '首页仅主动查词，不自动筛选；词条仍沿用你的自动标记偏好。' : autoPauseReason || (usageStorageIssue ? '本机用量暂时无法保存，自动标记已暂停；仍可主动查词。请刷新后再试。' : automaticBudgetReached() ? `今日自动标记已达 ${config.autoDailyLimit} 次，仍可主动查词。可在设置调整上限。` : routingConfigError(config, { pendingCatalog: true }) ? '先在设置中连接服务，或启用免 Key 备用池。' : '正文会发送给可用的 AI 服务；释义和例句按需请求。'));
     const usageSummary = body.querySelector('[data-usage-summary]');
     if (usageSummary) textFeedback(usageSummary, usageSummaryText());
     const routingStatus = body.querySelector('[data-routing-status]');
@@ -1580,7 +1736,7 @@
       else close();
     }, 'button primary');
     actions.append(resume, button('重新识别', () => { scan(); updateHomeStatus(); }));
-    const autoStatus = el('p', 'hint', autoPauseReason || (configError(config) ? '先在设置中填写密钥，才会开始自动标记。' : '自动筛选会发送停留阅读的正文；不会提前处理整条信息流。'));
+    const autoStatus = el('p', 'hint', autoPauseReason || (routingConfigError(config, { pendingCatalog: true }) ? '先在设置中连接服务，或启用免 Key 备用池。' : '自动筛选会发送停留阅读的正文；不会提前处理整条信息流。'));
     autoStatus.setAttribute('data-auto-state', '');
     const autoToggle = button(autoPauseReason || !config.automatic ? '恢复自动标记' : '暂停自动标记', async () => {
       autoToggle.disabled = true;
@@ -1693,8 +1849,9 @@
       const url = new URL(value.endpoint);
       if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return 'API 地址请填写完整的 HTTPS 接口地址，不附带账号、查询参数或锚点。';
     } catch (_) { return '请填写完整的 HTTPS API 地址。'; }
-    if (!value.model.trim()) return '请填写模型名称。';
-    if (!value.apiKey.trim()) return '请填写 API Key。';
+    if (typeof value.model !== 'string' || !value.model.trim()) return '请填写模型名称。';
+    if (providerKind(value.endpoint) === 'kilo') return '';
+    if (typeof value.apiKey !== 'string' || !value.apiKey.trim()) return '请填写 API Key。';
     if (/[\r\n]/.test(value.apiKey)) return 'API Key 中不能包含换行。';
     return '';
   }
@@ -1710,7 +1867,7 @@
     body.removeAttribute('aria-busy');
     setBusy(status('正在读取设置…'), true);
     presentPanel();
-    await configReady;
+    await Promise.all([configReady, freeCatalogReady]);
     if (!isOpen || turn !== revision) return;
     body.replaceChildren();
     body.scrollTop = 0;
@@ -1790,13 +1947,36 @@
       input.autocomplete = 'off';
       input.autocapitalize = 'none';
       input.spellcheck = false;
-      input.required = true;
+      input.required = key !== 'apiKey';
       input.setAttribute('autocorrect', 'off');
       input.name = key;
       wrapper.append(input);
       connection.append(wrapper);
       fields[key] = input;
     }
+    const mistralLabel = el('label', 'display-option');
+    const mistralFree = el('input');
+    mistralFree.type = 'checkbox'; mistralFree.name = 'mistralFreeMode'; mistralFree.checked = config.mistralFreeMode;
+    mistralLabel.append(el('span', '', '此账户使用免费模式'), mistralFree);
+    const mistralHint = el('p', 'hint', '在 Mistral Studio 确认 Free mode，并关闭 pay-as-you-go。只有勾选确认后才加入免费池；月度额度由组织共用。');
+    connection.append(mistralLabel, mistralHint);
+    const registration = el('a', 'hint');
+    registration.target = '_blank'; registration.rel = 'noopener noreferrer';
+    connection.append(registration);
+    const syncServiceFields = () => {
+      const anonymous = activeService === 'kilo';
+      fields.model.readOnly = anonymous;
+      fields.apiKey.closest('label').hidden = anonymous;
+      fields.apiKey.disabled = anonymous;
+      if (anonymous) fields.apiKey.value = '';
+      mistralLabel.hidden = activeService !== 'mistral';
+      mistralHint.hidden = activeService !== 'mistral';
+      const links = { zhipu: 'https://open.bigmodel.cn/', groq: 'https://console.groq.com/keys', mistral: 'https://console.mistral.ai/', openrouter: 'https://openrouter.ai/settings/keys', kilo: 'https://kilo.ai/docs/gateway/usage-and-billing' };
+      registration.hidden = !links[activeService];
+      if (links[activeService]) registration.href = links[activeService];
+      registration.textContent = anonymous ? '查看免 Key 免费池的使用规则 ↗' : '打开服务控制台获取 Key ↗';
+    };
+    syncServiceFields();
     let previousAddress = fields.endpoint.value;
     const fieldValues = () => Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value.trim()]));
     service.addEventListener('change', () => {
@@ -1806,6 +1986,7 @@
       for (const key of Object.keys(fields)) fields[key].value = next[key];
       previousAddress = fields.endpoint.value;
       textFeedback(serviceHint, SERVICES[activeService].hint);
+      syncServiceFields();
     });
     const origin = address => { try { return new URL(address).origin; } catch (_) { return ''; } };
     fields.endpoint.addEventListener('input', () => {
@@ -1816,8 +1997,9 @@
       activeService = providerKind(previousAddress.trim());
       service.value = activeService;
       textFeedback(serviceHint, SERVICES[activeService].hint);
+      syncServiceFields();
     });
-    connection.append(el('p', 'hint', '在「AI 服务」分别填写智谱与 Groq 的 Key，再保存一次即可。各服务保留自己的 Key；当前选项作为首选。请确认账户使用免费计划。'));
+    connection.append(el('p', 'hint', '各服务分别填 Key，切换选项后可一起保存；当前选项优先。Kilo 无需注册。'));
     const routing = el('section', 'control-group');
     routing.append(el('h3', '', '免费模型自动接力'));
     const fallbackLabel = el('label', 'display-option');
@@ -1827,23 +2009,53 @@
     fallbackLabel.append(el('span', '', '自动接力免费模型'), fallback);
     const poolHint = el('p', 'hint');
     poolHint.id = 'routing-pool-hint';
-    const updatePoolHint = () => {
+    const communityLabel = el('label', 'display-option');
+    const community = el('input');
+    community.type = 'checkbox'; community.name = 'communityPool'; community.checked = config.communityPool;
+    community.setAttribute('aria-describedby', 'community-pool-hint');
+    communityLabel.append(el('span', '', '加入免 Key 备用池'), community);
+    const communityHint = el('p', 'hint', '免 Key，200 次/小时/IP；免费模型可能使用输入训练。');
+    communityHint.id = 'community-pool-hint';
+    const catalogStatus = el('p', 'hint');
+    catalogStatus.setAttribute('role', 'status');
+    catalogStatus.setAttribute('aria-live', 'polite');
+    const refreshCatalog = button('更新免费模型名单', async () => {
+      refreshCatalog.disabled = true; setBusy(refreshCatalog, true);
+      try {
+        await ensureFreeCatalog(routingDraft(), { force: true });
+      } finally {
+        refreshCatalog.disabled = false; setBusy(refreshCatalog, false);
+        if (isOpen && turn === revision) { updatePoolHint(); updateHomeStatus(); }
+      }
+    });
+    const routingDraft = () => {
       const current = fieldValues();
       const profiles = { ...drafts, [providerKind(current.endpoint)]: current };
-      const routes = routingCandidates({ ...config, ...current, autoFallback: fallback.checked, serviceProfiles: serviceProfiles(profiles) });
-      const currentKind = providerKind(current.endpoint);
+      return { ...config, ...current, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, serviceProfiles: serviceProfiles(profiles) };
+    };
+    const updatePoolHint = () => {
+      const draft = routingDraft();
+      const routes = routingCandidates(draft);
+      const currentKind = providerKind(draft.endpoint);
+      community.disabled = !fallback.checked;
+      const catalogRelevant = currentKind === 'kilo' || (fallback.checked && community.checked && needsCommunityCatalog(draft));
+      catalogStatus.hidden = refreshCatalog.hidden = !catalogRelevant;
+      catalogStatus.textContent = freeCatalogStatusText();
       if (!fallback.checked) poolHint.textContent = '只使用首选服务；已有 Key 和缓存继续保留。';
-      else if (!FREE_MODELS[currentKind]?.includes(current.model)) poolHint.textContent = '当前自定义地址或模型只按你的设置请求，不参与免费池自动切换。';
-      else if (configError(current)) poolHint.textContent = '先填写当前服务的 Key；切换服务填写另一把 Key 后可一起保存。';
+      else if (currentKind !== 'kilo' && !FREE_MODELS[currentKind]?.includes(draft.model)) poolHint.textContent = '当前自定义地址或模型只按你的设置请求，不参与免费池自动切换。';
+      else if (currentKind === 'mistral' && !mistralFree.checked) poolHint.textContent = '请先确认此 Mistral 账户使用免费模式。';
+      else if (!routes.length) poolHint.textContent = needsCommunityCatalog(draft) ? '首次查词时读取免费名单；也可以先点击下方更新，不消耗 AI 请求额度。' : '填写一家服务的 Key 即可开始；其他服务随时补充。';
       else {
-        const providers = [...new Set(routes.map(route => SERVICES[providerKind(route.endpoint)].label))].join('、');
-        poolHint.textContent = routes.length > 1 ? `已就绪：${providers}，共 ${routes.length} 个模型。繁忙或额度不足时自动接力，成功后继续沿用；不发送后台探测。` : '当前只有 GLM。可在「AI 服务」再填 Groq 的免费方案 Key，让查词自动接力。';
+        const providers = new Set(routes.map(route => providerKind(route.endpoint))).size;
+        poolHint.textContent = `已配置 ${providers} 家服务、${routes.length} 个模型。${routes.length > 1 ? '繁忙或额度不足时自动接力。' : '可再添加服务或启用免 Key 备用池。'}`;
       }
     };
     for (const input of Object.values(fields)) input.addEventListener('input', updatePoolHint);
     service.addEventListener('change', updatePoolHint);
     fallback.addEventListener('change', updatePoolHint);
-    routing.append(fallbackLabel, poolHint, el('p', 'hint', 'GLM-4.7-Flash 与 Groq 的 GPT OSS 20B / 120B、Qwen3.8-27B。自定义服务不作为备用；切换不会增加免费额度，失败请求也计入本机用量。'));
+    community.addEventListener('change', updatePoolHint);
+    mistralFree.addEventListener('change', updatePoolHint);
+    routing.append(fallbackLabel, poolHint, communityLabel, communityHint, catalogStatus, refreshCatalog, el('p', 'hint', '同账号多把 Key 不扩容；自定义服务不参与接力，失败的实际请求也计入用量。'));
     updatePoolHint();
     form.append(connection, routing, savings, display, learning);
     const notice = el('p', 'error');
@@ -1857,17 +2069,17 @@
     form.append(notice, actions);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
-      const error = configError(next);
-      if (error) { textFeedback(notice, error, 'error'); return; }
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       drafts[providerKind(next.endpoint)] = fieldValues();
       next.serviceProfiles = serviceProfiles(drafts);
+      const error = routingConfigError(next, { pendingCatalog: true });
+      if (error) { textFeedback(notice, error, 'error'); return; }
       save.disabled = true;
       setBusy(save, true);
       notice.textContent = '';
       try {
         await GM.setValue(STORAGE_KEY, next);
-        const changed = ['endpoint', 'model', 'apiKey', 'selectionProfile', 'autoFallback'].some(key => next[key] !== config[key]) || JSON.stringify(next.serviceProfiles) !== JSON.stringify(config.serviceProfiles);
+        const changed = ['endpoint', 'model', 'apiKey', 'selectionProfile', 'autoFallback', 'communityPool', 'mistralFreeMode'].some(key => next[key] !== config[key]) || JSON.stringify(next.serviceProfiles) !== JSON.stringify(config.serviceProfiles);
         config = next;
         configReadFailed = false;
         configState = '正常';
@@ -2097,15 +2309,36 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         payload.max_tokens = outputLimit;
         payload.response_format = { type: 'json_object' };
         if (route.model.toLowerCase() === 'glm-4.7-flash') payload.thinking = { type: 'disabled' };
-      } else {
+      } else if (provider === 'groq' || provider === 'custom') {
         payload.max_completion_tokens = outputLimit;
         if (route.model.startsWith('openai/gpt-oss-')) payload.reasoning_effort = 'low';
         else if (provider === 'groq' && route.model === 'qwen/qwen3.8-27b') payload.reasoning_effort = 'none';
+      } else {
+        payload.max_tokens = outputLimit;
+        if (provider === 'mistral' || provider === 'openrouter') payload.response_format = { type: 'json_object' };
+        if (provider === 'openrouter' && route.model === 'openrouter/free') {
+          // Official provider filters also cover per-request charges. Do not
+          // let a free-router request spend a subsequently funded account.
+          payload.provider = { allow_fallbacks: true, max_price: { prompt: 0, completion: 0, request: 0 } };
+        }
+        if (provider === 'kilo') {
+          const model = freeCatalogFresh() && freeCatalog.models.find(item => item.id === route.model && (!item.expiresAt || item.expiresAt > Date.now()));
+          if (!model) {
+            finish(Object.assign(new Error('免费模型目录需要更新，请稍后重试。'), { routingKind: 'model' }));
+            return;
+          }
+          if (model.parameters.includes('response_format')) payload.response_format = { type: 'json_object' };
+          if (model.parameters.includes('include_reasoning')) payload.include_reasoning = false;
+        }
       }
+      const headers = { 'Content-Type': 'application/json' };
+      // Kilo's anonymous pool uses an IP quota. An unrelated saved key must
+      // never accompany its request, even if a malformed draft supplied one.
+      if (provider !== 'kilo') headers.Authorization = `Bearer ${route.apiKey}`;
       try {
         handle = GM.xmlHttpRequest({
           method: 'POST', url: route.endpoint,
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${route.apiKey}` },
+          headers,
           data: JSON.stringify(payload), timeout: timeoutMs, responseType: 'text',
           onload: response => finish(null, response),
           onerror: () => finish(Object.assign(new Error('连接失败。请检查网络、API 地址和 Userscripts 网站权限。'), { transient: true })),
@@ -2208,6 +2441,59 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     return Object.prototype.hasOwnProperty.call(messages, code) ? messages[code] : '';
   }
 
+  function completionProviderError(value, response, provider) {
+    const detail = value?.error && typeof value.error === 'object' ? value.error : value;
+    let status = Number(detail?.status ?? detail?.code);
+    if (!Number.isInteger(status) || status < 400 || status > 599) {
+      const kind = `${typeof detail?.type === 'string' ? detail.type : ''} ${typeof detail?.code === 'string' ? detail.code : ''}`;
+      status = /rate.?limit/i.test(kind) ? 429 : /auth|invalid.?api.?key/i.test(kind) ? 401 : 500;
+    }
+    const synthetic = { ...response, status, responseText: JSON.stringify(value) };
+    throw Object.assign(new Error('服务返回了错误，暂时无法提供这次结果。'), { routingKind: responseFailureKind(synthetic, provider) });
+  }
+
+  function completionEnvelope(response, provider) {
+    const raw = response?.responseText ?? response?.response;
+    if (typeof raw !== 'string' || raw.length > 2 * 1024 * 1024) throw new Error('服务返回的结果不完整或过大，请稍后重试。');
+    const clean = raw.replace(/^\uFEFF/, '').trim();
+    let envelope;
+    try { envelope = JSON.parse(clean); }
+    catch (_) {
+      // Some gateways return SSE even when stream:false. Read the completed
+      // response once, without inserting partial tokens or rebuilding the card.
+      if (!/^data:|\n(?:data:|event:)/m.test(clean)) throw new Error('服务没有返回有效的 JSON，请检查接口地址。');
+      let content = '';
+      let refusal = '';
+      let finishReason = null;
+      let usage;
+      let done = false;
+      const frames = clean.replace(/\r\n?/g, '\n').split(/\n\n+/);
+      if (frames.length > 4096) throw new Error('这次结果格式不完整，可以手动重试。');
+      for (const frame of frames) {
+        if (frame.length > 131072) throw new Error('服务返回的结果过大，请稍后重试。');
+        const payload = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).replace(/^ /, '')).join('\n').trim();
+        if (!payload) continue;
+        if (payload === '[DONE]') { done = true; break; }
+        let value;
+        try { value = JSON.parse(payload); } catch (_) { throw new Error('这次结果格式不完整，可以手动重试。'); }
+        if (!value || typeof value !== 'object') throw new Error('这次结果格式不完整，可以手动重试。');
+        if (value.error || value.object === 'error') completionProviderError(value, response, provider);
+        if (value.usage) usage = value.usage;
+        const choice = Array.isArray(value.choices) ? value.choices.find(item => item?.index === 0 || item?.index === undefined) : null;
+        if (!choice) continue;
+        const delta = choice.delta || choice.message;
+        if (typeof delta?.content === 'string') content += delta.content;
+        if (typeof delta?.refusal === 'string') refusal += delta.refusal;
+        if (content.length > 131072 || refusal.length > 8192) throw new Error('服务返回的结果过大，请稍后重试。');
+        if (typeof choice.finish_reason === 'string') finishReason = choice.finish_reason;
+      }
+      if (!done && !finishReason) throw new Error('这次结果格式不完整，可以手动重试。');
+      envelope = { choices: [{ message: { content, refusal }, finish_reason: finishReason }], usage };
+    }
+    if (envelope?.error || envelope?.object === 'error') completionProviderError(envelope, response, provider);
+    return envelope;
+  }
+
   function decodeResponse(response, provider) {
     const code = Number(response?.status);
     if (!Number.isFinite(code) || code < 200 || code >= 300) {
@@ -2224,9 +2510,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       const diagnostic = [Number.isInteger(code) && code >= 100 && code <= 599 ? `HTTP ${code}` : '', businessCode ? `智谱错误码 ${businessCode}` : ''].filter(Boolean).join('；');
       throw Object.assign(new Error(`${message}${provider === 'zhipu' && diagnostic ? `（${diagnostic}）` : ''}`), { routingKind: responseFailureKind(response, provider) });
     }
-    let envelope;
-    try { envelope = JSON.parse(response.responseText ?? response.response); }
-    catch (_) { throw new Error('服务没有返回有效的 JSON，请检查接口地址。'); }
+    const envelope = completionEnvelope(response, provider);
     // Usage is optional, and accounting must never prevent a lookup result.
     // Even a truncated or malformed completion can have consumed tokens.
     try { recordTokenUsage(envelope?.usage); } catch (_) { /* Best effort only. */ }
@@ -2330,24 +2614,54 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     }
     const snapshot = route => Object.freeze({ endpoint: route.endpoint, model: route.model, apiKey: route.apiKey });
     const primary = snapshot(value);
-    if (value.autoFallback !== true || typeof FREE_MODELS === 'undefined') return Object.freeze([primary]);
+    if (typeof FREE_MODELS === 'undefined') return Object.freeze([primary]);
     const primaryProvider = providerKind(primary.endpoint);
-    if (!FREE_MODELS[primaryProvider]?.includes(primary.model)) return Object.freeze([primary]);
+    const modelsFor = provider => typeof freeModelsFor === 'function' ? freeModelsFor(provider) : FREE_MODELS[provider] || [];
+    const allowed = provider => typeof freeProfileAllowed !== 'function' || freeProfileAllowed(provider, value);
+    const freePrimary = primaryProvider === 'kilo' || modelsFor(primaryProvider).includes(primary.model);
+    if (primaryProvider === 'mistral' && freePrimary && !allowed(primaryProvider)) return Object.freeze([]);
+    // A manually selected paid/custom model remains an explicit single route.
+    // Opting into a public pool must never silently change that choice.
+    if (!freePrimary || !allowed(primaryProvider)) return Object.freeze([primary]);
+    if (value.autoFallback !== true && primaryProvider !== 'kilo') return Object.freeze([primary]);
     const candidates = [];
     const append = route => {
       if (!route || !['endpoint', 'model', 'apiKey'].every(key => typeof route[key] === 'string') || configError(route)) return;
       if (!candidates.some(item => item.endpoint === route.endpoint && item.model === route.model && item.apiKey === route.apiKey)) candidates.push(snapshot(route));
     };
-    append(primary);
+    const primaryModels = modelsFor(primaryProvider);
+    if (primaryProvider === 'kilo' && primaryModels.length) append({ ...primary, model: primaryModels.includes(primary.model) ? primary.model : primaryModels[0] });
+    else if (primaryModels.includes(primary.model)) append(primary);
+    const profiles = [];
     for (const provider of Object.keys(FREE_MODELS)) {
       // An exact official endpoint is required; a custom gateway never receives
       // another provider's key, even if its model has the same spelling.
-      const profile = primaryProvider === provider ? primary : value.serviceProfiles?.[provider];
-      if (!profile || providerKind(profile.endpoint) !== provider || !FREE_MODELS[provider].includes(profile.model)) continue;
+      if (!allowed(provider) || (value.autoFallback !== true && provider !== primaryProvider)) continue;
+      const models = modelsFor(provider);
+      let profile = primaryProvider === provider ? primary : value.serviceProfiles?.[provider];
+      if (provider === 'kilo') {
+        if (primaryProvider !== 'kilo' && !(value.autoFallback === true && value.communityPool === true)) continue;
+        // Public access is a single provider/IP allowance, independent of the
+        // number of listed models. Never borrow another provider's credential.
+        profile = { endpoint: SERVICES.kilo.endpoint, model: models.includes(profile?.model) ? profile.model : models[0], apiKey: primaryProvider === 'kilo' ? primary.apiKey : profile?.apiKey || '' };
+      }
+      if (!profile || providerKind(profile.endpoint) !== provider || !models.includes(profile.model) || configError(profile)) continue;
+      profiles.push({ profile, models });
       append(profile);
-      for (const model of FREE_MODELS[provider]) append({ ...profile, model });
     }
-    return Object.freeze(candidates.length ? candidates : [primary]);
+    // Independent providers go first; exhausting variations from one account
+    // before trying another account adds latency without adding quota.
+    if (value.autoFallback === true) for (const { profile, models } of profiles) for (const model of models) append({ ...profile, model });
+    return Object.freeze(candidates);
+  }
+
+  function routingConfigError(value = config, { pendingCatalog = false } = {}) {
+    const routes = routingCandidates(value);
+    if (routes.some(route => !configError(route))) return '';
+    if (typeof providerKind === 'function' && providerKind(value.endpoint) === 'mistral' && !value.mistralFreeMode) return '请确认 Mistral 账户使用免费模式。';
+    if (pendingCatalog && typeof needsCommunityCatalog === 'function' && needsCommunityCatalog(value)) return '';
+    if (typeof needsCommunityCatalog === 'function' && needsCommunityCatalog(value)) return '暂未取得可用的免费模型名单，请稍后重试、在设置中刷新，或补充其他服务。';
+    return configError(value) || '当前没有可用的免费路线，请检查服务配置或刷新免费模型名单。';
   }
 
   function routeIdentity(route) {
@@ -2355,6 +2669,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function accountIdentity(route) {
+    // Kilo's public gateway shares an IP allowance even with different keys.
+    if (typeof providerKind === 'function' && providerKind(route.endpoint) === 'kilo') return JSON.stringify([SERVICES.kilo.endpoint, 'public-ip']);
     return JSON.stringify([route.endpoint, route.apiKey]);
   }
 
@@ -2373,7 +2689,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     try {
       const raw = response?.responseText ?? response?.response;
       if (typeof raw !== 'string' || raw.length > 16384) return '';
-      const error = JSON.parse(raw)?.error;
+      const parsed = JSON.parse(raw);
+      const error = parsed?.error ?? (parsed?.object === 'error' ? parsed : null);
       return [error?.message, error?.type, error?.code].filter(value => typeof value === 'string' || typeof value === 'number').join(' ').slice(0, 8192);
     } catch (_) { return ''; }
   }
@@ -2408,11 +2725,17 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (provider === 'groq' && ['rate', 'quota'].includes(kind) && namedModel === route.model &&
       Number(response?.status) !== 402 && !/insufficient[_ -]?quota|\b(?:organization|organisation|account)[_ -]wide\b|shared\s+across\s+(?:all\s+)?models/i.test(detail) &&
       /\b(?:tpm|rpm|tpd|rpd)\b|(?:tokens?|requests?)\s*(?:per|\/)\s*(?:minute|day)/i.test(detail)) account = false;
+    const unavailableModel = detail.match(/\bmodel\s+[`'"]?([A-Za-z0-9_.\/:-]+)[`'"]?\s+(?:is\s+)?(?:temporarily\s+)?(?:unavailable|overloaded|busy)\b/i)?.[1];
+    if (provider === 'kilo' && kind === 'busy' && Number(response?.status) >= 500 && unavailableModel === route.model) account = false;
     if (kind === 'auth' || kind === 'model') until = Infinity;
+    else if (provider === 'kilo' && ['rate', 'quota'].includes(kind) && after === null) until = Date.now() + 3600000;
     else if (kind === 'quota' && after === null) {
-      const nextDay = new Date();
-      nextDay.setHours(24, 0, 0, 0);
-      until = nextDay.getTime();
+      const reset = new Date();
+      if (provider === 'mistral' && /monthly|month[_ -]?quota|(?:tokens?|requests?)\s*(?:per|\/)\s*month|每月/i.test(detail)) {
+        reset.setMonth(reset.getMonth() + 1, 1);
+        reset.setHours(0, 0, 0, 0);
+      } else reset.setHours(24, 0, 0, 0);
+      until = reset.getTime();
     }
     const key = account ? accountIdentity(route) : routeIdentity(route);
     const previous = routingCooldowns.get(key);
@@ -2441,7 +2764,13 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
   }
 
   function findRouteCache(task, data, routes) {
-    for (const route of routes) {
+    const readable = [...routes];
+    if (typeof freeCatalogCacheModels === 'function' && typeof needsCommunityCatalog === 'function' && needsCommunityCatalog(config)) {
+      // A previously verified model can supply an old result even after its
+      // catalog expires. These routes are cache-only and never reach transport.
+      for (const model of freeCatalogCacheModels()) readable.push({ endpoint: SERVICES.kilo.endpoint, model, apiKey: '' });
+    }
+    for (const route of readable) {
       const key = cacheKey(task, data, route);
       if (cache.has(key)) return { key, value: cache.get(key) };
     }
@@ -2453,7 +2782,29 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     // busy cooldown, while new lookups still avoid that unhealthy account.
     // Provider Retry-After and every nonbusy block remain authoritative.
     if (job.retryRoute) return routeCoolingUntil(job.retryRoute, true) <= Date.now() ? job.retryRoute : null;
-    return orderedRoutes(job).find(route => !job.attempted.has(routeIdentity(route)) && routeCoolingUntil(route) <= Date.now()) || null;
+    if (job.attempted.size >= 8) return null;
+    return orderedRoutes(job).find(route => !job.attempted.has(routeIdentity(route)) && routeSendAllowed(route) && routeCoolingUntil(route) <= Date.now()) || null;
+  }
+
+  function routeSendAllowed(route) {
+    // Even a captured public route loses permission to send when its latest
+    // zero-price evidence expires or changes before dispatch.
+    return typeof providerKind !== 'function' || providerKind(route.endpoint) !== 'kilo' ||
+      (typeof freeModelsFor === 'function' && freeModelsFor('kilo').includes(route.model));
+  }
+
+  async function expandCommunityRoutes(job) {
+    job.catalogPending = false;
+    if (typeof ensureFreeCatalog === 'function') await ensureFreeCatalog(job.catalogPolicy);
+    if (job.epoch !== configEpoch || document.visibilityState !== 'visible' || !job.consumers.some(consumer => consumer.valid())) throw cancelledRequest();
+    const extra = routingCandidates(job.catalogPolicy).filter(route => providerKind(route.endpoint) === 'kilo');
+    // Discover public fallback models once without changing the registered
+    // credentials or policy captured when the logical lookup started.
+    const merged = [...job.routes, ...extra.filter(route => !job.routes.some(saved => routeIdentity(saved) === routeIdentity(route)))];
+    if (providerKind(job.catalogPolicy.endpoint) === 'kilo' && extra.length) {
+      const first = extra[0];
+      job.routes = Object.freeze([first, ...merged.filter(route => routeIdentity(route) !== routeIdentity(first))]);
+    } else job.routes = Object.freeze(merged);
   }
 
   function routingPoolError(job) {
@@ -2464,11 +2815,12 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
 
   function routingStatusText() {
     const routes = routingCandidates();
+    if (!routes.length) return config.communityPool === true || providerKind(config.endpoint) === 'kilo' ? '公共免费名单会在首次需要查词时读取；也可在设置中刷新。' : '当前没有已配置的免费路线。';
     if (config.autoFallback !== true || routes.length < 2) return '仅使用当前服务；配置另一家免费服务后可自动接力。';
     const providers = new Set(routes.map(route => providerKind(route.endpoint))).size;
     const active = successfulRoute?.epoch === configEpoch && successfulRoute.until > Date.now() ?
-      routes.find(route => routeIdentity(route) === successfulRoute.key) : null;
-    return `已配置 ${providers} 家服务、${routes.length} 个免费模型。${active ? `正在使用 ${SERVICES[providerKind(active.endpoint)].label} · ${active.model}。` : '遇到繁忙或额度限制时自动接力。'}`;
+      routes.find(route => routeIdentity(route) === successfulRoute.key && routeCoolingUntil(route) <= Date.now()) : null;
+    return `已配置 ${providers} 家服务、${routes.length} 个免费模型。${active ? `正在使用 ${SERVICES[providerKind(active.endpoint)].label} · ${active.model}。` : '遇到繁忙或额度限制时自动接力。'}${config.communityPool === true && typeof freeCatalogStatusText === 'function' ? ` ${freeCatalogStatusText()}` : ''}`;
   }
 
   function cooldownError(endpoint) {
@@ -2495,10 +2847,11 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     try {
       const raw = response?.responseText ?? response?.response;
       if (typeof raw !== 'string' || raw.length > 16384) return false;
-      const error = JSON.parse(raw)?.error;
+      const parsed = JSON.parse(raw);
+      const error = parsed?.error ?? (parsed?.object === 'error' ? parsed : null);
       const detail = [error?.message, error?.type, error?.code]
         .filter(value => typeof value === 'string' || typeof value === 'number').join(' ').slice(0, 8192);
-      return /insufficient[_ -]?quota|quota[_ -]?exceeded|\b(?:tpd|rpd|daily|weekly|monthly|credit|balance)\b|(?:tokens?|requests?)\s*(?:per|\/)\s*(?:day|week|month)|每日|每天|日请求|周期|每周|每月|欠费|余额/i.test(detail);
+      return /insufficient[_ -]?quota|quota[_ -]?exceeded|\b(?:tpd|rpd|daily|weekly|monthly|credits?|balance)\b|free[-_ ]models[-_ ]per[-_ ]day|(?:tokens?|requests?)\s*(?:per|\/)\s*(?:day|week|month)|每日|每天|日请求|周期|每周|每月|欠费|余额/i.test(detail);
     } catch (_) { return false; }
   }
 
@@ -2532,7 +2885,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       const valid = job.consumers.some(consumer => consumer.valid());
       const retryStopped = job.retryError && (!glmFastEnabled() || document.visibilityState !== 'visible' || Date.now() >= job.retryUntil);
       const fallbackStopped = job.routed && job.hadFailure && document.visibilityState !== 'visible';
-      if (valid && !retryStopped && !fallbackStopped) continue;
+      const preparationStopped = job.requiresVisible && document.visibilityState !== 'visible';
+      if (valid && !retryStopped && !fallbackStopped && !preparationStopped) continue;
       requestQueue.splice(index, 1);
       if (jobs.get(job.key) === job) jobs.delete(job.key);
       if (valid && retryStopped) {
@@ -2575,6 +2929,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         if (automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason)) throw cancelledRequest();
         const cached = findRouteCache(job.task, job.data, job.routes);
         if (cached) { job.resolve(cached.value); return; }
+        if (job.requiresVisible && document.visibilityState !== 'visible') throw cancelledRequest();
         const route = job.routed ? availableRoute(job) : job.routes[0];
         if (!route) throw routingPoolError(job);
         if (!job.routed && automatic) {
@@ -2586,8 +2941,8 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
         job.retryRoute = null;
         job.attempted.add(routeIdentity(route));
         recordRequestUsage(job.task, automatic);
-        const hasReadyFallback = job.routed && job.routes.some(candidate => !job.attempted.has(routeIdentity(candidate)) && routeCoolingUntil(candidate) <= Date.now());
-        job.transport = requestCompletion(job.task, job.data, route, hasReadyFallback ? 12000 : 45000);
+        const hasFallback = job.routed && job.attempted.size < 8 && (job.catalogPending || job.routes.some(candidate => !job.attempted.has(routeIdentity(candidate)) && routeSendAllowed(candidate) && routeCoolingUntil(candidate) <= Date.now()));
+        job.transport = requestCompletion(job.task, job.data, route, hasFallback ? 12000 : 45000);
         response = await job.transport.promise;
         if (job.epoch !== configEpoch) throw cancelledRequest();
         const result = validateResult(job.task, decodeResponse(response, job.transport.provider), job.data);
@@ -2609,6 +2964,20 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
           job.hadFailure = true;
           if (canSwitch && job.consumers.some(consumer => consumer.valid()) && document.visibilityState === 'visible' &&
             !(automatic && (automaticBudgetReached() || usageStorageIssue || autoPauseReason))) {
+            if (!availableRoute(job) && job.catalogPending && job.attempted.size < 8) {
+              // Directory I/O consumes no inference slot. Let another ready
+              // lookup run while this one keeps its shared consumers attached.
+              job.transport = null;
+              if (activeRequest === job) activeRequest = null;
+              void flushUsage();
+              drainRequestQueue();
+              try { await expandCommunityRoutes(job); }
+              catch (preparationError) {
+                if (jobs.get(job.key) === job) jobs.delete(job.key);
+                job.reject(preparationError);
+                return;
+              }
+            }
             if (availableRoute(job)) {
               job.transport = null;
               job.readyAt = 0;
@@ -2667,11 +3036,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     const consumer = { automatic: Boolean(options.automatic), valid: () => epoch === configEpoch &&
       url === location.origin + location.pathname &&
       platformEnabled() && (options.valid ? options.valid() : options.automatic || (isOpen && turn === revision)) };
-    await Promise.all([cacheReady, usageReady]);
+    await Promise.all([cacheReady, usageReady, typeof freeCatalogReady === 'undefined' ? Promise.resolve() : freeCatalogReady]);
     if (!consumer.valid()) throw cancelledRequest();
-    const routes = routingCandidates();
     const key = cacheKey(task, data);
-    const cached = findRouteCache(task, data, routes);
+    const cached = findRouteCache(task, data, routingCandidates());
     if (cached) return cached.value;
     if (jobs.has(key)) {
       const shared = jobs.get(key);
@@ -2679,16 +3047,18 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       return shared.result;
     }
     if (!platformEnabled()) throw cancelledRequest();
-    const issue = configError(config);
+    const issue = routingConfigError(config, { pendingCatalog: true });
     if (issue || configReadFailed) throw new Error(issue || '设置尚未读取成功，请重新保存。');
     if (options.automatic && (automaticBudgetReached() || usageStorageIssue)) {
       updateHomeStatus();
       throw cancelledRequest();
     }
-    const routed = config.autoFallback === true && routes.length > 1;
-    const cooling = options.automatic && !routed ? cooldownError(config.endpoint) : null;
-    if (cooling) { pauseAutomatic(cooling.message); throw cooling; }
-    const job = { key, task, data, epoch, endpoint: config.endpoint, routes, routed, attempted: new Set(), consumers: [consumer], transport: null };
+    const value = Object.freeze({ ...config, serviceProfiles: Object.freeze(Object.fromEntries(Object.entries(config.serviceProfiles || {}).map(([provider, profile]) => [provider, Object.freeze({ ...profile })]))) });
+    const community = typeof needsCommunityCatalog === 'function' && needsCommunityCatalog(value);
+    const initialRoutes = routingCandidates(value);
+    const job = { key, task, data, epoch, endpoint: value.endpoint, routes: initialRoutes,
+      routed: (value.autoFallback === true && (initialRoutes.length > 1 || community)) || (typeof providerKind === 'function' && providerKind(value.endpoint) === 'kilo'),
+      catalogPending: community, catalogPolicy: value, requiresVisible: community, attempted: new Set(), consumers: [consumer], transport: null };
     job.result = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
     job.cancel = () => {
       job.consumers = [];
@@ -2696,8 +3066,27 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       else discardStaleRequests();
     };
     jobs.set(key, job);
-    requestQueue.push(job);
-    drainRequestQueue();
+    // Insert the logical operation before a directory wait so simultaneous
+    // consumers share preparation as well as the eventual provider request.
+    void (async () => {
+      try {
+        const registeredReady = initialRoutes.some(route => (typeof providerKind !== 'function' || providerKind(route.endpoint) !== 'kilo') && !configError(route) && routeCoolingUntil(route) <= Date.now());
+        if (community && (!registeredReady || providerKind(value.endpoint) === 'kilo')) await expandCommunityRoutes(job);
+        if (!job.consumers.some(item => item.valid()) || (community && document.visibilityState !== 'visible')) throw cancelledRequest();
+        const preparedCache = findRouteCache(task, data, job.routes);
+        if (preparedCache) { job.resolve(preparedCache.value); if (jobs.get(key) === job) jobs.delete(key); return; }
+        const preparedIssue = routingConfigError(value);
+        if (preparedIssue) throw new Error(preparedIssue);
+        job.routed = (value.autoFallback === true && (job.routes.length > 1 || community)) || (typeof providerKind === 'function' && providerKind(value.endpoint) === 'kilo');
+        const cooling = options.automatic && !job.routed ? cooldownError(value.endpoint) : null;
+        if (cooling) { pauseAutomatic(cooling.message); throw cooling; }
+        requestQueue.push(job);
+        drainRequestQueue();
+      } catch (error) {
+        if (jobs.get(key) === job) jobs.delete(key);
+        job.reject(error);
+      }
+    })();
     return job.result;
   }
 
@@ -2862,7 +3251,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     paintMarks();
     await configReady;
     if (!isOpen || turn !== revision) return;
-    if (configError(config) || configReadFailed) { await showSettings(); return; }
+    if (routingConfigError(config, { pendingCatalog: true }) || configReadFailed) { await showSettings(); return; }
     if (tweet.text.length > MAX_TEXT) {
       pending.remove(); body.removeAttribute('aria-busy');
       status('这段正文太长，请先选一段 12,000 字符以内的英文。', true); return;
@@ -3556,7 +3945,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     body.setAttribute('aria-busy', 'true');
     await configReady;
     if (!isOpen || currentView !== 'inline-picker' || inlinePicker !== state || turn !== revision) return;
-    if (configError(config) || configReadFailed) { await showSettings(); return; }
+    if (routingConfigError(config, { pendingCatalog: true }) || configReadFailed) { await showSettings(); return; }
     try {
       const result = await model('select', { tweet: state.tweet.text },
         { valid: () => isOpen && turn === revision && freshInlinePicker(state) });
@@ -3923,7 +4312,7 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
     if (articleSessionActive()) return false;
     const focused = document.activeElement;
     const readingFeed = !isOpen || (currentView === 'word' && Boolean(wordAnchor?.tweet.node) && sheet.hasAttribute('aria-hidden'));
-    return platformEnabled() && config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && (ongoing || !automaticBudgetReached()) && !configReadFailed && !configError(config) && !autoPauseReason && readingFeed && !touching && !moving &&
+    return platformEnabled() && config.automatic && cacheLoaded && usageLoaded && !usageStorageIssue && (ongoing || !automaticBudgetReached()) && !configReadFailed && !routingConfigError(config, { pendingCatalog: true }) && !autoPauseReason && readingFeed && !touching && !moving &&
       document.visibilityState === 'visible' && !selectionActive() && !focused?.matches('input,textarea,[contenteditable="true"]');
   }
 

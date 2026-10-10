@@ -36,14 +36,25 @@ requiring a backend or build step just to install it.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
   sharing, budgets and manual retries. Automatic free-model failover is an
   explicitly requested product feature from 0.20.0, enabled by default through
-  `autoFallback` and controlled in settings. Use only saved official GLM/Groq
-  profiles and the curated free presets. A custom endpoint or non-allowlisted
+  `autoFallback` and controlled in settings. From 0.21.0, use saved official
+  GLM/Groq/OpenRouter profiles, explicitly confirmed Mistral free-mode profiles,
+  and the separately opt-in Kilo anonymous pool. A custom endpoint or non-allowlisted
   primary uses the original single-service path. Freeze each job's routing policy
   and use each route's own endpoint and key. Preserve provider/model cache identity,
   serial transport, account-wide quota/auth cooldowns and actual-attempt metering.
   Only an explicit, structured model-specific rate limit may cool one model;
   ambiguous rate limits and account/organisation limits must cool the account.
   No background probes, keepalive, paid-model discovery or request prefetching.
+  Kilo models must be verified free, zero-priced, general text models from its
+  public catalog, cached for 24 hours. Refresh metadata only when needed or from
+  the settings button; a failed refresh waits at least five minutes. Catalog GETs
+  are not AI calls and must not increment inference usage. All Kilo models share
+  the IP quota, including when a Key is present; Mistral limits may be shared by
+  an organisation. Do not treat models or additional keys as independent accounts.
+  Prefer a route from another provider before extra models from the same provider;
+  normal failover is bounded to eight actual attempts per task. Preserve the
+  separately enabled GLM retry tail. No account creation, desktop OAuth or server
+  is required by the installed userscript; paid DeepSeek is not in the free pool.
 - GLM fast mode is opt-in from reading control only. Try ready fallback routes
   before same-service retries; preserve optional retry windows (30/60/120 seconds,
   default 60) or explicit continuous retries. A retry waits 0.3–0.5 seconds after

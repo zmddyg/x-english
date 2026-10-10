@@ -12,13 +12,22 @@
   };
   const store = { 'xenglish.config.v1': config };
   const requests = [];
+  const catalogRequests = [];
+  const catalogURL = 'https://api.kilo.ai/api/gateway/models';
+  const catalog = { data: ['openrouter/free', 'nvidia/nemotron-3-super-120b-a12b:free', 'local/general-language:free'].map(id => ({
+    id, name: 'Local general-language fixture', isFree: true,
+    pricing: { prompt: '0', completion: '0' },
+    architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+    supported_parameters: ['response_format'],
+  })) };
   const waiting = new Set();
   let notice = '';
   function report(next) {
     if (next !== undefined) notice = next;
-    const state = { type: 'xenglish-preview-status', version, requests: requests.length, pending: waiting.size, notice };
+    const state = { type: 'xenglish-preview-status', version, requests: requests.length, catalogRequests: catalogRequests.length, pending: waiting.size, notice };
     if (parent !== window) parent.postMessage(state, location.origin);
     document.documentElement.dataset.previewRequests = String(requests.length);
+    document.documentElement.dataset.previewCatalogRequests = String(catalogRequests.length);
   }
 
   // Keep forced preview preferences outside the production script. CSSOM and
@@ -90,12 +99,38 @@
     request.resolve(response);
     report();
   }
+  function catalogRequest(options) {
+    const request = { options, settled: false, aborted: false };
+    catalogRequests.push(request);
+    const promise = new Promise((resolve, reject) => { request.resolve = resolve; request.reject = reject; });
+    promise.catch(() => {});
+    // Public-directory metadata always resolves promptly, including the held
+    // inference scene. Unknown URLs get a fixed local error, never a network call.
+    const timer = setTimeout(() => {
+      if (request.settled) return;
+      request.settled = true;
+      const response = options.url === catalogURL
+        ? { status: 200, responseText: JSON.stringify(catalog) }
+        : { status: 400, responseText: JSON.stringify({ error: { message: 'Unsupported local preview metadata endpoint.' } }) };
+      options.onload?.(response);
+      request.resolve(response);
+      report();
+    }, 25);
+    promise.abort = () => {
+      if (request.settled) return;
+      request.settled = true; request.aborted = true; clearTimeout(timer);
+      options.onabort?.(); request.reject(new Error('Preview metadata request aborted')); report();
+    };
+    report();
+    return promise;
+  }
   window.GM = {
     info: { script: { name: 'X English local preview', version } },
     async getValue(key, fallback) { return Object.prototype.hasOwnProperty.call(store, key) ? structuredClone(store[key]) : fallback; },
     async setValue(key, value) { store[key] = structuredClone(value); },
     xmlHttpRequest(options) {
       // This boundary has no fetch/XHR fallback, regardless of settings edits.
+      if (String(options.method || 'POST').toUpperCase() === 'GET') return catalogRequest(options);
       const payload = JSON.parse(options.data);
       const input = JSON.parse(payload.messages.find(message => message.role === 'user').content);
       const request = { options, input, settled: false, aborted: false };
@@ -114,7 +149,7 @@
     },
   };
   window.__xenglishPreview = {
-    scene, theme, reduced, requests, report, applyMediaOverrides,
+    scene, theme, reduced, requests, catalogRequests, report, applyMediaOverrides,
     resolve() { for (const request of [...waiting]) settle(request); },
   };
   // Example links must never accidentally navigate a designer away from the scene.
