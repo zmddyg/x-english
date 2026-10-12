@@ -2,9 +2,9 @@
 
 [![检查与测试](https://github.com/zmddyg/x-english/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zmddyg/x-english/actions/workflows/ci.yml)
 
-用于 **iPhone Safari** 的个人英语学习 userscript。在 X 阅读时发现低频词、熟词新义和有用搭配，也能直接点原文查词；另提供 **IEEE Spectrum 和英文维基百科试用**。释义贴近原词显示，英文优先，中文与新例句按需展开。
+用于 **iPhone Safari** 的个人英语学习 userscript。在 X 阅读时发现低频词、熟词新义和有用搭配，也能直接点原文查词；另提供 **IEEE Spectrum 和英文维基百科试用**。释义贴近原词显示，英文优先，中文与新例句按需展开；值得积累的表达可连同原文语境手动收藏，离线回想。
 
-**[下载 iPhone 安装包 · 0.21.0](https://github.com/zmddyg/x-english/releases/download/v0.21.0/x-english-0.21.0.zip)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
+**[下载 iPhone 安装包 · 0.22.0](https://github.com/zmddyg/x-english/releases/download/v0.22.0/x-english-0.22.0.zip)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
 
 <img src="docs/assets/word-v0.17.0-light.png" height="420" alt="原文短语旁的紧凑词卡，提供英文释义、中文与换个语境"> <img src="docs/assets/launcher-v0.17.0-dark.png" height="420" alt="深色阅读页中的选词入口与玻璃快捷菜单">
 
@@ -15,10 +15,10 @@
 仓库为私有；下载前先在 Safari 登录你的 GitHub 账号。
 
 1. 安装并打开 [Userscripts](https://apps.apple.com/app/userscripts/id1463298887)，选择存放脚本的文件夹。
-2. [下载安装包](https://github.com/zmddyg/x-english/releases/download/v0.21.0/x-english-0.21.0.zip)，在「文件」App 的下载位置轻点 ZIP 解压。长按解出的 `x-english.user.js`，选「移动」放进上述文件夹；更新时选「替换」，无需修改后缀。
+2. [下载安装包](https://github.com/zmddyg/x-english/releases/download/v0.22.0/x-english-0.22.0.zip)，在「文件」App 的下载位置轻点 ZIP 解压。长按解出的 `x-english.user.js`，选「移动」放进上述文件夹；更新时选「替换」，无需修改后缀。
 3. 在「设置 → App → Safari → 扩展」启用 Userscripts，允许访问 `x.com`。部分 iOS 版本省略「App」这一层。
 4. 用 Safari 打开 X，从页面菜单打开 Userscripts 弹窗，等脚本列表加载后刷新网页。
-5. 点左下角「⋯ → 设置」填写 AI 配置；在「⋯ → 阅读控制 → 运行状态」确认 **0.21.0**。入口和选词模式无需 Key；查词可用自己的服务账号，也可选择免 Key 备用池。
+5. 点左下角「⋯ → 设置」填写 AI 配置；在「⋯ → 阅读控制 → 运行状态」确认 **0.22.0**。入口和选词模式无需 Key；查词可用自己的服务账号，也可选择免 Key 备用池。
 
 **支持 X 推文、X 文章，并可单独启用以下试用站点：**
 
@@ -36,15 +36,26 @@
 | 操作 | 结果 |
 | --- | --- |
 | 轻点「Aa 选词」 | 进入原文点选，轻点一个词就查；继续滚动可查下一条推文或下一段 |
-| 长按主入口，或点「⋯」 | 展开阅读控制、设置和自动标记开关；再次点「⋯」收起 |
+| 长按主入口，或点「⋯」 | 展开阅读控制、设置、自动标记开关和收藏；再次点「⋯」收起 |
 | 切到「选词组」 | 在同一段点短语两端，再点原文调整范围；确认后查词 |
 | 用 iPhone 系统选中文字 | 左下角出现「查词」，使用同一张小词卡 |
 | 点「查看中文」或「换个语境」 | 按需展开中文短义，或用另一个短句理解用法 |
 | 点释义里的生词 | 在同卡显示一条中文提示，不层层打开新词卡 |
+| 点词卡顶部收藏图标 | 保存这一次用法、原文语境与现有释义，不额外请求 AI |
 
 自动标记可以为零；没标出的词也能主动查。点空白处或滚动后可继续选词，点「×」或换页才结束。Spectrum 与维基正文中的普通链接也能查：先进入选词，再点链接里的词；退出选词后，链接恢复正常跳转。同段词组可以包含链接文字；维基引文编号等页面功能仍保留原操作。已有配置与缓存继续保留。维基正文暂未加载时入口显示「等待正文」，不支持的维基页面显示「此页不支持」；阅读控制仍从「⋯」进入。
 
+## 收藏，留住这一次用法
+
+从「⋯ → 收藏」或阅读控制里的「查看收藏」进入。可以搜索词语、原文和自己的笔记，按「巩固中 / 已熟悉」筛选；点开条目可离线查看原文、释义和已生成的例句，写一句自己的理解，或手动标为熟悉。「回想模式」先显示原文与所选词，想过之后再点「显示释义」。
+
+收藏保留具体语境：同词不同段落分别保存，同一位置重复收藏不会增添副本。只收藏你亲手选择的内容，不根据查询次数判断你会不会，也没有每日任务。保存、搜索、回想和编辑不消耗 API。
+
+收藏与 7 天缓存分开存放，不自动过期或淘汰。它保存在 Userscripts 本地存储里；换设备或重装前，从收藏页导出 JSON 到「文件」备份，之后可导入合并。备份只含收藏，不含 API Key 或设置，也不会自动同步到云端。[详细用法与容量](docs/usage.md#收藏与回想)
+
 ## API 与用量
+
+音标另走独立词典来源：优先 Cambridge，保留来源信息，不再显示 AI 编的音标。明确查一个单词时按需获取，释义先显示；读音缺失或有歧义就省略。`peripheral` 的美式音标已核对为 **/pəˈrɪf.ɚ.əl/**。词典读取不消耗模型额度，收藏回看也不重新查词典。[读音规则](docs/usage.md#独立词典音标)
 
 - 新安装预设智谱 `GLM-4.7-Flash`；免费接力可加入 Groq、Mistral 免费账户、OpenRouter 免费路由，以及免 Key 的 Kilo 动态池。兼容 Chat Completions 的自定义服务仍可单独使用。
 - **自动接力免费模型**默认开启。服务繁忙、超时或额度用完时，接力到已配置的其他免费来源，词卡留在原处；成功路线优先沿用约 10 分钟。先尝试其他服务，再试同服务的额外模型。一次普通查询最多实际尝试 8 条路线，已开启的 GLM 高频加试另按其设置执行。
@@ -93,6 +104,8 @@ npm run dev -- --host 0.0.0.0 --port 4173
 | `npm run check` | JS 语法、版本一致性与文档链接 |
 | `npm test` | 完整浏览器回归，使用模拟 API |
 | `npm run test:queue` | 请求队列检查 |
+| `npm run test:saved` | 收藏存储、导入与离线交互回归 |
+| `npm run test:pronunciation` | 独立词典解析、音标缓存与展示回归 |
 | `npm run test:ui` | 界面、动效、定位与辅助功能回归 |
 | `npm run preview:launcher` | 统一入口浅深色截图与原速动效录像 |
 | `npm run preview:review` | 320 / 390 / 430 px 词卡、控制页与设置审阅图 |

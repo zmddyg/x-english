@@ -91,7 +91,7 @@ async function capture(browser, browserName, width, colorScheme, spectrum = fals
       if (bounds.x < -1 || bounds.y < -1 || bounds.right > width + 1 || bounds.bottom > 701 || bounds.height < 44) throw new Error(`Menu layout invalid: ${JSON.stringify(state)}`);
     }
     expect(state.requests).toEqual([]);
-    expect(state.options.map(option => option.label)).toEqual(['阅读控制','设置','恢复自动标记']);
+    expect(state.options.map(option => option.label)).toEqual(['阅读控制','设置','恢复自动标记','收藏']);
     const name = `${browserName}-${spectrum ? 'spectrum' : 'x'}-${width}-${colorScheme}`;
     await page.screenshot({path:path.join(destination,`${name}.png`),animations:'allow'});
     metadata.captures.push({name,browser:browser.version(),...state}); save();

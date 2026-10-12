@@ -23,6 +23,34 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
     if (!localStorage.getItem(localKey)) localStorage.setItem(localKey, JSON.stringify(config ? { [key]: config } : {}));
     const pending = [];
     const requests = [];
+    const dictionaryRequests = [];
+    const dictionary = {
+      contrition: ['/kənˈtrɪʃən/', 'noun'], paradigm: ['/ˈpærədaɪm/', 'noun'],
+      method: ['/ˈmeθəd/', 'noun'], another: ['/əˈnʌðɚ/', 'determiner']
+    };
+    const dictionaryRequest = options => {
+      const record = { url: options.url, headers: options.headers, data: options.data, aborted: false };
+      dictionaryRequests.push(record);
+      const word = decodeURIComponent(new URL(options.url).pathname.split('/').at(-1));
+      const entry = dictionary[word];
+      const response = entry && options.url.startsWith('https://dictionary.cambridge.org/')
+        ? { status: 200, responseText: '<div class="dictionary" data-id="cald4"><div class="entry-body__el"><div class="pos-header dpos-h">'
+          + `<span class="hw dhw">${word}</span><span class="pos dpos">${entry[1]}</span>`
+          + `<span class="us dpron-i"><span class="ipa">${entry[0].slice(1, -1)}</span></span></div></div></div>` }
+        : { status: 404, responseText: '{"title":"No Definitions Found"}' };
+      let settled = false, timer, rejectRequest;
+      const promise = new Promise((resolve, reject) => {
+        rejectRequest = reject;
+        timer = setTimeout(() => { settled = true; options.onload?.(response); resolve(response); }, 25);
+      });
+      promise.catch(() => {});
+      promise.abort = () => {
+        if (settled) return;
+        settled = true; record.aborted = true; clearTimeout(timer);
+        options.onabort?.(); rejectRequest(new Error('Dictionary fixture request aborted'));
+      };
+      return promise;
+    };
     const readStore = () => JSON.parse(localStorage.getItem(localKey) || '{}');
     const responseValue = content => ({ status: 200, responseText: JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }) });
     const readRequest = data => {
@@ -46,6 +74,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
     };
     window.__gm = {
       requests,
+      dictionaryRequests,
       respond(index, content) { respond(index, responseValue(content === undefined ? contentFor(index) : content)); },
       respondRaw(index, response) { respond(index, response); },
       fail(index) {
@@ -58,7 +87,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       store: readStore
     };
     window.GM = {
-      info: { script: { name: 'X English', version: '0.21.0' } },
+      info: { script: { name: 'X English', version: '0.22.0' } },
       async getValue(name, fallback) {
         const values = readStore();
         return Object.prototype.hasOwnProperty.call(values, name) ? values[name] : fallback;
@@ -68,6 +97,10 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
         localStorage.setItem(localKey, JSON.stringify(values));
       },
       xmlHttpRequest(options) {
+        if (String(options.method || 'POST').toUpperCase() === 'GET' &&
+          /^(?:https:\/\/dictionary\.cambridge\.org\/dictionary\/english\/|https:\/\/api\.dictionaryapi\.dev\/api\/v2\/entries\/en\/)/.test(options.url)) {
+          return dictionaryRequest(options);
+        }
         const index = requests.length;
         requests.push({ url: options.url, data: options.data, input: readRequest(options.data), headers: options.headers, aborted: false });
         const promise = new Promise((resolve, reject) => { pending[index] = { options, resolve, reject, settled: false }; });

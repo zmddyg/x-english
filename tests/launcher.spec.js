@@ -43,7 +43,7 @@ test('real touch taps toggle the companion menu without a delayed reopen', async
   for (let turn = 0; turn < 3; turn++) {
     await launcherMenu(page).tap();
     await expect(launcherMenu(page)).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu(page).getByRole('menuitem')).toHaveCount(3);
+    await expect(menu(page).getByRole('menuitem')).toHaveCount(4);
     await launcherMenu(page).tap();
     await expectClosed(page);
   }
@@ -154,7 +154,7 @@ test('split surfaces share a clock and settle together while only transform and 
         properties: [...new Set(animation.effect.getKeyframes().flatMap(frame => Object.keys(frame)))],
         frames: animation.effect.getKeyframes().length }));
   });
-  expect(result).toHaveLength(4);
+  expect(result).toHaveLength(5);
   expect(new Set(result.map(animation => animation.start)).size).toBe(1);
   expect(new Set(result.map(animation => animation.end)).size).toBe(1);
   expect(result[0].end).toBeGreaterThan(0);
@@ -251,6 +251,8 @@ test('keyboard arrows navigate the options, Escape restores focus and Tab can le
   await page.keyboard.press('Tab');
   await expect(item(page, '恢复自动标记')).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(item(page, '收藏')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'After reading dock', exact: true })).toBeFocused();
   await expectClosed(page);
   expect(await requestCount(page)).toBe(0);
@@ -284,7 +286,7 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
   }) });
   await launcherMenu(page).tap();
   await item(page, '恢复自动标记').tap();
-  const toggle = page.locator('#xenglish-root .launcher-option').last();
+  const toggle = page.locator('#xenglish-root .launcher-option').nth(2);
   await expect(toggle).toBeDisabled();
   expect(await page.evaluate(() => window.__pendingConfigWrites.length)).toBe(1);
   await page.evaluate(() => {
@@ -332,7 +334,7 @@ test('all menu controls remain inside a short 320px viewport with touch-sized ta
   await ready(page);
   await launcherMenu(page).tap();
   await settleMenu(page);
-  for (const control of [launcher(page), launcherMenu(page), item(page, '阅读控制'), item(page, '设置'), item(page, '恢复自动标记')]) {
+  for (const control of [launcher(page), launcherMenu(page), item(page, '阅读控制'), item(page, '设置'), item(page, '恢复自动标记'), item(page, '收藏')]) {
     const box = await control.boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);

@@ -14,6 +14,7 @@ for (const width of [320, 390]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mount(page, { responses: { define: { ...DEFINITION, phonetic: '/kənˈtrɪʃən/', partOfSpeech: 'noun' } } });
     await lookup(page);
+    await expect(dialog(page).locator('.word-phonetic')).toBeVisible();
     const result = await dialog(page).evaluate(panel => {
       const left = selector => panel.querySelector(selector).getBoundingClientRect().left;
       const baselines = ['.word-dialect', '.word-phonetic', '.word-pos'].map(selector => {
@@ -42,10 +43,12 @@ for (const width of [320, 390]) {
           const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, height: r.height };
         }), viewport: innerWidth };
     });
-    expect(header.controls).toHaveLength(2);
+    expect(header.controls).toHaveLength(3);
     for (const control of header.controls) { expect(control.width).toBeGreaterThanOrEqual(44); expect(control.height).toBeGreaterThanOrEqual(44); expect(control.right).toBeLessThanOrEqual(width); }
     for (const line of header.text) { expect(line.left).toBeGreaterThanOrEqual(0); expect(line.right).toBeLessThanOrEqual(header.controls[0].left + 1); }
-    expect(header.controls[0].right).toBeLessThanOrEqual(header.controls[1].left);
+    for (let index = 1; index < header.controls.length; index++) {
+      expect(header.controls[index - 1].right).toBeLessThanOrEqual(header.controls[index].left);
+    }
   });
 
   test(`${width}px settings groups, labels and controls remain aligned with regular-weight values`, async ({ page }) => {

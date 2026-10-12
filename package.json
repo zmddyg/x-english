@@ -1,6 +1,6 @@
 {
   "name": "x-english-userscript",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "private": true,
   "description": "Personal iPhone Safari English reader for X, with IEEE Spectrum and English Wikipedia pilots.",
   "scripts": {
@@ -16,6 +16,8 @@
     "preview:edge": "node tests/capture-glass-edge.js",
     "preview:iphone": "node tests/capture-iphone-glass.js",
     "test:queue": "node --test tests/request-queue-unit.cjs",
+    "test:saved": "node --test tests/saved-store-unit.cjs",
+    "test:pronunciation": "node --test tests/pronunciation-unit.cjs",
     "preview:spectrum": "node tests/capture-spectrum.js",
     "preview:launcher": "node tests/capture-launcher.js"
   },

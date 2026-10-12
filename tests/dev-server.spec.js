@@ -24,6 +24,11 @@ test('preview uses the real word card with local-only responses and usable follo
   await page.getByRole('button', { name: '查看中文', exact: true }).tap();
   await expect(page.getByText('悔意', { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '1');
+  await page.getByRole('button', { name: '收藏这个用法', exact: true }).tap();
+  await expect(page.getByRole('button', { name: '取消收藏这个用法', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.__xenglishPreview.store()['xenglish.saved.v1'].entries[0].source.url))
+    .toBe('https://x.com/alex/status/1001');
+  await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '1');
   await page.getByRole('button', { name: '换个语境', exact: true }).tap();
   await expect(page.getByText('Her quiet admission showed more contrition than his elaborate apology.', { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '2');
@@ -31,6 +36,39 @@ test('preview uses the real word card with local-only responses and usable follo
   await page.reload();
   await expect(page.getByText('Sincere regret for something wrong you have done.', { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '1');
+});
+
+test('saved preview seeds local records and supports search, recall and durable mock notes without inference', async ({ page }) => {
+  const network = [];
+  const errors = [];
+  page.on('request', request => network.push(request.url()));
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`${origin}/preview?scene=saved&theme=light&motion=reduce`);
+  await expect(page.getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^查看收藏 / })).toHaveCount(3);
+  await page.getByLabel('搜索收藏', { exact: true }).fill('范式');
+  await expect(page.getByRole('button', { name: '查看收藏 paradigm', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '查看收藏 contrition', exact: true })).toHaveCount(0);
+  await page.getByLabel('搜索收藏', { exact: true }).fill('');
+  await page.getByRole('button', { name: '回想模式', exact: true }).tap();
+  await page.getByRole('button', { name: '查看收藏 contrition', exact: true }).tap();
+  const definition = page.getByText('Sincere regret for something wrong you have done.', { exact: true });
+  await expect(definition).toBeHidden();
+  await page.getByRole('button', { name: '显示释义', exact: true }).tap();
+  await expect(definition).toBeVisible();
+  await page.getByRole('link', { name: '打开原文', exact: true }).tap();
+  expect(page.context().pages()).toHaveLength(1);
+  await page.getByLabel('我的笔记', { exact: true }).fill('A personal comparison for this use.');
+  await page.getByRole('button', { name: '保存笔记', exact: true }).tap();
+  await expect.poll(() => page.evaluate(() => window.__xenglishPreview.store()['xenglish.saved.v1'].entries[0].note))
+    .toBe('A personal comparison for this use.');
+  await page.getByRole('button', { name: '返回收藏', exact: true }).tap();
+  await page.getByRole('button', { name: '查看收藏 contrition', exact: true }).tap();
+  await expect(page.getByLabel('我的笔记', { exact: true })).toHaveValue('A personal comparison for this use.');
+  await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '0');
+  await expect(page.locator('html')).toHaveAttribute('data-preview-catalog-requests', '0');
+  expect(errors).toEqual([]);
+  expect(network.every(url => url.startsWith(`${origin}/`))).toBe(true);
 });
 
 test('loading can be resolved from the dev toolbar and the 429 scene stays local', async ({ page }) => {

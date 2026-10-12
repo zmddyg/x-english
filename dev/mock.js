@@ -13,6 +13,7 @@
   const store = { 'xenglish.config.v1': config };
   const requests = [];
   const catalogRequests = [];
+  const dictionaryRequests = [];
   const catalogURL = 'https://api.kilo.ai/api/gateway/models';
   const catalog = { data: ['openrouter/free', 'nvidia/nemotron-3-super-120b-a12b:free', 'local/general-language:free'].map(id => ({
     id, name: 'Local general-language fixture', isFree: true,
@@ -24,10 +25,11 @@
   let notice = '';
   function report(next) {
     if (next !== undefined) notice = next;
-    const state = { type: 'xenglish-preview-status', version, requests: requests.length, catalogRequests: catalogRequests.length, pending: waiting.size, notice };
+    const state = { type: 'xenglish-preview-status', version, requests: requests.length, catalogRequests: catalogRequests.length, dictionaryRequests: dictionaryRequests.length, pending: waiting.size, notice };
     if (parent !== window) parent.postMessage(state, location.origin);
     document.documentElement.dataset.previewRequests = String(requests.length);
     document.documentElement.dataset.previewCatalogRequests = String(catalogRequests.length);
+    document.documentElement.dataset.previewDictionaryRequests = String(dictionaryRequests.length);
   }
 
   // Keep forced preview preferences outside the production script. CSSOM and
@@ -71,6 +73,24 @@
     inchoate: { definition: 'Only partly formed, with its shape or purpose still unclear.', chinese: '尚未成形的', phonetic: '/ɪnˈkoʊət/', partOfSpeech: 'adjective', example: 'The proposal grew out of an inchoate feeling that the old system was failing.', exampleChinese: '这个提案源于一种尚不清晰的感觉：旧制度正在失效。' },
     obdurate: { definition: 'Stubbornly refusing to change an opinion or decision.', chinese: '顽固的', phonetic: '/ˈɑbdərət/', partOfSpeech: 'adjective', example: 'The committee remained obdurate despite the new evidence.', exampleChinese: '尽管有了新证据，委员会依然固执己见。' },
   };
+  if (scene === 'saved') {
+    const contexts = [
+      ['contrition', 'His apology sounded less like contrition than a sop to his critics.', '真诚认错，与 regret 的宽泛后悔区分。', false],
+      ['paradigm', 'The discovery challenged the prevailing paradigm in biology.', '', false],
+      ['obdurate', 'The committee remained obdurate despite the new evidence.', '比 stubborn 更正式，强调不肯改变立场。', true],
+    ];
+    store['xenglish.saved.v1'] = { version: 1, entries: contexts.map(([term, context, note, mastered], index) => {
+      const data = lexicon[term];
+      const start = context.indexOf(term);
+      const createdAt = Date.now() - (index + 1) * 86400000;
+      return { id: `preview-saved-${index + 1}`, term, context, start, end: start + term.length,
+        source: { url: `https://x.com/preview/status/${1001 + index}`, title: 'Original local reading fixture', site: 'x' },
+        definition: { certainty: 'clear', sense: data.definition, definition: data.definition, chinese: data.chinese,
+          chineseNote: data.chineseNote || '', phonetic: '', partOfSpeech: data.partOfSpeech },
+        example: index ? null : { example: data.example, chinese: data.exampleChinese },
+        note, mastered, createdAt, updatedAt: createdAt };
+    }) };
+  }
   function contentFor(input) {
     const entry = lexicon[input.term];
     if (input.task === 'select') return { items: Object.entries(lexicon).filter(([term]) => input.tweet?.includes(term)).slice(0, input.selection?.maxItems || 4).map(([term, data]) => ({ term, sense: data.definition, kind: term.includes(' ') ? 'phrase' : 'rare', scope: 'general', confidence: .97, value: 3, reason: term === 'paradigm' ? '描述研究中的基本思路和方法。' : '可用于不同语境的表达；此处为固定预览数据。' })) };
@@ -124,13 +144,40 @@
     report();
     return promise;
   }
+  function dictionaryRequest(options) {
+    const request = { options, settled: false, aborted: false };
+    dictionaryRequests.push(request);
+    const word = decodeURIComponent(new URL(options.url).pathname.split('/').at(-1));
+    const entry = lexicon[word];
+    const response = entry?.phonetic && options.url.startsWith('https://dictionary.cambridge.org/')
+      ? { status: 200, responseText: '<div class="dictionary" data-id="cald4"><div class="entry-body__el"><div class="pos-header dpos-h">'
+        + `<span class="hw dhw">${word}</span><span class="pos dpos">${entry.partOfSpeech}</span>`
+        + `<span class="us dpron-i"><span class="ipa">${entry.phonetic.slice(1, -1)}</span></span></div></div></div>` }
+      : { status: 404, responseText: '{"title":"No Definitions Found"}' };
+    const promise = new Promise((resolve, reject) => { request.resolve = resolve; request.reject = reject; });
+    promise.catch(() => {});
+    const timer = setTimeout(() => {
+      if (request.settled) return;
+      request.settled = true; options.onload?.(response); request.resolve(response); report();
+    }, 25);
+    promise.abort = () => {
+      if (request.settled) return;
+      request.settled = true; request.aborted = true; clearTimeout(timer);
+      options.onabort?.(); request.reject(new Error('Preview dictionary request aborted')); report();
+    };
+    report();
+    return promise;
+  }
   window.GM = {
     info: { script: { name: 'X English local preview', version } },
     async getValue(key, fallback) { return Object.prototype.hasOwnProperty.call(store, key) ? structuredClone(store[key]) : fallback; },
     async setValue(key, value) { store[key] = structuredClone(value); },
     xmlHttpRequest(options) {
       // This boundary has no fetch/XHR fallback, regardless of settings edits.
-      if (String(options.method || 'POST').toUpperCase() === 'GET') return catalogRequest(options);
+      if (String(options.method || 'POST').toUpperCase() === 'GET') {
+        if (/^(?:https:\/\/dictionary\.cambridge\.org\/dictionary\/english\/|https:\/\/api\.dictionaryapi\.dev\/api\/v2\/entries\/en\/)/.test(options.url)) return dictionaryRequest(options);
+        return catalogRequest(options);
+      }
       const payload = JSON.parse(options.data);
       const input = JSON.parse(payload.messages.find(message => message.role === 'user').content);
       const request = { options, input, settled: false, aborted: false };
@@ -149,16 +196,27 @@
     },
   };
   window.__xenglishPreview = {
-    scene, theme, reduced, requests, catalogRequests, report, applyMediaOverrides,
+    scene, theme, reduced, requests, catalogRequests, dictionaryRequests, report, applyMediaOverrides,
+    store() { return structuredClone(store); },
     resolve() { for (const request of [...waiting]) settle(request); },
   };
   // Example links must never accidentally navigate a designer away from the scene.
-  document.addEventListener('click', event => { if (event.target.closest('a[href]')) event.preventDefault(); });
+  document.addEventListener('click', event => {
+    const anchor = event.composedPath().find(node => node instanceof HTMLAnchorElement && node.hasAttribute('href'));
+    if (anchor && !anchor.hasAttribute('download')) event.preventDefault();
+  });
   if (scene.startsWith('article')) {
     document.querySelector('main').replaceChildren(document.getElementById('article-fixture').content.cloneNode(true));
     document.querySelector('body > header').textContent = '←　文章 · 本地示例';
   } else {
     document.querySelector('body > header').textContent = 'For you · Local preview';
+  }
+  // Preserve production source validation: these fixtures represent X posts,
+  // even though their preview page itself is served from localhost.
+  for (const anchor of document.querySelectorAll('article[data-testid="tweet"] a[href]')) {
+    if (!anchor.querySelector('time')) continue;
+    const path = anchor.getAttribute('href');
+    if (/^\/[A-Za-z0-9_]+\/status\/\d+$/.test(path)) anchor.href = 'https://x.com' + path;
   }
   applyMediaOverrides();
   report();

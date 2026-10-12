@@ -36,6 +36,9 @@ async function setup(page, config = ROUTING, beforeInject = null) {
       const original = GM.xmlHttpRequest.bind(GM);
       const transport = window.__routingTransport = { active: 0, maximum: 0 };
       GM.xmlHttpRequest = options => {
+        // Dictionary metadata may overlap inference. This counter verifies
+        // serial model attempts, not the independent dictionary GET transport.
+        if (options.method !== 'POST') return original(options);
         transport.active += 1;
         transport.maximum = Math.max(transport.maximum, transport.active);
         let finished = false;

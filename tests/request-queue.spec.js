@@ -28,6 +28,9 @@ async function mountQueue(page, { config = MANUAL_CONFIG, beforeInject } = {}) {
       const original = GM.xmlHttpRequest.bind(GM);
       const transport = window.__queueTransport = { active: 0, maximum: 0 };
       GM.xmlHttpRequest = options => {
+        // Serial transport is the inference queue; independent dictionary GETs
+        // may run while a later AI lookup is active without spending AI quota.
+        if (String(options.method || 'POST').toUpperCase() === 'GET') return original(options);
         transport.active += 1;
         transport.maximum = Math.max(transport.maximum, transport.active);
         let settled = false;
