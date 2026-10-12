@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X 英文助读
 // @namespace    personal.x-english
-// @version      0.21.0
+// @version      0.22.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -33,7 +33,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.21.0';
+  const VERSION = '0.22.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -360,6 +360,331 @@
   })();
 
   const cacheReady = loadSavedCache();
+
+  // Deliberate vocabulary saves are durable learning material, separate from
+  // the expiring request cache. No page action or lookup saves automatically.
+  const SAVED_KEY = 'xenglish.saved.v1';
+  const SAVED_MAX_ENTRIES = 2000;
+  const SAVED_MAX_BYTES = 4 * 1024 * 1024;
+  const SAVED_ID = /^[A-Za-z0-9_-]{1,100}$/;
+  let savedState = { version: 1, entries: [] };
+  let savedReadFailed = false;
+  let savedWriteUncertain = false;
+  let savedWriteQueue = Promise.resolve();
+  let savedIdSequence = 0;
+
+  function savedClone(value) { return JSON.parse(JSON.stringify(value)); }
+
+  function savedObject(value, allowed, required = allowed) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).every(key => allowed.includes(key)) &&
+      required.every(key => Object.prototype.hasOwnProperty.call(value, key));
+  }
+
+  function savedText(value, maximum, empty = false) {
+    return typeof value === 'string' && value.length <= maximum && (empty || value.trim().length > 0);
+  }
+
+  function savedByteLength(value) { return new TextEncoder().encode(value).byteLength; }
+
+  function savedOccurrence(value) {
+    if (!value || !savedText(value.context, MAX_TEXT) || !savedText(value.term, 120) || !/[A-Za-z]/.test(value.term) ||
+      !Number.isInteger(value.start) || !Number.isInteger(value.end) || value.start < 0 || value.end > value.context.length ||
+      value.end !== value.start + value.term.length || value.context.slice(value.start, value.end) !== value.term ||
+      (value.start > 0 && /[\p{L}\p{N}_]/u.test(value.context[value.start - 1]) && /[\p{L}\p{N}_]/u.test(value.term[0])) ||
+      (value.end < value.context.length && /[\p{L}\p{N}_]/u.test(value.context[value.end]) && /[\p{L}\p{N}_]/u.test(value.term[value.term.length - 1]))) {
+      throw new Error('选词与原文位置不一致，请重新点选这个词。');
+    }
+    return JSON.stringify([value.context, value.term, value.start, value.end]);
+  }
+
+  function savedSourceUrl(value) {
+    if (value === '') return { url: '', site: '' };
+    if (!savedText(value, 2000)) throw new Error('收藏来源格式不完整。');
+    let url;
+    try { url = new URL(value); } catch (_) { throw new Error('收藏来源格式不完整。'); }
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) throw new Error('收藏来源地址不受支持。');
+    let site;
+    if (['x.com', 'www.x.com', 'mobile.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(url.hostname)) {
+      site = 'x';
+      const path = url.pathname.match(/^\/(?:[^/]+\/status\/\d+|i\/(?:web\/status|article|articles)\/\d+|[^/]+\/article\/\d+)(?=\/|$)/);
+      // Never present the feed's home address as a link to a specific tweet.
+      if (!path) return { url: '', site };
+      url.pathname = path[0];
+    } else if (url.hostname === 'spectrum.ieee.org' && /^\/[^/]+/.test(url.pathname)) site = 'spectrum';
+    else if (['en.wikipedia.org', 'en.m.wikipedia.org'].includes(url.hostname) && /^\/wiki\/.+/.test(url.pathname)) site = 'wikipedia';
+    else throw new Error('收藏来源地址不受支持。');
+    url.search = ''; url.hash = '';
+    return { url: url.href, site };
+  }
+
+  function savedSource(value) {
+    if (!savedObject(value, ['url', 'title', 'site']) || !savedText(value.title, 200, true) ||
+      !['x', 'spectrum', 'wikipedia'].includes(value.site)) throw new Error('收藏来源格式不完整。');
+    const normalized = savedSourceUrl(value.url);
+    if (normalized.site && normalized.site !== value.site) throw new Error('收藏来源与网站不一致。');
+    return { url: normalized.url, title: value.title.trim(), site: value.site };
+  }
+
+  function savedDefinition(value, term) {
+    const fields = ['certainty', 'sense', 'definition', 'chinese', 'chineseNote', 'phonetic', 'partOfSpeech'];
+    if (!savedObject(value, fields) || !['clear', 'tentative', 'unknown'].includes(value.certainty) ||
+      !savedText(value.sense, 600, true) || !savedText(value.definition, 600) || !savedText(value.chinese, 300) ||
+      !savedText(value.chineseNote, 80, true) || !savedText(value.phonetic, 64, true) ||
+      typeof value.partOfSpeech !== 'string' ||
+      (value.partOfSpeech !== '' && !Object.prototype.hasOwnProperty.call(PARTS_OF_SPEECH, value.partOfSpeech))) {
+      throw new Error('收藏释义格式不完整。');
+    }
+    if (value.certainty === 'unknown') return {
+      certainty: 'unknown', sense: '', definition: 'The meaning is unclear from this context.',
+      chinese: '仅凭这段上下文，无法确定这个表达的意思。', chineseNote: '', phonetic: '', partOfSpeech: '',
+    };
+    return { certainty: value.certainty, sense: value.sense.trim(), definition: value.definition.trim(),
+      chinese: value.chinese.trim(), chineseNote: value.chineseNote.trim(), phonetic: pronunciation(value.phonetic, term),
+      partOfSpeech: value.partOfSpeech };
+  }
+
+  function savedExample(value) {
+    if (value === null) return null;
+    if (!savedObject(value, ['example', 'chinese']) || !savedText(value.example, 700) || !savedText(value.chinese, 500)) {
+      throw new Error('收藏例句格式不完整。');
+    }
+    return { example: value.example.trim(), chinese: value.chinese.trim() };
+  }
+
+  function savedDraft(value) {
+    const fields = ['term', 'context', 'start', 'end', 'source', 'definition', 'example', 'note', 'mastered'];
+    if (!savedObject(value, fields, fields.slice(0, 7))) throw new Error('收藏内容格式不完整。');
+    savedOccurrence(value);
+    const note = value.note === undefined ? '' : value.note;
+    const mastered = value.mastered === undefined ? false : value.mastered;
+    if (!savedText(note, 500, true) || typeof mastered !== 'boolean') throw new Error('收藏笔记格式不完整。');
+    return { term: value.term, context: value.context, start: value.start, end: value.end,
+      source: savedSource(value.source), definition: savedDefinition(value.definition, value.term),
+      example: savedExample(value.example), note, mastered };
+  }
+
+  function savedRecord(value) {
+    const fields = ['id', 'term', 'context', 'start', 'end', 'source', 'definition', 'example', 'note', 'mastered', 'createdAt', 'updatedAt'];
+    if (!savedObject(value, fields) || typeof value.id !== 'string' || !SAVED_ID.test(value.id) ||
+      !Number.isSafeInteger(value.createdAt) || value.createdAt < 0 || value.createdAt > 8640000000000000 ||
+      !Number.isSafeInteger(value.updatedAt) || value.updatedAt < value.createdAt || value.updatedAt > 8640000000000000) {
+      throw new Error('收藏记录格式不完整。');
+    }
+    const draft = {};
+    for (const key of fields.slice(1, -2)) draft[key] = value[key];
+    return { id: value.id, ...savedDraft(draft), createdAt: value.createdAt, updatedAt: value.updatedAt };
+  }
+
+  function savedStore(value) {
+    if (value === null || value === undefined) return { version: 1, entries: [] };
+    if (!savedObject(value, ['version', 'entries']) || value.version !== 1 || !Array.isArray(value.entries) ||
+      value.entries.length > SAVED_MAX_ENTRIES || savedByteLength(JSON.stringify(value)) > SAVED_MAX_BYTES) {
+      throw new Error('收藏数据不完整，已保留原数据；请先检查备份。');
+    }
+    const entries = value.entries.map(savedRecord);
+    const ids = new Set(), occurrences = new Set();
+    for (const entry of entries) {
+      const occurrence = savedOccurrence(entry);
+      if (ids.has(entry.id) || occurrences.has(occurrence)) throw new Error('收藏数据存在重复记录，已保留原数据。');
+      ids.add(entry.id); occurrences.add(occurrence);
+    }
+    return { version: 1, entries };
+  }
+
+  function savedStorage(operation, write = false) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (write) savedWriteUncertain = true;
+        reject(new Error(write ? '收藏写入超时，尚未确认保存；请刷新页面后检查。' : '收藏读取超时，请刷新页面后再试。'));
+      }, 2500);
+      Promise.resolve().then(operation).then(
+        value => { clearTimeout(timer); resolve(value); },
+        () => { clearTimeout(timer); reject(new Error(write ? '收藏未能保存，请稍后重试。' : '收藏未能读取，原数据不会被覆盖。')); },
+      );
+    });
+  }
+
+  async function savedReadStore() {
+    try {
+      const value = await savedStorage(() => GM.getValue(SAVED_KEY, null));
+      if ((value === null || value === undefined) && savedState.entries.length) {
+        throw new Error('收藏存储暂时缺失，原记录不会被覆盖；请刷新页面后检查。');
+      }
+      return savedStore(value);
+    } catch (error) { savedReadFailed = true; throw error; }
+  }
+
+  const savedReady = (async () => {
+    try { savedState = await savedReadStore(); }
+    catch (_) { savedReadFailed = true; }
+  })();
+
+  function savedEntries() { return savedClone(savedState.entries); }
+
+  function savedFind(draft) {
+    const identity = savedOccurrence(draft);
+    const found = savedState.entries.find(entry => savedOccurrence(entry) === identity);
+    return found ? savedClone(found) : null;
+  }
+
+  function savedId(entries) {
+    const existing = new Set(entries.map(entry => entry.id));
+    let id;
+    do {
+      id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() :
+        `sv-${Date.now().toString(36)}-${(++savedIdSequence).toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    } while (existing.has(id));
+    return id;
+  }
+
+  async function savedCommit(entries) {
+    if (entries.length > SAVED_MAX_ENTRIES) throw new Error('收藏已达 2,000 条，请先导出备份，再移除不需要的内容。');
+    const store = { version: 1, entries };
+    // Include the portable wrapper in the budget, so our own backup can always
+    // pass the same file-size check when imported on another device.
+    if (savedByteLength(JSON.stringify(savedPortable(entries))) > SAVED_MAX_BYTES) throw new Error('收藏已达 4 MiB，请先导出备份，再移除不需要的内容。');
+    await savedStorage(() => GM.setValue(SAVED_KEY, savedClone(store)), true);
+    // Report a successful save only after the extension confirms persistence.
+    savedState = store;
+    savedReadFailed = false;
+  }
+
+  function savedMutation(operation) {
+    const pending = savedWriteQueue.then(async () => {
+      await savedReady;
+      if (savedReadFailed) throw new Error('收藏尚未完整读取，原数据不会被覆盖；请重试读取或刷新页面。');
+      if (savedWriteUncertain) throw new Error('上次收藏写入尚未确认，请刷新页面后检查。');
+      // GM storage has no cross-process transaction. Read the latest value
+      // before every mutation to reduce conflicts between open Safari tabs.
+      const latest = await savedReadStore();
+      const result = await operation(latest.entries);
+      return result;
+    });
+    savedWriteQueue = pending.catch(() => {});
+    return pending;
+  }
+
+  function savedRefresh() {
+    const pending = savedWriteQueue.then(async () => {
+      await savedReady;
+      if (savedWriteUncertain) throw new Error('上次收藏写入尚未确认，请刷新页面后检查。');
+      savedState = await savedReadStore(); savedReadFailed = false;
+      return savedEntries();
+    });
+    savedWriteQueue = pending.catch(() => {});
+    return pending;
+  }
+
+  async function savedSave(value) {
+    const draft = savedDraft(value);
+    const identity = savedOccurrence(draft);
+    return savedMutation(async entries => {
+      const index = entries.findIndex(entry => savedOccurrence(entry) === identity);
+      const old = index >= 0 ? entries[index] : null;
+      const now = Date.now();
+      const rank = { unknown: 0, tentative: 1, clear: 2 };
+      const record = { id: old?.id || savedId(entries), ...draft,
+        definition: old && rank[old.definition.certainty] > rank[draft.definition.certainty] ? old.definition : draft.definition,
+        source: old && !draft.source.url ? old.source : draft.source,
+        example: draft.example || old?.example || null, note: old?.note ?? draft.note, mastered: old?.mastered ?? draft.mastered,
+        createdAt: old?.createdAt ?? now, updatedAt: Math.max(old?.updatedAt || 0, now) };
+      if (index >= 0) entries[index] = record;
+      else entries.push(record);
+      await savedCommit(entries);
+      return savedClone(record);
+    });
+  }
+
+  async function savedRemove(id) {
+    if (typeof id !== 'string' || !SAVED_ID.test(id)) throw new Error('找不到这条收藏。');
+    return savedMutation(async entries => {
+      const next = entries.filter(entry => entry.id !== id);
+      if (next.length !== entries.length) await savedCommit(next);
+      else savedState = { version: 1, entries };
+    });
+  }
+
+  async function savedUpdate(id, changes) {
+    if (typeof id !== 'string' || !SAVED_ID.test(id) || !savedObject(changes, ['note', 'mastered', 'example'], [])) {
+      throw new Error('收藏修改格式不完整。');
+    }
+    const patch = {};
+    if (Object.prototype.hasOwnProperty.call(changes, 'note')) {
+      if (!savedText(changes.note, 500, true)) throw new Error('笔记最多保存 500 个字符。');
+      patch.note = changes.note;
+    }
+    if (Object.prototype.hasOwnProperty.call(changes, 'mastered')) {
+      if (typeof changes.mastered !== 'boolean') throw new Error('收藏状态格式不完整。');
+      patch.mastered = changes.mastered;
+    }
+    if (Object.prototype.hasOwnProperty.call(changes, 'example')) patch.example = savedExample(changes.example);
+    return savedMutation(async entries => {
+      const index = entries.findIndex(entry => entry.id === id);
+      // An example finishing after deliberate removal must not recreate it.
+      if (index < 0) { savedState = { version: 1, entries }; return null; }
+      const record = { ...entries[index], ...patch, updatedAt: Math.max(entries[index].updatedAt, Date.now()) };
+      entries[index] = record;
+      await savedCommit(entries);
+      return savedClone(record);
+    });
+  }
+
+  function savedPortable(entries) {
+    return { format: 'x-english-saved', version: 1, exportedAt: new Date().toISOString(), entries };
+  }
+
+  async function savedExport() { return JSON.stringify(savedPortable(await savedRefresh())); }
+
+  async function savedImport(text) {
+    if (typeof text !== 'string' || savedByteLength(text) > SAVED_MAX_BYTES) throw new Error('请选择 4 MiB 以内的收藏备份 JSON。');
+    let data;
+    try { data = JSON.parse(text); } catch (_) { throw new Error('这不是完整的收藏备份 JSON，原收藏未修改。'); }
+    if (!savedObject(data, ['format', 'version', 'exportedAt', 'entries']) || data.format !== 'x-english-saved' || data.version !== 1 ||
+      !savedText(data.exportedAt, 40) || !Number.isFinite(Date.parse(data.exportedAt)) || !Array.isArray(data.entries) ||
+      data.entries.length > SAVED_MAX_ENTRIES) throw new Error('收藏备份格式不受支持，原收藏未修改。');
+    // Validate the complete file before writing anything, including mixed files
+    // with a valid first record and a corrupt record later in the array.
+    const incoming = data.entries.map(savedRecord);
+    return savedMutation(async entries => {
+      const identities = new Set(entries.map(savedOccurrence));
+      const ids = new Set(entries.map(entry => entry.id));
+      let added = 0, duplicates = 0;
+      for (const entry of incoming) {
+        const identity = savedOccurrence(entry);
+        if (identities.has(identity)) { duplicates++; continue; }
+        const record = { ...entry, id: ids.has(entry.id) ? savedId(entries) : entry.id };
+        entries.push(record); identities.add(identity); ids.add(record.id); added++;
+      }
+      if (added) await savedCommit(entries);
+      else savedState = { version: 1, entries };
+      return { added, duplicates };
+    });
+  }
+
+  function savedSnapshot(source, item, result, example = null) {
+    if (!source || !item || !result || !savedText(source.text, MAX_TEXT) || !savedText(item.term, 120)) {
+      throw new Error('这条用法还没有完整的原文和释义。');
+    }
+    let start = item.start, end = item.end;
+    if (start === undefined && end === undefined) {
+      start = source.text.indexOf(item.term);
+      if (start < 0 || start !== source.text.lastIndexOf(item.term)) throw new Error('原文有重复词，请重新点选要收藏的位置。');
+      end = start + item.term.length;
+    }
+    const rawUrl = source.url || (source.kind === 'article' ? location.origin + location.pathname : '');
+    const url = savedSourceUrl(rawUrl);
+    const site = url.site || platform.id;
+    const sourceTitle = typeof source.title === 'string' ? source.title : typeof source.heading === 'string' ? source.heading : document.title;
+    const unknown = result.certainty === 'unknown';
+    return savedDraft({ term: item.term, context: source.text, start, end,
+      source: { url: url.url, site, title: typeof sourceTitle === 'string' ? sourceTitle.slice(0, 200) : '' },
+      definition: { certainty: result.certainty, sense: unknown ? '' : result.sense || '',
+        definition: unknown ? 'The meaning is unclear from this context.' : result.definition,
+        chinese: unknown ? '仅凭这段上下文，无法确定这个表达的意思。' : result.chinese,
+        chineseNote: unknown ? '' : result.chineseNote || '', phonetic: unknown ? '' : result.phonetic || '',
+        partOfSpeech: unknown ? '' : result.partOfSpeech || '' }, example, note: '', mastered: false });
+  }
 
   const USAGE_STORAGE_KEY = 'xenglish.usage.v1';
   const USAGE_TASKS = ['automatic', 'manualSelect', 'define', 'example', 'gloss'];
@@ -705,8 +1030,8 @@
     .control-home > .hint { margin: 12px 2px 18px; }
     .control-home > details { margin-top: 10px; padding: 4px 2px 0; }
     .control-form { display: flex; flex-direction: column; gap: 16px; }
-    .control-form select, .glm-fast-control select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-    .control-form option, .glm-fast-control option { background: var(--paper); color: var(--ink); }
+    .control-form select, .glm-fast-control select, .saved-toolbar select { appearance: none; -webkit-appearance: none; padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+    .control-form option, .glm-fast-control option, .saved-toolbar option { background: var(--paper); color: var(--ink); }
     .control-group { padding: 18px 15px; }
     .control-group h3 { margin-bottom: 16px; font-size: 15px; font-weight: 650; letter-spacing: -.015em; color: var(--ink); }
     .control-group > .field:first-of-type { margin-top: 0; }
@@ -761,6 +1086,14 @@
     .word-mode h2 { font-size: 21px; font-weight: 650; line-height: 1.25; letter-spacing: -.03em; overflow-wrap: anywhere; }
     .word-mode .header > .button:first-of-type { flex: none; width: 44px; height: 44px; padding: 0; font-size: 12px; }
     .word-mode .header > .button:last-of-type { flex: none; width: 44px; height: 44px; padding: 0; font-size: 24px; font-weight: 300; color: var(--muted); line-height: 1; }
+    .word-mode .header > .word-bookmark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--muted); }
+    .word-bookmark svg { display: block; width: 19px; height: 21px; overflow: visible; }
+    .word-bookmark path { fill: transparent; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; transition: fill .18s ease; }
+    .word-bookmark[aria-pressed="true"] { color: var(--accent); }
+    .word-bookmark[aria-pressed="true"] path { fill: currentColor; }
+    .word-mode .saved-feedback:not(.error) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .word-mode .saved-feedback { margin: 2px 0 7px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+    .word-mode .saved-feedback.error { color: var(--error); }
     .word-mode .body { padding: 0 18px 10px; border-radius: 0 0 22px 22px; }
     .word-mode .entry { padding: 0; }
     .word-mode .entry-definition { margin: 3px 0 13px; font-size: 16px; line-height: 1.55; }
@@ -784,6 +1117,35 @@
     .word-mode .source-label { margin-bottom: 5px; font-size: 9px; letter-spacing: .09em; }
     .word-mode .example-text { font-size: 15px; line-height: 1.5; }
     .word-mode .example .button { min-height: 44px; }
+    /* A saved use keeps the same quiet reading surface, without a second
+       stack of raised cards or permanent controls around every sentence. */
+    .saved-library { display: grid; gap: 14px; min-width: 0; }
+    .saved-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+    .saved-toolbar input, .saved-toolbar select { min-width: 0; max-width: 100%; }
+    .saved-toolbar input { flex: 1 1 180px; }
+    .saved-toolbar select { flex: 1 1 130px; width: auto; margin-top: 0; }
+    .saved-toolbar > .button { flex: 0 1 auto; }
+    .saved-library .button[aria-pressed="true"] { background: var(--action-well); }
+    .saved-status, .saved-list-summary, .saved-feedback { color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .saved-feedback.error, .saved-status.error { color: var(--error); }
+    .saved-list { display: grid; gap: 0; min-width: 0; }
+    .saved-row { padding: 10px 0; border-bottom: 1px solid var(--separator); min-width: 0; }
+    .saved-row:last-child { border-bottom: 0; }
+    .saved-row-main { display: block; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 9px; padding: 8px 0; color: var(--ink); font: inherit; cursor: pointer; touch-action: manipulation; }
+    .saved-row-main:active { background: var(--action-well); }
+    .saved-row-main strong { display: block; font-size: 18px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+    .saved-row-meta { display: flex; flex-wrap: wrap; gap: 5px 10px; color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 4px; overflow-wrap: anywhere; }
+    .saved-context { font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .saved-row .saved-context { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 5px; color: var(--muted); }
+    .saved-context-mark { background: var(--mark-selected); color: var(--ink); border-radius: 3px; padding: 0; }
+    .saved-detail { display: grid; gap: 12px; min-width: 0; }
+    .saved-detail h3 { color: var(--ink); font-size: 22px; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
+    .saved-detail .entry-definition, .saved-answer .entry-definition { font-size: 16px; line-height: 1.6; margin: 0; }
+    .saved-answer { display: grid; gap: 9px; min-width: 0; }
+    .saved-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .saved-actions > .button { flex: 1 1 auto; }
+    .saved-source { display: inline-block; min-height: 44px; padding: 10px 0; color: var(--accent); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+    textarea.saved-note { min-height: 88px; resize: vertical; font-size: 16px; font-weight: 400; color: var(--ink); }
     @media (prefers-color-scheme: dark) {
       :host {
         --paper: #242330; --ink: #f0eef7; --muted: #c2bdcf; --line: #494255; --soft: #343043; --accent: #c9bced; --accent-ink: #2a2340; --error: #ffb4a6;
@@ -869,6 +1231,7 @@
       .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
       .mark, .mark[data-active] { background: transparent; outline: 1px solid Highlight; outline-offset: 1px; }
       .inline-hit[aria-pressed="true"], .inline-hit.inline-recommendation { background: transparent; outline: 2px solid Highlight; outline-offset: 1px; }
+      .saved-context-mark { background: Highlight; color: HighlightText; forced-color-adjust: none; }
     }
     @media (min-width: 640px) { .overlay { padding: 20px; } .sheet { border-radius: 22px; } }
     .sheet .button, .launcher, .article-menu, .gloss-dismiss, .gloss-retry, summary {
@@ -900,7 +1263,7 @@
     @media (prefers-reduced-motion: reduce) {
       /* Match the switch rule's specificity so reduced motion also disables
          its thumb transition immediately, including keyboard reversals. */
-      .sheet .button, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, summary, summary::before, input, .display-option input::before, textarea, select { transition: none; }
+      .sheet .button, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, .word-bookmark path, summary, summary::before, input, .display-option input::before, textarea, select { transition: none; }
       .sheet .button:active, .launcher:active, .article-menu:active, .gloss-dismiss:active, .gloss-retry:active, summary:active { transform: none; }
       [data-loading], [data-loading]::before { animation: none !important; }
     }
@@ -987,6 +1350,7 @@
   articleMenu.setAttribute('aria-controls', launcherMenu.id);
   const menuHome = button('阅读控制', () => { setLauncherMenu(false); open(null, articleMenu); }, 'launcher-option');
   const menuSettings = button('设置', () => { setLauncherMenu(false); open(null, articleMenu); void showSettings(); }, 'launcher-option');
+  const menuSaved = button('收藏', () => { setLauncherMenu(false); open(null, articleMenu); void showSavedLibrary(); }, 'launcher-option');
   const menuAutomatic = button('暂停自动标记', async () => {
     if (launcherAutoSaving) return;
     launcherAutoSaving = true; menuAutomatic.disabled = true;
@@ -1012,7 +1376,7 @@
       syncLauncherMenuLabel();
     }
   }, 'launcher-option');
-  for (const option of [menuHome, menuSettings, menuAutomatic]) { option.setAttribute('role', 'menuitem'); launcherMenu.append(option); }
+  for (const option of [menuHome, menuSettings, menuAutomatic, menuSaved]) { option.setAttribute('role', 'menuitem'); launcherMenu.append(option); }
   articleDock.append(launcherCore, launcherMenu);
   shadow.append(articleDock);
   let launcherMenuOpen = false;
@@ -1165,9 +1529,22 @@
   const title = el('h2', '', '英文助读');
   heading.append(title);
   const settingsButton = button('设置', () => { void showSettings(); }, 'button quiet');
+  let bookmarkAction = null;
+  const bookmarkButton = button('', () => { void bookmarkAction?.(); }, 'button quiet word-bookmark');
+  bookmarkButton.hidden = true;
+  bookmarkButton.setAttribute('aria-label', '收藏这个用法');
+  bookmarkButton.setAttribute('aria-pressed', 'false');
+  const bookmarkIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  bookmarkIcon.setAttribute('viewBox', '0 0 20 24');
+  bookmarkIcon.setAttribute('aria-hidden', 'true');
+  bookmarkIcon.setAttribute('focusable', 'false');
+  const bookmarkPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  bookmarkPath.setAttribute('d', 'M4 2.5h12a1 1 0 0 1 1 1v18l-7-4.5-7 4.5v-18a1 1 0 0 1 1-1Z');
+  bookmarkIcon.append(bookmarkPath);
+  bookmarkButton.append(bookmarkIcon);
   const closeButton = button('关闭', close, 'button quiet');
   closeButton.setAttribute('aria-label', '关闭');
-  header.append(heading, settingsButton, closeButton);
+  header.append(heading, settingsButton, bookmarkButton, closeButton);
   const body = el('div', 'body');
   sheet.append(el('div', 'handle'), header, body);
   overlay.append(sheet);
@@ -1413,6 +1790,10 @@
 
   function panelMode(floating) {
     stopAllMotions();
+    bookmarkAction = null;
+    bookmarkButton.hidden = true;
+    bookmarkButton.disabled = false;
+    bookmarkButton.removeAttribute('data-loading');
     if (inlinePicker) markerLayer.replaceChildren();
     inlinePicker = null;
     if (!floating) { quickPicker = null; articleSession = null; }
@@ -1628,6 +2009,10 @@
     animateExit(pose);
     presentedView = null;
     cancelRequest();
+    bookmarkAction = null;
+    bookmarkButton.hidden = true;
+    bookmarkButton.disabled = false;
+    bookmarkButton.removeAttribute('data-loading');
     if (inlinePicker) markerLayer.replaceChildren();
     inlinePicker = null;
     quickPicker = null;
@@ -1754,6 +2139,7 @@
     });
     autoToggle.setAttribute('data-auto-toggle', '');
     actions.append(autoToggle);
+    actions.append(button('查看收藏', () => { void showSavedLibrary(); }, 'button quiet'));
     const diagnostics = el('details');
     diagnostics.append(el('summary', '', `运行状态 · v${VERSION}`), el('pre', 'diagnostics'));
     diagnostics.addEventListener('toggle', updateHomeStatus);
@@ -1842,6 +2228,291 @@
     body.append(node);
     reveal(node, error ? 'error' : 'content');
     return node;
+  }
+
+  let savedLibraryState = { search: '', filter: 'all', recall: false, limit: 50, scrollTop: 0 };
+
+  function savedContext(record, snippet = false) {
+    const paragraph = el('p', 'saved-context');
+    paragraph.lang = 'en';
+    const from = snippet ? Math.max(0, record.start - 90) : 0;
+    const to = snippet ? Math.min(record.context.length, record.end + 100) : record.context.length;
+    paragraph.append(document.createTextNode((from ? '…' : '') + record.context.slice(from, record.start)),
+      el('mark', 'saved-context-mark', record.context.slice(record.start, record.end)),
+      document.createTextNode(record.context.slice(record.end, to) + (to < record.context.length ? '…' : '')));
+    return paragraph;
+  }
+
+  function savedCertainty(record) {
+    return record.definition.certainty === 'unknown' ? '待确认' :
+      record.definition.certainty === 'tentative' ? '语境推测' : '';
+  }
+
+  async function showSavedLibrary(state = savedLibraryState) {
+    cancelRequest();
+    selected = null;
+    currentView = 'saved';
+    savedLibraryState = state;
+    panelMode(false);
+    title.textContent = '收藏';
+    settingsButton.hidden = true;
+    body.replaceChildren();
+    body.removeAttribute('aria-busy');
+    const turn = revision;
+    const current = () => isOpen && currentView === 'saved' && turn === revision;
+    const pending = status('正在读取收藏…');
+    setBusy(pending, true);
+    presentPanel();
+    let readIssue = '';
+    try { await savedRefresh(); } catch (error) { readIssue = error.message; }
+    if (!current()) return;
+    body.replaceChildren();
+    if (savedReadFailed || readIssue) {
+      status(readIssue || '收藏暂时无法读取，已有数据未被覆盖。可以重新读取，仍失败时刷新页面。', true);
+      body.append(button('重新读取收藏', () => { void showSavedLibrary(state); }, 'button quiet'));
+      return;
+    }
+    const library = el('div', 'saved-library');
+    const search = el('input');
+    search.type = 'search'; search.value = state.search; search.placeholder = '搜索词语、词义或笔记';
+    search.setAttribute('aria-label', '搜索收藏');
+    const toolbar = el('div', 'saved-toolbar');
+    const filter = el('select');
+    filter.setAttribute('aria-label', '收藏状态');
+    for (const [value, label] of [['all', '全部'], ['learning', '巩固中'], ['mastered', '已熟悉']]) {
+      const option = el('option', '', label); option.value = value; filter.append(option);
+    }
+    filter.value = state.filter;
+    const review = button(state.recall ? '浏览模式' : '回想模式', () => {
+      state.recall = !state.recall;
+      review.textContent = state.recall ? '浏览模式' : '回想模式';
+      review.setAttribute('aria-pressed', String(state.recall));
+      render();
+    }, 'button quiet saved-recall');
+    review.setAttribute('aria-pressed', String(state.recall));
+    toolbar.append(filter, review);
+    const summary = el('p', 'saved-list-summary');
+    summary.setAttribute('role', 'status'); summary.setAttribute('aria-live', 'polite');
+    const list = el('div', 'saved-list');
+    const feedback = el('p', 'saved-feedback');
+    feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
+    function report(message, error = false) {
+      if (!current()) return;
+      feedback.classList.toggle('error', error);
+      feedback.setAttribute('role', error ? 'alert' : 'status');
+      feedback.textContent = message;
+    }
+    const more = button('显示更多收藏', () => { state.limit += 50; render(); }, 'button quiet');
+    function render() {
+      if (!current()) return;
+      const all = savedEntries().sort((a, b) => b.createdAt - a.createdAt);
+      const query = state.search.trim().toLocaleLowerCase();
+      const matching = all.filter(record => (state.filter === 'all' || record.mastered === (state.filter === 'mastered')) &&
+        (!query || [record.term, record.definition.chinese, record.definition.definition, record.context, record.note]
+          .some(text => text.toLocaleLowerCase().includes(query))));
+      summary.textContent = !all.length ? '还没有收藏。查词后点词卡上的书签即可保存。' :
+        '共 ' + all.length + ' 个用法' + (matching.length !== all.length ? ' · 找到 ' + matching.length + ' 个' : '') +
+        (state.recall ? ' · 先看原句回想，再点开释义。' : ' · 保存原语境，回看不消耗额度。');
+      list.replaceChildren();
+      if (all.length && !matching.length) list.append(el('p', 'hint', '没有找到匹配的收藏。'));
+      for (const record of matching.slice(0, state.limit)) {
+        const row = el('div', 'saved-row');
+        const openRecord = button('', () => {
+          state.scrollTop = body.scrollTop;
+          void showSavedDetail(record.id, state);
+        }, 'saved-row-main');
+        openRecord.setAttribute('aria-label', '查看收藏 ' + record.term);
+        openRecord.append(el('strong', '', record.term));
+        const meta = el('span', 'saved-row-meta');
+        meta.append(el('span', '', record.mastered ? '已熟悉' : '巩固中'));
+        if (savedCertainty(record)) meta.append(el('span', '', savedCertainty(record)));
+        if (!state.recall && record.definition.certainty !== 'unknown') meta.append(el('span', '', record.definition.chinese));
+        openRecord.append(meta, savedContext(record, true));
+        row.append(openRecord); list.append(row);
+      }
+      more.hidden = matching.length <= state.limit;
+      exportButton.disabled = !all.length;
+    }
+    let searchTimer;
+    search.addEventListener('input', () => {
+      state.search = search.value; state.limit = 50; state.scrollTop = 0;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(render, 100);
+    });
+    filter.addEventListener('change', () => {
+      state.filter = filter.value; state.limit = 50; state.scrollTop = 0; render();
+    });
+    const backup = el('div', 'saved-actions');
+    const exportButton = button('导出备份', async () => {
+      exportButton.disabled = true; setBusy(exportButton, true);
+      try {
+        const content = await savedExport();
+        if (!current()) return;
+        const file = new Blob([content], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(file);
+        const link = el('a');
+        link.href = url; link.download = 'x-english-saved-' + usageDay() + '.json';
+        shadow.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        report('已生成 JSON 备份，请保存到「文件」。只包含收藏内容。');
+      } catch (error) { report(error.message || '备份未能生成，请稍后重试。', true); }
+      finally { if (current()) { setBusy(exportButton, false); render(); } }
+    }, 'button quiet');
+    const importFile = el('input');
+    importFile.type = 'file'; importFile.accept = '.json,application/json'; importFile.hidden = true;
+    importFile.setAttribute('aria-label', '导入收藏备份');
+    const importButton = button('导入备份', () => importFile.click(), 'button quiet');
+    importFile.addEventListener('change', async () => {
+      const file = importFile.files?.[0];
+      if (!file) return;
+      importButton.disabled = true; setBusy(importButton, true);
+      try {
+        if (file.size > 4 * 1024 * 1024) throw new Error('备份超过 4 MiB，请先整理收藏后再导入。');
+        const content = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('文件未能读取，请重新选择。'));
+          reader.readAsText(file);
+        });
+        // A file selection that belongs to an old/closed view cannot trigger
+        // a surprising later import. Once persistence starts it may finish.
+        if (!current()) return;
+        const result = await savedImport(content);
+        report('已导入 ' + result.added + ' 个用法，跳过 ' + result.duplicates + ' 个重复项；已有收藏保留。');
+        render();
+      } catch (error) { report(error.message || '备份格式不正确，已有收藏未被修改。', true); }
+      finally {
+        importFile.value = '';
+        if (current()) { importButton.disabled = false; setBusy(importButton, false); }
+      }
+    });
+    backup.append(exportButton, importButton, importFile);
+    library.append(search, toolbar, summary, list, more, backup, feedback);
+    body.append(library);
+    render();
+    body.scrollTop = state.scrollTop || 0;
+    reveal(library, 'content');
+  }
+
+  async function showSavedDetail(id, state = savedLibraryState) {
+    cancelRequest();
+    currentView = 'saved-detail';
+    selected = null;
+    panelMode(false);
+    settingsButton.hidden = true;
+    body.replaceChildren(); body.scrollTop = 0; body.removeAttribute('aria-busy');
+    const turn = revision;
+    const current = () => isOpen && currentView === 'saved-detail' && turn === revision;
+    await Promise.all([savedReady, configReady]);
+    if (!current()) return;
+    let record = savedEntries().find(item => item.id === id);
+    if (!record) { await showSavedLibrary(state); return; }
+    title.textContent = record.term; title.lang = 'en';
+    const detail = el('div', 'saved-detail');
+    detail.append(button('返回收藏', () => { void showSavedLibrary(state); }, 'button quiet'));
+    const feedback = el('p', 'saved-feedback');
+    feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
+    function report(message, error = false) {
+      if (!current()) return;
+      feedback.classList.toggle('error', error);
+      feedback.setAttribute('role', error ? 'alert' : 'status');
+      feedback.textContent = message;
+    }
+    const statusLine = el('p', 'saved-status');
+    function syncStatus() {
+      statusLine.textContent = (record.mastered ? '已熟悉' : '巩固中') +
+        (savedCertainty(record) ? ' · ' + savedCertainty(record) : '');
+    }
+    syncStatus();
+    detail.append(statusLine, el('p', 'source-label', '原语境'), savedContext(record));
+    if (record.source.url) {
+      const link = el('a', 'saved-source', '打开原文');
+      link.href = record.source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      link.title = record.source.title || record.source.site;
+      detail.append(link);
+    }
+    const answer = el('div', 'saved-answer');
+    const result = { ...record.definition, phonetic: pronunciation(record.definition.phonetic, record.term) };
+    const metadata = wordMetadata(result, record.term);
+    if (metadata) answer.append(metadata);
+    const definition = el('p', 'entry-definition', result.definition); definition.lang = 'en';
+    const chinese = el('p', 'gloss-meaning', result.chinese); chinese.lang = 'zh-CN';
+    answer.append(definition, chinese);
+    if (result.chineseNote) answer.append(el('p', 'gloss-note', result.chineseNote));
+    if (savedCertainty(record)) answer.append(el('p', 'hint', result.certainty === 'unknown' ? '这条收藏保留原语境，词义仍待确认。' : '这是当时按语境作出的推测。'));
+    if (record.example) {
+      const example = el('div', 'example');
+      const text = el('p', 'example-text', record.example.example); text.lang = 'en';
+      example.append(el('p', 'source-label', '换个语境'), text, el('p', 'gloss', record.example.chinese));
+      answer.append(example);
+    }
+    answer.hidden = state.recall;
+    const revealAnswer = button('显示释义', () => {
+      const expanded = answer.hidden || answer.dataset.expanded === 'false';
+      revealAnswer.textContent = expanded ? '收起释义' : '显示释义';
+      revealAnswer.setAttribute('aria-expanded', String(expanded));
+      setDisclosure(answer, expanded);
+    }, 'button quiet');
+    revealAnswer.setAttribute('aria-expanded', String(!state.recall));
+    if (!state.recall) revealAnswer.hidden = true;
+    detail.append(revealAnswer, answer);
+    const noteField = el('label', 'field', '我的笔记');
+    const note = el('textarea', 'saved-note');
+    note.setAttribute('aria-label', '我的笔记'); note.maxLength = 500;
+    note.placeholder = '记下这个用法与你已有词汇的区别…'; note.value = record.note;
+    noteField.append(note);
+    const actions = el('div', 'saved-actions');
+    const saveNote = button('保存笔记', async () => {
+      saveNote.disabled = true; setBusy(saveNote, true);
+      const text = note.value;
+      try {
+        const updated = await savedUpdate(id, { note: text });
+        if (!updated) throw new Error('这条收藏已被移除，笔记没有另存为新词条。');
+        if (current()) { record = updated; report('笔记已保存。'); }
+      } catch (error) { report(error.message || '笔记未能保存，请稍后重试。', true); }
+      finally { if (current()) { saveNote.disabled = false; setBusy(saveNote, false); } }
+    }, 'button quiet');
+    const mastered = button(record.mastered ? '继续巩固' : '标记熟悉', async () => {
+      mastered.disabled = true; setBusy(mastered, true);
+      try {
+        const updated = await savedUpdate(id, { mastered: !record.mastered });
+        if (!updated) throw new Error('这条收藏已被移除。');
+        if (current()) {
+          record = updated;
+          mastered.textContent = record.mastered ? '继续巩固' : '标记熟悉';
+          mastered.setAttribute('aria-pressed', String(record.mastered)); syncStatus();
+          report(record.mastered ? '已标记熟悉，随时可以继续巩固。' : '已放回巩固中。');
+        }
+      } catch (error) { report(error.message || '状态未能保存，请稍后重试。', true); }
+      finally { if (current()) { mastered.disabled = false; setBusy(mastered, false); } }
+    }, 'button quiet');
+    mastered.setAttribute('aria-pressed', String(record.mastered));
+    const remove = button('移除收藏', async () => {
+      remove.disabled = true;
+      const removed = record;
+      try {
+        await savedRemove(id);
+        if (!current()) return;
+        await showSavedLibrary(state);
+        const restoreTurn = revision;
+        const undo = button('撤销移除', async () => {
+          undo.disabled = true;
+          try {
+            await savedImport(JSON.stringify({ format: 'x-english-saved', version: 1,
+              exportedAt: new Date().toISOString(), entries: [removed] }));
+            if (isOpen && currentView === 'saved' && revision === restoreTurn) await showSavedLibrary(state);
+          } catch (error) {
+            if (isOpen && currentView === 'saved' && revision === restoreTurn) { status(error.message || '未能恢复收藏，请稍后重试。', true); undo.disabled = false; }
+          }
+        }, 'button quiet');
+        if (isOpen && currentView === 'saved') { body.append(el('p', 'hint', '已移除这个用法。'), undo); }
+      } catch (error) { report(error.message || '收藏未能移除，请稍后重试。', true); if (current()) remove.disabled = false; }
+    }, 'button quiet');
+    actions.append(saveNote, mastered, remove);
+    detail.append(noteField, actions, feedback);
+    body.append(detail);
+    presentPanel(); reveal(detail, 'content');
+    closeButton.focus({ preventScroll: true });
   }
 
   function configError(value) {
@@ -3273,6 +3944,79 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       if (metadata) entry.append(metadata);
       entry.append(definition, translation.lastElementChild);
       if (result.certainty === 'tentative') entry.append(el('p', 'hint', '仅按当前上下文推测'));
+      if (result.certainty === 'unknown') entry.append(el('p', 'hint', '待确认，收藏只保留当前语境'));
+      let currentExample = null;
+      let savingBookmark = false;
+      let removedBookmark = null;
+      let savedFeedback = null;
+      const wordCurrent = () => isOpen && currentView === 'word' && turn === revision && entry.isConnected;
+      const snapshot = () => savedSnapshot(tweet, { ...item, start, end }, result, currentExample);
+      function bookmarkState(record) {
+        if (!wordCurrent()) return;
+        bookmarkButton.setAttribute('aria-pressed', String(Boolean(record)));
+        bookmarkButton.setAttribute('aria-label', record ? '取消收藏这个用法' : '收藏这个用法');
+        bookmarkButton.title = record ? '取消收藏这个用法' : '收藏这个用法';
+        bookmarkButton.hidden = false;
+      }
+      function bookmarkFeedback(message, error = false) {
+        if (!wordCurrent()) return;
+        if (!savedFeedback) {
+          savedFeedback = el('p', 'saved-feedback');
+          savedFeedback.setAttribute('aria-live', 'polite');
+          entry.after(savedFeedback);
+        }
+        savedFeedback.classList.toggle('error', error);
+        savedFeedback.setAttribute('role', error ? 'alert' : 'status');
+        savedFeedback.textContent = message;
+        positionWordPopup();
+      }
+      bookmarkAction = async () => {
+        if (!wordCurrent() || savingBookmark) return;
+        // Capture this occurrence before storage awaits. The write may finish
+        // after the card closes, but its feedback must stay with this word.
+        let draft;
+        try { draft = snapshot(); }
+        catch (error) { bookmarkFeedback(error.message || '这个用法暂时无法收藏。', true); return; }
+        savingBookmark = true;
+        bookmarkButton.disabled = true;
+        try {
+          await savedReady;
+          const previous = savedFind(draft);
+          if (previous) { await savedRemove(previous.id); removedBookmark = previous; }
+          else {
+            let stored;
+            if (removedBookmark) {
+              await savedImport(JSON.stringify({ format: 'x-english-saved', version: 1,
+                exportedAt: new Date().toISOString(), entries: [removedBookmark] }));
+              stored = savedFind(draft);
+              removedBookmark = null;
+            } else stored = await savedSave(draft);
+            // An example can arrive while the initial save is in progress.
+            // Attach it to the captured record without changing user notes.
+            if (stored && currentExample && JSON.stringify(stored.example) !== JSON.stringify(currentExample)) {
+              try { await savedUpdate(stored.id, { example: currentExample }); }
+              catch (_) {
+                bookmarkState(savedFind(draft));
+                bookmarkFeedback('已收藏；新例句未能保存，请稍后再试。', true);
+                return;
+              }
+            }
+          }
+          bookmarkState(savedFind(draft));
+          bookmarkFeedback(previous ? '已取消收藏。' : result.certainty === 'unknown' ? '已收藏原语境，词义待确认。' : '已收藏这个用法。');
+        } catch (error) {
+          bookmarkState(savedFind(draft));
+          bookmarkFeedback(error.message || '收藏未能保存，请稍后再试。', true);
+        } finally {
+          savingBookmark = false;
+          if (wordCurrent()) bookmarkButton.disabled = false;
+        }
+      };
+      void savedReady.then(() => {
+        if (!wordCurrent()) return;
+        try { bookmarkState(savedFind(snapshot())); }
+        catch (error) { bookmarkFeedback(error.message || '这个用法暂时无法收藏。', true); }
+      });
       setDisclosure(entry, true);
       reveal(definition, 'content');
       const exampleHost = el('div');
@@ -3292,6 +4036,16 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
           const next = await model('example', { tweet: tweet.text, term: item.term, sense: result.sense, definition: result.definition, ...occurrence },
             { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
           if (!isOpen || turn !== revision) return;
+          currentExample = next;
+          const draft = snapshot();
+          void savedReady.then(async () => {
+            const stored = savedFind(draft);
+            if (!stored) return;
+            try { await savedUpdate(stored.id, { example: next }); }
+            catch (error) {
+              if (savedFind(draft)) bookmarkFeedback(error.message || '例句未能保存，请稍后再试。', true);
+            }
+          });
           const card = el('div', 'example');
           const sentence = glossHelp.text(next.example, 'example-text');
           card.append(el('p', 'source-label', 'ANOTHER CONTEXT'), sentence, foldedChinese(next.chinese, '查看例句中文', '收起例句中文'));
@@ -3878,6 +4632,10 @@ phonetic: actual SINGLE selected word/form and contextual pronunciation, not lem
       seed = null;
     }
     stopAllMotions();
+    bookmarkAction = null;
+    bookmarkButton.hidden = true;
+    bookmarkButton.disabled = false;
+    bookmarkButton.removeAttribute('data-loading');
     cancelRequest();
     selected = tweet; currentView = 'inline-picker'; isOpen = true;
     beginReadingSession(tweet, mode);

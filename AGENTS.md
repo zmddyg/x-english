@@ -63,6 +63,24 @@ requiring a backend or build step just to install it.
   retries; never duplicate an active request. Keep routing controls out of word cards.
 - Render model output as text, not HTML. Never commit real credentials, personal
   reading data, full test traces or local configuration.
+- Manual favorites are explicitly requested from 0.22.0. Save the selected
+  occurrence, original paragraph, source link/title and already available result
+  in `xenglish.saved.v1`, separately from the seven-day query cache. No automatic
+  query history, automatic saving, expiry or eviction. Dedupe only exact
+  context/term/offset identities; keep different contexts separate without AI
+  semantic merging. Saving, searching, notes, manual mastered status, recall,
+  export and import must make no AI or catalog requests. Preserve uncertainty
+  labels; manual mastered status is not a model assessment of vocabulary level.
+- Keep the favorite control quiet and at least 44 px, available once a definition
+  is ready. Collection access belongs in the launcher and reading control. Recall
+  begins with the original context and reveals the saved meaning on demand; no
+  streaks, daily assignments or spaced-repetition scheduling in this version.
+- Collection storage/export contains no credentials, config, cache or usage.
+  Validate complete imports before writing; merge additions without overwriting
+  existing notes/status, cap at 2,000 entries and 4 MiB, and fail without dropping
+  records. Never report a failed write as a durable save. Reread before serialized
+  per-tab mutations, but do not claim cross-tab atomicity. Keep JSON backup usable
+  on iPhone and describe it as an explicit local backup, not cloud sync.
 - Check 320 px, light/dark, shortened Safari viewports and accessibility modes.
 
 ## Validation and delivery
@@ -72,6 +90,9 @@ Install engines once: `npx playwright install --with-deps webkit chromium`.
 - Run `npm run check` for syntax, versions and documentation links.
 - For frontend edits, run `npm run test:ui`; add relevant touch/article/quota/cache
   specs when behavior changes. Run the full suite for broad changes.
+- For collection changes, run `npm run test:saved` and the relevant UI tests.
+  Cover persistence failures, malformed imports, merge preservation, exact-context
+  dedupe and zero-request offline reading; do not use personal reading data.
 - Reproduce bugs with meaningful regression tests, not assertions that merely
   repeat arbitrary CSS values.
 - Generate review examples with `npm run preview` or `npm run preview:glass`.

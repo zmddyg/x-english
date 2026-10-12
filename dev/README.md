@@ -14,12 +14,20 @@ animation. The separate dev toolbar never ships inside the userscript.
 
 Available states: word/phrase cards, automatic recommendations, the reversible
 reading menu (`scene=launcher`), article
-selection, article word card, home/settings, loading, HTTP 429, and an unknown
+selection, article word card, home/settings, saved uses (`scene=saved`), loading, HTTP 429, and an unknown
 meaning. Switch between 320/390/430 px, light/dark/system, and simulated reduced
 motion. “Complete waiting” resolves the loading state's held mock responses;
 otherwise the production request timeout still applies. Open a standalone
 preview for browser responsive tools. Query parameters make states shareable,
 for example `/preview?scene=article-word&theme=light&motion=reduce`.
+
+The saved scene starts with three original local records, including a personal
+note, one familiar use and one already requested example. Browse, search, recall,
+edit notes and exercise backup controls without a model request. Word scenes also
+support deliberate bookmarking. The mock rewrites only fixture post permalinks
+to their X addresses before the script starts, so production source validation
+stays strict. Fixture links still never navigate externally. Saved records, like
+all preview storage, reset on reload; they are not your phone's collection.
 
 All model requests end in `dev/mock.js`. It contains a small, deliberate
 vocabulary; other selected words return “meaning unknown” instead of a made-up

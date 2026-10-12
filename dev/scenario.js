@@ -34,9 +34,9 @@
     const scene = preview.scene;
     if (scene === 'launcher') {
       shadow.querySelector('.article-menu').click();
-    } else if (['home', 'settings'].includes(scene)) {
+    } else if (['home', 'settings', 'saved'].includes(scene)) {
       shadow.querySelector('.article-menu').click();
-      const label = scene === 'settings' ? '设置' : '阅读控制';
+      const label = scene === 'saved' ? '收藏' : scene === 'settings' ? '设置' : '阅读控制';
       const action = await waitFor(() => [...shadow.querySelectorAll('[role="menuitem"]')].find(button => !button.hidden && button.textContent === label), label);
       action.click();
     } else if (scene === 'article') {

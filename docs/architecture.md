@@ -38,6 +38,7 @@
 | 请求、接力和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`autoFallback`、`fastRetryDelay`、`discardStaleRequests`、`rememberCooldown`、`decodeResponse` |
 | 免费来源与动态名单 | `SERVICES`、`FREE_MODELS`、`catalogModel`、`ensureFreeCatalog`、`freeModelsFor`、`routingCandidates` |
 | 语境缓存 | `cacheKey`、`canonicalCacheData`、`loadSavedCache`、`cachePut` |
+| 手动收藏存储 | `savedReady`、`savedEntries`、`savedFind`、`savedSave`、`savedUpdate`、`savedRemove`、`savedSnapshot`、`savedExport`、`savedImport` |
 | 本机用量 | `ensureUsageDay`、`queueUsageWrite`、`recordRequestUsage` |
 
 ## 状态与数据流
@@ -48,12 +49,12 @@
 4. `model` 先复用语境缓存和相同在途请求，需要时按本轮配置快照请求；0.20.0 起，免费预设可以在失败后自动接力。
 5. 结果经校验后以文本节点呈现；revision 阻止晚响应覆盖新界面。
 
-词卡和选词工具条非模态，原文继续可操作。首页和设置是模态：锁定滚动、暂时设置页面 body 的 inert，退出时恢复原值。`setModalPageBody` 按实际元素记录状态；X 更换 body 时恢复旧元素，再接管新元素。Shadow host 是 html 的直接子节点，不属于被隔离的 body；移动宿主前要重验这个约定。
+词卡和选词工具条非模态，原文继续可操作。首页、设置与收藏页是模态：锁定滚动、暂时设置页面 body 的 inert，退出时恢复原值。`setModalPageBody` 按实际元素记录状态；X 更换 body 时恢复旧元素，再接管新元素。Shadow host 是 html 的直接子节点，不属于被隔离的 body；移动宿主前要重验这个约定。
 
 ## 前端边界
 
 - 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点进入当前正文的选词会话；长按或 `⋯` 展开快捷菜单。原生选区优先查词，Spectrum 与英文维基未启用时先显示各自启用引导。
-- 快捷菜单的三个选项与主按钮共用 456 ms 的 WAAPI 时间轴，选项错开 18 ms 起步但同时停稳；中途反向使用当前播放位置，不创建另一套从头开始的动画。拖动、多指、滚动、pointercancel、关闭与切后台会取消长按计时。减少动态效果时直接完成状态切换。
+- 快捷菜单的四个选项与主按钮共用 456 ms 的 WAAPI 时间轴，选项错开 18 ms 起步但同时停稳；中途反向使用当前播放位置，不创建另一套从头开始的动画。拖动、多指、滚动、pointercancel、关闭与切后台会取消长按计时。减少动态效果时直接完成状态切换。
 - 词卡与原文共享文档滚动坐标。上方词卡用底边锚定，展开时向上长；同一词不随滑动反复翻边。
 - `--anchor-x` 只负责缩放中心。没有尖角，但保留所查词高亮和约 10px 间距。
 - `.sheet` 是连续的半透明背景，只承担一层背景滤镜；`::before` 是不接收点击的原生细边，高密度屏幕为半像素，不使用叠加蒙版，没有 `::after` 内缩底板；增强对比度/减少透明度切换实色并关闭高光。
@@ -69,6 +70,7 @@
 | `xenglish.cache.v1` | 7 天、最多 400 项、2 MiB 预算的语境缓存，不含 Key |
 | `xenglish.usage.v1` | 设备本地日期的请求和已报告 token 计数 |
 | `xenglish.free-models.v1` | Kilo 公开免费目录的精简候选与核对时间，24 小时，不含 Key 或阅读原文 |
+| `xenglish.saved.v1` | 手动收藏的原文片段、所选位置、来源和释义，笔记及手动熟悉状态；不自动到期，无 Key |
 
 软件版本与缓存 revision 分开。只改外观时不要清空缓存或改 key。扩展存储没有跨标签页原子事务，本机上限是省额辅助，不是服务商硬配额。
 
@@ -159,3 +161,17 @@ Kilo 使用公开目录按需更新候选。`catalogModel` 只接受 `isFree ===
 新增服务继续沿用串行传输、逐次计量、同语境缓存、在途共享、消费者过期判断和最近成功路线偏好。Kilo 无 Key 时不附加 Bearer 空鉴权；若网关返回 SSE，即使请求为非流式，也先收集完整内容再经同一结果校验入口处理，不逐字改变词卡。目录和服务控制只放在设置与阅读控制，词卡结构不变。缓存 revision 无需随目录扩展更新。
 
 相关回归在 `tests/free-pool.spec.js`，检查目录筛选与缓存、免 Key 配置、各服务草稿、独立服务优先、次数上限、共有额度冷却和 SSE 解码；浏览器响应均为模拟数据。官方规则于 2026-10-10 核对：[Kilo 鉴权](https://kilo.ai/docs/gateway/authentication)、[Kilo 限额](https://kilo.ai/docs/gateway/usage-and-billing)、[OpenRouter 限额](https://openrouter.ai/docs/api_reference/limits.md)、[Mistral 免费模式](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key)、[Mistral 用量](https://docs.mistral.ai/admin/billing-usage/subscriptions/usage-limits)。名单扩展解决维护与接力，实际质量和可用额度仍需真实账户验收。
+
+## 0.22.0 手动收藏与本地回想
+
+收藏是用户明确保存的学习材料，查询缓存是避免重复请求的临时结果，两者生命周期不同。`xenglish.saved.v1` 独立于七天的 `xenglish.cache.v1`，升级不变更缓存 revision。收藏没有自动过期或淘汰，最多 2,000 条、JSON 总大小 4 MiB；超限操作失败，不能静默删除旧条目。它不收录 API Key、设置、用量或未收藏的查询记录。
+
+`savedReady` 读取并校验存储；`savedEntries` / `savedFind` 提供列表与精确匹配。`savedSave` 保存当前 occurrence 的词语、完整原文段落、UTF-16 起止位置、来源 URL / 页面标题和已取得的释义数据；确定性与可用的读音、词性、短义及例句一起保留。不扩大到全文，不为缺失字段发请求。身份按语境、词语与所选位置精确判断；不同上下文保持独立，不调用模型去合并同义项。
+
+`savedUpdate` 只处理用户笔记（最多 500 字符）和手动熟悉状态；`savedRemove` 删除条目，UI 提供短暂撤销。变更在当前标签页内串行，写前重新读最新存储，并只在成功持久写入后更新成功反馈。损坏存储、读写失败和容量错误不退化为空库，不覆盖原数据。重读能减少跨页旧快照冲突，但 GM 存储没有比较并交换（CAS）或跨进程事务，不能宣称同时编辑绝对无冲突。
+
+`savedSnapshot` 从当前 source / occurrence / 释义生成受校验的保存草稿；`savedExport` 只输出收藏 JSON。`savedImport` 先检查文件大小、顶层与每条字段、词语范围、确定性、长度和 URL，再一次合并写入。导入是添加式：精确重复条目跳过，不拿旧备份覆盖已有笔记、熟悉状态或新解释；任一无效条目都不造成部分覆盖。来源限定受支持站点的 HTTPS 地址，拒绝凭据、端口和其他协议，去掉 query / hash；没有具体帖子地址时保留空链接，不捏造跳回信息流的“原文”。模型与备份内容始终以文本呈现。
+
+词卡在释义准备好后提供 44 px 收藏按钮，快捷菜单新增第四项「收藏」，阅读控制提供「查看收藏」。收藏列表支持文本搜索与全部 / 巩固中 / 已熟悉筛选；详情展示保存时语境，回想模式先隐去意思，再由「显示释义」揭示。查看、搜索、回想、笔记、熟悉状态、导入导出都不调用 `model` 或 `ensureFreeCatalog`；不按查询次数或日期自动安排复习。原文链接只用于用户主动返回来源。
+
+存储单元回归在 `tests/saved-store-unit.cjs`，浏览器行为回归在 `tests/saved-vocabulary.spec.js`；`npm run test:saved` 运行对应检查。覆盖精确语境去重、跨刷新保留、失败不丢数据、导入合并和离线零请求；真机还需核对「文件」备份、分享 / 下载和键盘操作。

@@ -71,6 +71,24 @@
     inchoate: { definition: 'Only partly formed, with its shape or purpose still unclear.', chinese: '尚未成形的', phonetic: '/ɪnˈkoʊət/', partOfSpeech: 'adjective', example: 'The proposal grew out of an inchoate feeling that the old system was failing.', exampleChinese: '这个提案源于一种尚不清晰的感觉：旧制度正在失效。' },
     obdurate: { definition: 'Stubbornly refusing to change an opinion or decision.', chinese: '顽固的', phonetic: '/ˈɑbdərət/', partOfSpeech: 'adjective', example: 'The committee remained obdurate despite the new evidence.', exampleChinese: '尽管有了新证据，委员会依然固执己见。' },
   };
+  if (scene === 'saved') {
+    const contexts = [
+      ['contrition', 'His apology sounded less like contrition than a sop to his critics.', '真诚认错，与 regret 的宽泛后悔区分。', false],
+      ['paradigm', 'The discovery challenged the prevailing paradigm in biology.', '', false],
+      ['obdurate', 'The committee remained obdurate despite the new evidence.', '比 stubborn 更正式，强调不肯改变立场。', true],
+    ];
+    store['xenglish.saved.v1'] = { version: 1, entries: contexts.map(([term, context, note, mastered], index) => {
+      const data = lexicon[term];
+      const start = context.indexOf(term);
+      const createdAt = Date.now() - (index + 1) * 86400000;
+      return { id: `preview-saved-${index + 1}`, term, context, start, end: start + term.length,
+        source: { url: `https://x.com/preview/status/${1001 + index}`, title: 'Original local reading fixture', site: 'x' },
+        definition: { certainty: 'clear', sense: data.definition, definition: data.definition, chinese: data.chinese,
+          chineseNote: data.chineseNote || '', phonetic: data.phonetic, partOfSpeech: data.partOfSpeech },
+        example: index ? null : { example: data.example, chinese: data.exampleChinese },
+        note, mastered, createdAt, updatedAt: createdAt };
+    }) };
+  }
   function contentFor(input) {
     const entry = lexicon[input.term];
     if (input.task === 'select') return { items: Object.entries(lexicon).filter(([term]) => input.tweet?.includes(term)).slice(0, input.selection?.maxItems || 4).map(([term, data]) => ({ term, sense: data.definition, kind: term.includes(' ') ? 'phrase' : 'rare', scope: 'general', confidence: .97, value: 3, reason: term === 'paradigm' ? '描述研究中的基本思路和方法。' : '可用于不同语境的表达；此处为固定预览数据。' })) };
@@ -150,15 +168,26 @@
   };
   window.__xenglishPreview = {
     scene, theme, reduced, requests, catalogRequests, report, applyMediaOverrides,
+    store() { return structuredClone(store); },
     resolve() { for (const request of [...waiting]) settle(request); },
   };
   // Example links must never accidentally navigate a designer away from the scene.
-  document.addEventListener('click', event => { if (event.target.closest('a[href]')) event.preventDefault(); });
+  document.addEventListener('click', event => {
+    const anchor = event.composedPath().find(node => node instanceof HTMLAnchorElement && node.hasAttribute('href'));
+    if (anchor && !anchor.hasAttribute('download')) event.preventDefault();
+  });
   if (scene.startsWith('article')) {
     document.querySelector('main').replaceChildren(document.getElementById('article-fixture').content.cloneNode(true));
     document.querySelector('body > header').textContent = '←　文章 · 本地示例';
   } else {
     document.querySelector('body > header').textContent = 'For you · Local preview';
+  }
+  // Preserve production source validation: these fixtures represent X posts,
+  // even though their preview page itself is served from localhost.
+  for (const anchor of document.querySelectorAll('article[data-testid="tweet"] a[href]')) {
+    if (!anchor.querySelector('time')) continue;
+    const path = anchor.getAttribute('href');
+    if (/^\/[A-Za-z0-9_]+\/status\/\d+$/.test(path)) anchor.href = 'https://x.com' + path;
   }
   applyMediaOverrides();
   report();
