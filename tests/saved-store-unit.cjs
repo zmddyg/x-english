@@ -32,6 +32,7 @@ function harness(initial = null, options = {}) {
     clearTimeout: id => timers.delete(id),
     GM: {
       getValue(key) {
+        if (key === 'xenglish.pronunciation.v1') return Promise.resolve(null);
         reads.push(key);
         if (readFailure) return Promise.reject(new Error('PRIVATE_STORAGE_DETAIL'));
         if (hangingRead) return new Promise(() => {});
@@ -52,7 +53,7 @@ function harness(initial = null, options = {}) {
     ${metadataSource}\n${pronunciationSource}\n${storeSource}
     this.api = { savedReady, savedEntries, savedFind, savedSave, savedRemove, savedUpdate, savedExport,
       savedImport, savedSnapshot, savedRefresh, savedStore, savedReadFailed: () => savedReadFailed,
-      savedWriteUncertain: () => savedWriteUncertain };
+      savedWriteUncertain: () => savedWriteUncertain, dictionaryPronunciation };
   `, sandbox);
   return {
     ...sandbox.api, reads, writes, deferred,
@@ -82,7 +83,7 @@ function fixture(index = 0, context = `A paradigm guides study ${index}.`) {
   return { id: `test-record-${index}`, term, context, start, end: start + term.length,
     source: { url: 'https://x.com/learner/status/123', title: 'Learning on X', site: 'x' },
     definition: { certainty: 'clear', sense: 'a model of thought', definition: 'A model or pattern used to understand something.',
-      chinese: '范式', chineseNote: '', phonetic: '/ˈpærədaɪm/', partOfSpeech: 'noun' },
+      chinese: '范式', chineseNote: '', phonetic: '', partOfSpeech: 'noun' },
     example: null, note: '', mastered: false, createdAt: NOW - 1000, updatedAt: NOW };
 }
 
@@ -267,14 +268,16 @@ test('unknown meaning stores original context with a canonical placeholder, neve
   assert.equal(h.savedEntries()[0].definition.certainty, 'clear');
 });
 
-test('checked spoof pronunciation survives backups and never costs an API request', async () => {
+test('backups omit pronunciations while exact checked spoof metadata remains available offline', async () => {
   const h = harness(); await h.savedReady;
   const value = draft(h, 'The spoof amused everyone.', 'spoof'); value.definition.phonetic = '/suːf/';
   await h.savedSave(value);
-  assert.equal(h.savedEntries()[0].definition.phonetic, '/spuːf/');
+  assert.equal(h.savedEntries()[0].definition.phonetic, '');
+  assert.equal(h.dictionaryPronunciation('spoof').phonetic, '/spuːf/');
   const exported = await h.savedExport(); const next = harness(); await next.savedReady;
   await next.savedImport(exported);
-  assert.equal(next.savedEntries()[0].definition.phonetic, '/spuːf/');
+  assert.equal(next.savedEntries()[0].definition.phonetic, '');
+  assert.equal(next.dictionaryPronunciation('spoof').phonetic, '/spuːf/');
 });
 
 test('user-requested example attaches to saved entry without losing notes or resurrecting deleted material', async () => {

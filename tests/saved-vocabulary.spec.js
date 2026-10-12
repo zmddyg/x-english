@@ -24,7 +24,7 @@ function entry(overrides = {}) {
   return {
     id: 'test-record-1', term, context, start, end: start + term.length,
     source: { url: 'https://x.com/alex/status/1001', title: 'A reading context', site: 'x' },
-    definition: { ...DEFINITION, chineseNote: '', phonetic: '/kənˈtrɪʃən/', partOfSpeech: 'noun' },
+    definition: { ...DEFINITION, chineseNote: '', phonetic: '', partOfSpeech: 'noun' },
     example: null, note: '', mastered: false, createdAt: time, updatedAt: time,
     ...overrides
   };

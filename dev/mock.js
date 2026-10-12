@@ -13,6 +13,7 @@
   const store = { 'xenglish.config.v1': config };
   const requests = [];
   const catalogRequests = [];
+  const dictionaryRequests = [];
   const catalogURL = 'https://api.kilo.ai/api/gateway/models';
   const catalog = { data: ['openrouter/free', 'nvidia/nemotron-3-super-120b-a12b:free', 'local/general-language:free'].map(id => ({
     id, name: 'Local general-language fixture', isFree: true,
@@ -24,10 +25,11 @@
   let notice = '';
   function report(next) {
     if (next !== undefined) notice = next;
-    const state = { type: 'xenglish-preview-status', version, requests: requests.length, catalogRequests: catalogRequests.length, pending: waiting.size, notice };
+    const state = { type: 'xenglish-preview-status', version, requests: requests.length, catalogRequests: catalogRequests.length, dictionaryRequests: dictionaryRequests.length, pending: waiting.size, notice };
     if (parent !== window) parent.postMessage(state, location.origin);
     document.documentElement.dataset.previewRequests = String(requests.length);
     document.documentElement.dataset.previewCatalogRequests = String(catalogRequests.length);
+    document.documentElement.dataset.previewDictionaryRequests = String(dictionaryRequests.length);
   }
 
   // Keep forced preview preferences outside the production script. CSSOM and
@@ -84,7 +86,7 @@
       return { id: `preview-saved-${index + 1}`, term, context, start, end: start + term.length,
         source: { url: `https://x.com/preview/status/${1001 + index}`, title: 'Original local reading fixture', site: 'x' },
         definition: { certainty: 'clear', sense: data.definition, definition: data.definition, chinese: data.chinese,
-          chineseNote: data.chineseNote || '', phonetic: data.phonetic, partOfSpeech: data.partOfSpeech },
+          chineseNote: data.chineseNote || '', phonetic: '', partOfSpeech: data.partOfSpeech },
         example: index ? null : { example: data.example, chinese: data.exampleChinese },
         note, mastered, createdAt, updatedAt: createdAt };
     }) };
@@ -142,13 +144,40 @@
     report();
     return promise;
   }
+  function dictionaryRequest(options) {
+    const request = { options, settled: false, aborted: false };
+    dictionaryRequests.push(request);
+    const word = decodeURIComponent(new URL(options.url).pathname.split('/').at(-1));
+    const entry = lexicon[word];
+    const response = entry?.phonetic && options.url.startsWith('https://dictionary.cambridge.org/')
+      ? { status: 200, responseText: '<div class="dictionary" data-id="cald4"><div class="entry-body__el"><div class="pos-header dpos-h">'
+        + `<span class="hw dhw">${word}</span><span class="pos dpos">${entry.partOfSpeech}</span>`
+        + `<span class="us dpron-i"><span class="ipa">${entry.phonetic.slice(1, -1)}</span></span></div></div></div>` }
+      : { status: 404, responseText: '{"title":"No Definitions Found"}' };
+    const promise = new Promise((resolve, reject) => { request.resolve = resolve; request.reject = reject; });
+    promise.catch(() => {});
+    const timer = setTimeout(() => {
+      if (request.settled) return;
+      request.settled = true; options.onload?.(response); request.resolve(response); report();
+    }, 25);
+    promise.abort = () => {
+      if (request.settled) return;
+      request.settled = true; request.aborted = true; clearTimeout(timer);
+      options.onabort?.(); request.reject(new Error('Preview dictionary request aborted')); report();
+    };
+    report();
+    return promise;
+  }
   window.GM = {
     info: { script: { name: 'X English local preview', version } },
     async getValue(key, fallback) { return Object.prototype.hasOwnProperty.call(store, key) ? structuredClone(store[key]) : fallback; },
     async setValue(key, value) { store[key] = structuredClone(value); },
     xmlHttpRequest(options) {
       // This boundary has no fetch/XHR fallback, regardless of settings edits.
-      if (String(options.method || 'POST').toUpperCase() === 'GET') return catalogRequest(options);
+      if (String(options.method || 'POST').toUpperCase() === 'GET') {
+        if (/^(?:https:\/\/dictionary\.cambridge\.org\/dictionary\/english\/|https:\/\/api\.dictionaryapi\.dev\/api\/v2\/entries\/en\/)/.test(options.url)) return dictionaryRequest(options);
+        return catalogRequest(options);
+      }
       const payload = JSON.parse(options.data);
       const input = JSON.parse(payload.messages.find(message => message.role === 'user').content);
       const request = { options, input, settled: false, aborted: false };
@@ -167,7 +196,7 @@
     },
   };
   window.__xenglishPreview = {
-    scene, theme, reduced, requests, catalogRequests, report, applyMediaOverrides,
+    scene, theme, reduced, requests, catalogRequests, dictionaryRequests, report, applyMediaOverrides,
     store() { return structuredClone(store); },
     resolve() { for (const request of [...waiting]) settle(request); },
   };

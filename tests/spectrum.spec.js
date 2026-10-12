@@ -137,7 +137,8 @@ test('Spectrum model output resembling HTML and scripts stays literal text witho
   await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
   await advance(page);
   await expect(dialog(page)).toContainText(chinese);
-  await expect(dialog(page).locator('img, script, iframe, svg')).toHaveCount(0);
+  await expect(dialog(page).locator('.body').locator('img, script, iframe, svg')).toHaveCount(0);
+  await expect(dialog(page).locator('.header .word-bookmark svg')).toHaveCount(1);
   expect(await page.evaluate(() => window.__spectrumModelExecuted)).toBe(false);
   expect(await requestCount(page)).toBe(1);
 });

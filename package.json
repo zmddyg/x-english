@@ -17,6 +17,7 @@
     "preview:iphone": "node tests/capture-iphone-glass.js",
     "test:queue": "node --test tests/request-queue-unit.cjs",
     "test:saved": "node --test tests/saved-store-unit.cjs",
+    "test:pronunciation": "node --test tests/pronunciation-unit.cjs",
     "preview:spectrum": "node tests/capture-spectrum.js",
     "preview:launcher": "node tests/capture-launcher.js"
   },

@@ -30,6 +30,7 @@
 | 首页、设置和焦点 | `showHome`、`showSettings`、`panelMode`、`restorePageScroll` |
 | 统一入口、快捷菜单与长按 | `syncArticleEntry`、`activateLauncher`、`setLauncherMenu`、`cancelLauncherPress` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
+| 独立词典音标 | `pronunciationReady`、`dictionaryPronunciation`、`lookupPronunciation`、`pronunciation` |
 | 正文识别 | `platform`、`readTweet`、`readArticleSources`、`refreshSource` |
 | 原生与原文选词 | `readNativeLookup`、`selectableSpan`、`lookupBarrier`、`supportedArticleProseLink`、`renderInlinePicker`、`currentTapHits` |
 | 英文维基的正文与辅助区 | `wikipediaArticlePage`、`wikipediaTitle`、`wikipediaAuxiliarySection`、`WIKIPEDIA_EXCLUDED` |
@@ -71,6 +72,7 @@
 | `xenglish.usage.v1` | 设备本地日期的请求和已报告 token 计数 |
 | `xenglish.free-models.v1` | Kilo 公开免费目录的精简候选与核对时间，24 小时，不含 Key 或阅读原文 |
 | `xenglish.saved.v1` | 手动收藏的原文片段、所选位置、来源和释义，笔记及手动熟悉状态；不自动到期，无 Key |
+| `xenglish.pronunciation.v1` | 独立词典的精确词形、读音变体、来源和查得时间；不含 Key 或原段落 |
 
 软件版本与缓存 revision 分开。只改外观时不要清空缓存或改 key。扩展存储没有跨标签页原子事务，本机上限是省额辅助，不是服务商硬配额。
 
@@ -166,7 +168,7 @@ Kilo 使用公开目录按需更新候选。`catalogModel` 只接受 `isFree ===
 
 收藏是用户明确保存的学习材料，查询缓存是避免重复请求的临时结果，两者生命周期不同。`xenglish.saved.v1` 独立于七天的 `xenglish.cache.v1`，升级不变更缓存 revision。收藏没有自动过期或淘汰，最多 2,000 条、JSON 总大小 4 MiB；超限操作失败，不能静默删除旧条目。它不收录 API Key、设置、用量或未收藏的查询记录。
 
-`savedReady` 读取并校验存储；`savedEntries` / `savedFind` 提供列表与精确匹配。`savedSave` 保存当前 occurrence 的词语、完整原文段落、UTF-16 起止位置、来源 URL / 页面标题和已取得的释义数据；确定性与可用的读音、词性、短义及例句一起保留。不扩大到全文，不为缺失字段发请求。身份按语境、词语与所选位置精确判断；不同上下文保持独立，不调用模型去合并同义项。
+`savedReady` 读取并校验存储；`savedEntries` / `savedFind` 提供列表与精确匹配。`savedSave` 保存当前 occurrence 的词语、完整原文段落、UTF-16 起止位置、来源 URL / 页面标题和已取得的释义数据；确定性与词性、短义及例句一起保留；不保存模型音标，收藏记录中的 phonetic 为兼容格式保留空串。不扩大到全文，不为缺失字段发请求。身份按语境、词语与所选位置精确判断；不同上下文保持独立，不调用模型去合并同义项。
 
 `savedUpdate` 只处理用户笔记（最多 500 字符）和手动熟悉状态；`savedRemove` 删除条目，UI 提供短暂撤销。变更在当前标签页内串行，写前重新读最新存储，并只在成功持久写入后更新成功反馈。损坏存储、读写失败和容量错误不退化为空库，不覆盖原数据。重读能减少跨页旧快照冲突，但 GM 存储没有比较并交换（CAS）或跨进程事务，不能宣称同时编辑绝对无冲突。
 
@@ -175,3 +177,13 @@ Kilo 使用公开目录按需更新候选。`catalogModel` 只接受 `isFree ===
 词卡在释义准备好后提供 44 px 收藏按钮，快捷菜单新增第四项「收藏」，阅读控制提供「查看收藏」。收藏列表支持文本搜索与全部 / 巩固中 / 已熟悉筛选；详情展示保存时语境，回想模式先隐去意思，再由「显示释义」揭示。查看、搜索、回想、笔记、熟悉状态、导入导出都不调用 `model` 或 `ensureFreeCatalog`；不按查询次数或日期自动安排复习。原文链接只用于用户主动返回来源。
 
 存储单元回归在 `tests/saved-store-unit.cjs`，浏览器行为回归在 `tests/saved-vocabulary.spec.js`；`npm run test:saved` 运行对应检查。覆盖精确语境去重、跨刷新保留、失败不丢数据、导入合并和离线零请求；真机还需核对「文件」备份、分享 / 下载和键盘操作。
+
+## 0.22.0 独立词典读音
+
+IPA 不再由模型输出决定。提示不索取音标，`pronunciation` 忽略收到的 AI 字段；旧查询缓存与导入收藏的 phonetic 也不参与显示。`wordMetadata` 只读取 `dictionaryPronunciation` 的词典结果，词性继续由模型判断，并通过 title / aria 说明来源。释义、中文与收藏功能不等待词典传输。
+
+`lookupPronunciation` 只在明确的单词查询且显示音标开启时运行，按精确词形读取 Cambridge 公开词条，解析对应 cald4 词头、词性与标明地区的 IPA；失败或缺失时尝试 Free Dictionary API。请求只含一个词形，没有原文、释义、Key 或模型计量。无需词形还原，不拼短语读音；多个候选不能按词性和地区明确匹配时返回空，不能把过去时 read 的读音猜成现在时。来源为美式才能标「美」，否则标「英」或「音」，提示属性携带词典来源 URL。备用接口的可用性不作保证，失败不回退为 AI 生成。
+
+`pronunciationReady` 加载独立 `xenglish.pronunciation.v1`。最多缓存 1,000 个词形，取得的读音保留 180 天，明确缺失保留 24 小时，临时失败 5 分钟；同词共享在途查询，不为自动筛选、滑动或批量收藏发请求。`spoof` /spuːf/ 与 `peripheral` /pəˈrɪf.ɚ.əl/ 是 Cambridge 精确核对的本地值，只匹配完整词形。
+
+收藏页只读本机词典缓存，不触发新的词典访问。备份不含词典缓存，phonetic 字段始终导出为空；恢复到另一设备后，没有本地词典数据的条目暂不显示 IPA，后续明确查词可重新取得。原收藏语境、笔记、词义和手动熟悉状态仍完整恢复，不借导入重新启用旧 AI 音标。相关回归在 `tests/pronunciation-unit.cjs` 与 `tests/pronunciation.spec.js`，入口为 `npm run test:pronunciation`。

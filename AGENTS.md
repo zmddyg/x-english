@@ -82,6 +82,21 @@ requiring a backend or build step just to install it.
   per-tab mutations, but do not claim cross-tab atomicity. Keep JSON backup usable
   on iPhone and describe it as an explicit local backup, not cloud sync.
 - Check 320 px, light/dark, shortened Safari viewports and accessibility modes.
+- IPA must come from independently checked dictionary data, never AI output,
+  old query caches or imported favorite fields. Ignore those phonetic values and
+  do not ask models to generate them. Explicit single-word lookup with phonetics
+  enabled may fetch only that exact form from Cambridge (primary) or Free
+  Dictionary API (fallback), without passage text or credentials. Render meaning
+  without waiting. Do not infer lemmas or inflections; leave ambiguous / missing
+  readings blank, including unresolved heteronyms. Dialect labels require source
+  evidence; keep source URL / title / aria metadata. AI POS remains labelled as AI.
+- Cache dictionary data separately in `xenglish.pronunciation.v1`: at most 1,000
+  forms, successful data 180 days, confirmed missing forms 24 hours, temporary
+  failures five minutes. Favorite browsing reads this cache only, without a fresh
+  dictionary request. Export no dictionary cache and write an empty phonetic field
+  in portable favorite records; restored favorites regain IPA only from existing
+  local dictionary data or a later explicit word lookup. Preserve the exact
+  Cambridge-checked forms for spoof and peripheral, not guessed derivatives.
 
 ## Validation and delivery
 

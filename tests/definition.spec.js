@@ -16,7 +16,34 @@ const replaceText = text => page => page.locator(sourceSelector).evaluate((node,
 
 async function mountDefinition(page, { text = PARADIGM_TEXT, response = PARADIGM, ...options } = {}) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await mount(page, { ...options, beforeInject: replaceText(text), responses: { define: response } });
+  const { beforeInject, ...rest } = options;
+  await mount(page, { ...rest, beforeInject: async currentPage => {
+    await replaceText(text)(currentPage);
+    await currentPage.evaluate(() => {
+      const original = window.GM.xmlHttpRequest;
+      const dictionary = { paradigm: '/ˈpærədaɪm/', contrition: '/kənˈtrɪʃən/',
+        method: '/ˈmɛθəd/', another: '/əˈnʌðɚ/' };
+      window.GM.xmlHttpRequest = options => {
+        if (options.method === 'GET' && options.url.startsWith('https://dictionary.cambridge.org/')) {
+          const response = { status: 404, responseText: 'Dictionary entry unavailable in this fixture.' };
+          const promise = new Promise(resolve => setTimeout(() => { options.onload?.(response); resolve(response); }, 10));
+          promise.abort = () => {};
+          return promise;
+        }
+        if (options.method !== 'GET' || !options.url.startsWith('https://api.dictionaryapi.dev/')) return original(options);
+        const word = decodeURIComponent(new URL(options.url).pathname.split('/').at(-1));
+        const phonetics = word === 'read' ? ['/ɹiːd/', '/ɹɛd/'] : dictionary[word] ? [dictionary[word]] : [];
+        const response = phonetics.length ? { status: 200, responseText: JSON.stringify([{ word,
+          phonetics: phonetics.map(text => ({ text, audio: `https://api.dictionaryapi.dev/media/pronunciations/en/${word}-us.mp3` })),
+          meanings: [{ partOfSpeech: word === 'read' ? 'verb' : word === 'another' ? 'determiner' : 'noun', definitions: [{ definition: 'A dictionary entry.' }] }] }]) }
+          : { status: 404, responseText: '{"title":"No Definitions Found"}' };
+        const promise = new Promise(resolve => setTimeout(() => { options.onload?.(response); resolve(response); }, 10));
+        promise.abort = () => {};
+        return promise;
+      };
+    });
+    if (beforeInject) await beforeInject(currentPage);
+  }, responses: { define: response } });
 }
 
 async function lookup(page, term = 'paradigm', options = {}) {
@@ -35,7 +62,7 @@ async function saveSettings(page) {
   await close(page);
 }
 
-test('a contextual dictionary meaning, short note, IPA and POS arrive in the one definition request', async ({ page }) => {
+test('a contextual meaning and POS use one AI request while pronunciation comes from a dictionary', async ({ page }) => {
   await mountDefinition(page);
   const selection = await lookup(page);
   await expect(dialog(page).getByText(PARADIGM.definition, { exact: true })).toBeVisible();
@@ -84,24 +111,24 @@ test('different occurrences keep their contextual Chinese senses and separate ca
   expect(await requestCount(page)).toBe(2);
 });
 
-test('legacy definitions remain readable without invented pronunciation, POS or empty notes', async ({ page }) => {
+test('legacy definitions remain readable with independent dictionary pronunciation and no invented POS or notes', async ({ page }) => {
   await mountDefinition(page, { response: DEFINITION });
   await lookup(page);
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   await revealChinese(page);
   await expect(dialog(page).locator('.gloss-meaning')).toHaveText(DEFINITION.chinese);
-  await expect(dialog(page).locator('.word-metadata')).toBeHidden();
+  await expect(dialog(page).locator('.word-phonetic')).toHaveText('/ˈpærədaɪm/');
+  await expect(dialog(page).locator('.word-pos')).toHaveCount(0);
   await expect(dialog(page).locator('.gloss-note')).toHaveCount(0);
   await expect(dialog(page).getByRole('alert')).toHaveCount(0);
   expect(await requestCount(page)).toBe(1);
 });
 
-test('an unknown meaning suppresses the response invented metadata and Chinese note', async ({ page }) => {
+test('an unknown meaning suppresses generated metadata and notes while independent dictionary IPA remains available', async ({ page }) => {
   await mountDefinition(page, { response: { ...PARADIGM, certainty: 'unknown', chineseNote: '不应出现的推测' } });
   await lookup(page);
   await expect(dialog(page).getByText('The meaning is unclear from this context.', { exact: true })).toBeVisible();
-  await expect(dialog(page).locator('.word-metadata')).toBeHidden();
-  await expect(dialog(page).locator('.word-phonetic')).toHaveCount(0);
+  await expect(dialog(page).locator('.word-phonetic')).toHaveText(PARADIGM.phonetic);
   await expect(dialog(page).locator('.word-pos')).toHaveCount(0);
   await revealChinese(page);
   await expect(dialog(page).getByText('不应出现的推测', { exact: true })).toHaveCount(0);
@@ -119,7 +146,8 @@ for (const [label, phonetic, partOfSpeech] of [
     await mountDefinition(page, { response: { ...PARADIGM, phonetic, partOfSpeech } });
     await lookup(page);
     await expect(dialog(page).getByText(PARADIGM.definition, { exact: true })).toBeVisible();
-    await expect(dialog(page).locator('.word-metadata')).toBeHidden();
+    await expect(dialog(page).locator('.word-phonetic')).toHaveText(PARADIGM.phonetic);
+    await expect(dialog(page).locator('.word-pos')).toHaveCount(0);
     await expect(dialog(page).locator('img, script')).toHaveCount(0);
     await revealChinese(page);
     await expect(dialog(page).locator('.gloss-meaning')).toHaveText('范式');
@@ -146,11 +174,11 @@ for (const [label, chineseNote] of [
   });
 }
 
-test('contextual inflection retains the supplied past-tense pronunciation and part of speech', async ({ page }) => {
+test('an ambiguous dictionary pronunciation for read is omitted while contextual part of speech remains', async ({ page }) => {
   const result = { ...PARADIGM, definition: 'Understood written words by looking at them.', chinese: '读；阅读', chineseNote: '', phonetic: '/rɛd/', partOfSpeech: 'verb' };
   await mountDefinition(page, { text: 'Yesterday I read the report carefully before the meeting.', response: result });
   await lookup(page, 'read');
-  await expect(dialog(page).locator('.word-phonetic')).toHaveText('/rɛd/');
+  await expect(dialog(page).locator('.word-phonetic')).toHaveCount(0);
   await expect(dialog(page).locator('.word-pos')).toHaveText('v.');
   await revealChinese(page);
   await expect(dialog(page).locator('.gloss-meaning')).toHaveText('读；阅读');
@@ -171,7 +199,7 @@ for (const [term, phonetic] of [['spoof', '/suːf/'], ['Spoof', '/suf/'], ['spoo
     await mountDefinition(page, { text: `The comedian performed a ${term} of the speech.`, response: { ...SPOOF, phonetic } });
     await lookup(page, term);
     await expect(dialog(page).locator('.word-phonetic')).toHaveText('/spuːf/');
-    await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', '已按 Cambridge 词典核对');
+    await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', /Cambridge/);
     await expect(dialog(page).locator('.entry-definition')).toHaveText(SPOOF.definition);
     await expect(dialog(page).locator('.word-pos')).toHaveText('n.');
     await revealChinese(page);
@@ -210,16 +238,15 @@ test('an old cached spoof error is corrected on reload without discarding other 
   await replaceText(PARADIGM_TEXT)(page);
   await lookup(page);
   await expect(dialog(page).locator('.word-phonetic')).toHaveText(PARADIGM.phonetic);
-  await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', '由 AI 提供，未经词典核对');
+  await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', /Free Dictionary API/);
   expect(await requestCount(page)).toBe(0);
   expect(await page.evaluate(() => window.__gm.store()['xenglish.cache.v1'].entries.length)).toBe(2);
 });
 
-test('the exact-form correction does not replace an inflected pronunciation', async ({ page }) => {
+test('an unchecked inflected form does not inherit the correction or generated pronunciation', async ({ page }) => {
   await mountDefinition(page, { text: 'The comedian spoofed the speech.', response: { ...SPOOF, phonetic: '/spuːft/', partOfSpeech: 'verb' } });
   await lookup(page, 'spoofed');
-  await expect(dialog(page).locator('.word-phonetic')).toHaveText('/spuːft/');
-  await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', '由 AI 提供，未经词典核对');
+  await expect(dialog(page).locator('.word-phonetic')).toHaveCount(0);
   expect(await requestCount(page)).toBe(1);
 });
 
@@ -235,7 +262,7 @@ for (const [term, phonetic, expected, partOfSpeech, chinese] of [
   ['method', '[ˈmɛθəd]', '/ˈmɛθəd/', 'noun', '方法'],
   ['another', '/əˈnʌðɚ/', '/əˈnʌðɚ/', 'determiner', '另一个']
 ]) {
-  test(`the common English dental consonant in ${term} survives IPA normalization`, async ({ page }) => {
+  test(`the independent dictionary pronunciation of ${term} preserves its dental consonant`, async ({ page }) => {
     const result = { ...PARADIGM, phonetic, partOfSpeech, chinese, chineseNote: '' };
     await mountDefinition(page, { text: 'We tried another method to solve the problem.', response: result });
     await lookup(page, term);

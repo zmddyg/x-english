@@ -14,6 +14,7 @@ for (const width of [320, 390]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mount(page, { responses: { define: { ...DEFINITION, phonetic: '/kənˈtrɪʃən/', partOfSpeech: 'noun' } } });
     await lookup(page);
+    await expect(dialog(page).locator('.word-phonetic')).toBeVisible();
     const result = await dialog(page).evaluate(panel => {
       const left = selector => panel.querySelector(selector).getBoundingClientRect().left;
       const baselines = ['.word-dialect', '.word-phonetic', '.word-pos'].map(selector => {
