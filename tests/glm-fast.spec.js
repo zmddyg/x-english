@@ -19,6 +19,8 @@ async function setup(page, config = ZHIPU, beforeInject = null) {
       const original = GM.xmlHttpRequest.bind(GM);
       const stats = window.__fastTransport = { active: 0, maximum: 0 };
       GM.xmlHttpRequest = options => {
+        // Dictionary GETs do not participate in the inference retry queue.
+        if (options.method !== 'POST') return original(options);
         stats.active += 1; stats.maximum = Math.max(stats.maximum, stats.active);
         let settled = false;
         const wrapped = { ...options };
