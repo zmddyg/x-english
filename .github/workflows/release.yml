@@ -2,10 +2,6 @@ name: Publish iPhone installation files
 
 on:
   workflow_dispatch:
-  # Temporary one-off v0.23.0 publication trigger; restore manual-only workflow afterward.
-  push:
-    branches: [main]
-    paths: [.github/workflows/release.yml]
 
 permissions:
   contents: write
@@ -30,17 +26,6 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: '22'
-      - name: Verify the one-off automatic release target
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(node -p 'require("./package.json").version')"
-          if [[ "$version" != '0.23.0' ]]; then
-            echo 'Automatic publication is limited to v0.23.0.' >&2
-            exit 1
-          fi
-          printf '%s  %s\n' 'df9b9b5e683d8a2bd381ed634a65c8b1dae30e9bf41e12638b15376631ac48b6' 'x-english.user.js' | sha256sum --check --strict
       - run: npm run check
       - name: Package and publish the checked script
         shell: bash
@@ -76,53 +61,3 @@ jobs:
             --input "$assets_dir/x-english.user.js" >/dev/null
           gh release upload "$tag" "$assets_dir/x-english-$version.zip" --clobber
           gh release edit "$tag" --draft=false
-      - name: Download and verify the published v0.23.0 installation files
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(node -p 'require("./package.json").version')"
-          tag="v$version"
-          verification_dir="$(mktemp -d "$RUNNER_TEMP/xenglish-release-verify.XXXXXX")"
-          gh release download "$tag" --dir "$verification_dir" \
-            --pattern 'x-english.user.js' --pattern "x-english-$version.zip"
-          cmp x-english.user.js "$verification_dir/x-english.user.js"
-          gh api "repos/$GH_REPO/releases/tags/$tag" > "$verification_dir/release.json"
-          python3 - "$verification_dir" "$version" <<'PY'
-          import hashlib
-          import json
-          import sys
-          import zipfile
-          from pathlib import Path
-
-          directory = Path(sys.argv[1])
-          version = sys.argv[2]
-          assert version == '0.23.0', 'Unexpected release version'
-          expected_sha = 'df9b9b5e683d8a2bd381ed634a65c8b1dae30e9bf41e12638b15376631ac48b6'
-          source = Path('x-english.user.js').read_bytes()
-          script_name = 'x-english.user.js'
-          zip_name = f'x-english-{version}.zip'
-          downloaded = (directory / script_name).read_bytes()
-          assert downloaded == source, 'Published script differs from checked source'
-          assert hashlib.sha256(source).hexdigest() == expected_sha, 'Unexpected source SHA-256'
-          with zipfile.ZipFile(directory / zip_name) as archive:
-              assert archive.namelist() == [script_name], 'ZIP must contain only x-english.user.js'
-              assert archive.read(script_name) == source, 'ZIP script differs from checked source'
-          release = json.loads((directory / 'release.json').read_text())
-          assert release['draft'] is False, 'Release is still a draft'
-          assert release['tag_name'] == f'v{version}', 'Unexpected release tag'
-          checked_assets = []
-          for name, mime in [(script_name, 'application/octet-stream'), (zip_name, 'application/zip')]:
-              matches = [asset for asset in release['assets'] if asset['name'] == name]
-              assert len(matches) == 1, f'Expected one published asset: {name}'
-              asset = matches[0]
-              assert asset['state'] == 'uploaded', f'Asset upload incomplete: {name}'
-              assert asset['content_type'] == mime, f'Unexpected MIME type: {name}'
-              data = (directory / name).read_bytes()
-              assert asset['size'] == len(data), f'Unexpected asset size: {name}'
-              checked_assets.append({'name': name, 'contentType': mime, 'bytes': len(data),
-                                     'sha256': hashlib.sha256(data).hexdigest()})
-          print('V023_RELEASE_VERIFIED ' + json.dumps({'releaseURL': release['html_url'],
-                'tag': release['tag_name'], 'sourceSHA256': expected_sha, 'assets': checked_assets},
-                sort_keys=True))
-          PY
