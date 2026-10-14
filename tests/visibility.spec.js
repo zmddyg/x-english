@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { MANUAL_CONFIG, SENTENCE, ZERO, mount, openSettings, openHome, dialog, launcher, analyzeTweet, termButton, pickWord, requestCount, requests } = require('./helpers');
+const { CONFIG_KEY, MANUAL_CONFIG, SENTENCE, ZERO, mount, inject, openSettings, openHome, dialog, launcher, analyzeTweet, termButton, pickWord, requestCount, requests } = require('./helpers');
 
 const sentence = SENTENCE;
 
@@ -150,17 +150,30 @@ test('the shared launcher rescans a replaced body before choosing its source in 
   expect((await requests(page))[0].input).toMatchObject({ task: 'define', tweet: replacement, term: 'trenchant' });
 });
 
-test('an unresponsive settings read does not hide the entry or prevent manual configuration', async ({ page }) => {
-  await mount(page, { beforeInject: page => page.evaluate(() => {
-    GM.getValue = () => new Promise(resolve => { window.__finishStorageRead = resolve; });
-  }) });
+test('an unresponsive settings read leaves settings accessible and protects saved keys until refresh', async ({ page }) => {
+  await mount(page, { beforeInject: page => page.evaluate(key => {
+    const read = GM.getValue.bind(GM);
+    GM.getValue = (name, fallback) => name === key
+      ? new Promise(resolve => { window.__finishStorageRead = resolve; }) : read(name, fallback);
+  }, CONFIG_KEY) });
   await expect(launcher(page)).toBeVisible();
   await openHome(page);
   await openSettings(page);
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   await page.getByLabel('API Key', { exact: true }).fill('my-new-test-key');
   await page.getByRole('button', { name: '保存并返回', exact: true }).click();
-  await page.evaluate(config => window.__finishStorageRead(config), MANUAL_CONFIG);
+  await expect(dialog(page).getByRole('alert')).toContainText('原有 Key 不会被覆盖');
+  expect(await page.evaluate(key => window.__gm.store()[key], CONFIG_KEY)).toEqual(MANUAL_CONFIG);
+  expect(await requestCount(page)).toBe(0);
+  // The timed-out read may eventually resolve, but must not reconfigure the
+  // current page or overwrite credentials. A fresh page can safely read again.
+  await page.evaluate(config => window.__finishStorageRead(config), { ...MANUAL_CONFIG, apiKey: 'late-test-key' });
+  await expect(page.getByLabel('API Key', { exact: true })).toHaveValue('my-new-test-key');
+  await page.reload(); await inject(page); await openHome(page); await openSettings(page);
+  await expect(page.getByLabel('API Key', { exact: true })).toHaveValue(MANUAL_CONFIG.apiKey);
+  await page.getByLabel('API Key', { exact: true }).fill('my-new-test-key');
+  await page.getByRole('button', { name: '保存并返回', exact: true }).click();
+  await expect(page.getByRole('button', { name: '返回阅读', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await analyzeTweet(page);
   await expect(termButton(page)).toBeVisible();

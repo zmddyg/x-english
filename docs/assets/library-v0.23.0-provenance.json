@@ -1,0 +1,103 @@
+{
+  "version": "0.23.0",
+  "generatedAt": "2026-10-14T02:50:25.724161+00:00",
+  "source": {
+    "path": "../../x-english.user.js",
+    "sha256": "df9b9b5e683d8a2bd381ed634a65c8b1dae30e9bf41e12638b15376631ac48b6"
+  },
+  "captureScript": "../../tests/capture-collection.js",
+  "command": "XENGLISH_CAPTURE_ENGINE=chromium npm run preview:collection",
+  "renderer": "Chromium desktop, touch and iPhone viewport emulation",
+  "fixture": "Original reading passages and saved records from tests fixtures and dev/mock.js",
+  "responses": "Local GM mocks; no real API requests or credentials",
+  "network": "No external resource requests observed; only local preview resources",
+  "deviceCapture": false,
+  "imageEdits": false,
+  "captures": [
+    {
+      "file": "library-v0.23.0-light.png",
+      "sourceFrame": "390-light-library.png",
+      "colorScheme": "light",
+      "scene": "library",
+      "browserVersion": "153.0.8010.12",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "deviceScaleFactor": 1,
+      "pixelSize": {
+        "width": 390,
+        "height": 844
+      },
+      "bytes": 119827,
+      "sha256": "a792678d6111e98c1fc8da31bfc5e65eda1720f77074469038abaab6d7e33277",
+      "inferenceRequests": 0,
+      "dictionaryRequests": 0,
+      "catalogRequests": 0
+    },
+    {
+      "file": "library-detail-v0.23.0-dark.png",
+      "sourceFrame": "390-dark-detail.png",
+      "colorScheme": "dark",
+      "scene": "detail",
+      "browserVersion": "153.0.8010.12",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "deviceScaleFactor": 1,
+      "pixelSize": {
+        "width": 390,
+        "height": 844
+      },
+      "bytes": 108185,
+      "sha256": "9808632a0a7c8990924c9e1d25a9d0df945c2a9154003f8f5fa998bcff57eb58",
+      "inferenceRequests": 0,
+      "dictionaryRequests": 0,
+      "catalogRequests": 0
+    },
+    {
+      "file": "library-gloss-v0.23.0-light.png",
+      "sourceFrame": "390-light-gloss-detail.png",
+      "colorScheme": "light",
+      "scene": "gloss-detail",
+      "browserVersion": "153.0.8010.12",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "deviceScaleFactor": 1,
+      "pixelSize": {
+        "width": 390,
+        "height": 844
+      },
+      "bytes": 106951,
+      "sha256": "de676ec28d5ced39d4aec2b51d472f2dfad187200ff594028ab496232d884bf3",
+      "inferenceRequests": 2,
+      "dictionaryRequests": 2,
+      "catalogRequests": 0
+    }
+  ],
+  "video": {
+    "file": "library-v0.23.0-motion.mp4",
+    "sourceFile": "collection-motion.mp4",
+    "originalAnimationSpeed": true,
+    "bytes": 784879,
+    "sha256": "289464327d57aaa6a1417960855254557f08a7cd699a90d2ed68b576dfe2192a"
+  },
+  "note": "Desktop browser screenshots and normal-speed recording, not iPhone device captures. Linux WebKit reports backdrop-filter but does not paint the same blur in this environment; Chromium is used to review material. No claim about native Safari blur, selection or frame rate.",
+  "captureScriptSHA256": "dbd6a9d053043d2a1a4b92fee822017bb91948a0ebc0bfad5a23a0d35ceb725f",
+  "fixtureSHA256": "1bb20097db1422bc97b1765f640e8480f3d303c7cc280590acbac89c829d302b",
+  "captureCount": 32,
+  "reviewReport": {
+    "path": "../../artifacts/library-design-review/chromium/review.json",
+    "sha256": "1be3b6d3fba269ff4d26361691dca5427f2cfeeb1f75a7ce7eacc90548844f63"
+  },
+  "validation": {
+    "zeroOverflow": true,
+    "allFramesWithinViewport": true,
+    "noExternalRequests": true,
+    "noPageErrors": true
+  },
+  "requestCounts": "Counts are cumulative local GM mock calls within each scenario page. Library, lemma-detail, detail and recall browsing uses zero requests. Gloss-detail follows two deliberate word lookups (two mock inference and two mock dictionary calls); opening and saving adds no calls in this cached fixture. No real service calls."
+}

@@ -27,6 +27,8 @@
 | 弹性、淡出、切换 | `springSamples`、`reveal`、`motion`、`presentPanel` |
 | 内容展开与折叠箭头 | `setDisclosure`、`setDetailsExpanded` |
 | 词卡位置与可见性 | `positionWordPopup`、`wordAnchor` |
+| 收藏列表、详情与局部入场 | `showSavedLibrary`、`showSavedDetail`、`savedContext`、`revealSavedList` |
+| 设置持久化与独立备份 | `persistConfig`、`applyConfig`、`configBackupValue`、`configBackupParse` |
 | 首页、设置和焦点 | `showHome`、`showSettings`、`panelMode`、`restorePageScroll` |
 | 统一入口、快捷菜单与长按 | `syncArticleEntry`、`activateLauncher`、`setLauncherMenu`、`cancelLauncherPress` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
@@ -39,6 +41,9 @@
 | 请求、接力和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`autoFallback`、`fastRetryDelay`、`discardStaleRequests`、`rememberCooldown`、`decodeResponse` |
 | 免费来源与动态名单 | `SERVICES`、`FREE_MODELS`、`catalogModel`、`ensureFreeCatalog`、`freeModelsFor`、`routingCandidates` |
 | 语境缓存 | `cacheKey`、`canonicalCacheData`、`loadSavedCache`、`cachePut` |
+| 卡内提示收藏 | `createGlossHelp`、`savedGlossSnapshot`、`savedSource` |
+| 收藏读音与词性 | `cachedWordMetadata`、`dictionaryPronunciation`、`showSavedLibrary`、`showSavedDetail` |
+| 收藏词典原形 | `savedLemma`、`lookupSavedLemma`、`enrichSavedRecord`、`prepareSavedMetadata` |
 | 手动收藏存储 | `savedReady`、`savedEntries`、`savedFind`、`savedSave`、`savedUpdate`、`savedRemove`、`savedSnapshot`、`savedExport`、`savedImport` |
 | 本机用量 | `ensureUsageDay`、`queueUsageWrite`、`recordRequestUsage` |
 
@@ -176,7 +181,7 @@ Kilo 使用公开目录按需更新候选。`catalogModel` 只接受 `isFree ===
 
 词卡在释义准备好后提供 44 px 收藏按钮，快捷菜单新增第四项「收藏」，阅读控制提供「查看收藏」。收藏列表支持文本搜索与全部 / 巩固中 / 已熟悉筛选；详情展示保存时语境，回想模式先隐去意思，再由「显示释义」揭示。查看、搜索、回想、笔记、熟悉状态、导入导出都不调用 `model` 或 `ensureFreeCatalog`；不按查询次数或日期自动安排复习。原文链接只用于用户主动返回来源。
 
-存储单元回归在 `tests/saved-store-unit.cjs`，浏览器行为回归在 `tests/saved-vocabulary.spec.js`；`npm run test:saved` 运行对应检查。覆盖精确语境去重、跨刷新保留、失败不丢数据、导入合并和离线零请求；真机还需核对「文件」备份、分享 / 下载和键盘操作。
+存储单元回归在 `tests/saved-store-unit.cjs`，浏览器行为回归在 `tests/saved-vocabulary.spec.js`；`npm run test:saved` 运行存储单元检查，浏览器行为随 `npm test` 运行。覆盖精确语境去重、跨刷新保留、失败不丢数据、导入合并和离线零请求；真机还需核对「文件」备份、分享 / 下载和键盘操作。
 
 ## 0.22.0 独立词典读音
 
@@ -186,4 +191,32 @@ IPA 不再由模型输出决定。提示不索取音标，`pronunciation` 忽略
 
 `pronunciationReady` 加载独立 `xenglish.pronunciation.v1`。最多缓存 1,000 个词形，取得的读音保留 180 天，明确缺失保留 24 小时，临时失败 5 分钟；同词共享在途查询，不为自动筛选、滑动或批量收藏发请求。`spoof` /spuːf/ 与 `peripheral` /pəˈrɪf.ɚ.əl/ 是 Cambridge 精确核对的本地值，只匹配完整词形。
 
-收藏页只读本机词典缓存，不触发新的词典访问。备份不含词典缓存，phonetic 字段始终导出为空；恢复到另一设备后，没有本地词典数据的条目暂不显示 IPA，后续明确查词可重新取得。原收藏语境、笔记、词义和手动熟悉状态仍完整恢复，不借导入重新启用旧 AI 音标。相关回归在 `tests/pronunciation-unit.cjs` 与 `tests/pronunciation.spec.js`，入口为 `npm run test:pronunciation`。
+收藏页的普通浏览只读本机词典缓存，不触发新的词典访问；0.23.0 增加用户明确点击的补全入口，规则见后文。备份不含词典缓存，phonetic 字段始终导出为空；恢复到另一设备后，没有本地词典数据的条目暂不显示 IPA，后续明确查词可重新取得。原收藏语境、笔记、词义和手动熟悉状态仍完整恢复，不借导入重新启用旧 AI 音标。相关回归在 `tests/pronunciation-unit.cjs` 与 `tests/pronunciation.spec.js`，入口为 `npm run test:pronunciation`。
+
+## 0.23.0 连续面板与设置保留
+
+收藏列表使用同一张玻璃的分隔行，集中搜索、状态筛选和回想切换；详情以原文语境为起点。`showSavedLibrary` / `showSavedDetail` 等待本地数据时保留旧正文及其高度，暂时禁用旧正文操作；关闭仍可用，revision 阻止迟到读取重新打开面板。返回时恢复列表搜索、筛选、滚动和当前条目焦点。回想模式同时隐藏释义、例句与个人笔记，揭示后才允许阅读和编辑笔记。
+
+`presentPanel` 区分首次进入模态和已有模态内部导航：只有首次打开使用外壳弹性与遮罩淡入，收藏列表、详情、设置和总控之间只过渡正文，返回方向与进入方向对应。列表可在初次显示或切换筛选时做少量行的错开入场，搜索输入与加载更多不逐字重播。减少动态效果直接落到最终状态。词卡仍使用原文锚点和独立入场，不把模态过渡套到高亮坐标上。
+
+配置仍使用 `xenglish.config.v1`。`persistConfig` 在标签页内串行写入，写前重新读取并对比调用时的存储快照；如果其他操作已改过设置，拒绝用旧表单覆盖并提示刷新。写后再次读取验证持久化值，失败或超时不会显示保存成功。`configReadFailed` 阻止初次读取失败后把默认空设置写回；写入结果不确定时暂停后续覆盖。这减少了已发现的配置丢失路径，但扩展存储不提供跨标签页原子事务。
+
+Userscripts 官方 `release/4.x.x` 的 [GM 存储实现](https://github.com/quoid/userscripts/blob/06900223459036d2a238d93ab1af4d9f26cadbc7/src/ext/content-scripts/api.js#L1) 使用 `US_` + 文件名 + `---` + 数据 key。脚本版本号不在这条存储身份中；默认安装名保持 `x-english.user.js`，不要按版本改名或安装重复副本。如果原安装已经改名，更新应保留那个原名，迁回默认名须先备份再恢复。这里只确认文件名变化会切换命名空间，不能据此断言删除后重新加入相同文件名就会清空数据。若扩展实际删除了原存储，没有备份便无法由新脚本恢复。
+
+固定 `@updateURL` / `@downloadURL` 指向 `https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js`，支持 Userscripts 弹窗主动检查更新；上游按原 filename / fileUrl 写回，不按新版本另建安装身份。它不是脚本内定时下载器，也不承诺私有仓库的原始地址一定可读；无法访问时继续使用同名 ZIP 替换。不在更新地址中嵌入凭据或 GitHub token。
+
+设置页的备份格式独立为 `x-english-settings`、版本 1、最大 64 KiB。导出等待配置写入队列，只使用已保存配置；`configBackupValue` 校验完整字段、枚举、HTTPS 地址和各服务配置身份，`configBackupParse` 校验顶层与大小。导入先显示服务名称，用户点「恢复这份设置」后整体替换配置，包括所有 Key 和偏好；不会覆盖收藏、词典、语境缓存或用量，不发送网络请求。文件为明确标注的未加密凭据备份，不能加入 Git、日志或视觉产物；收藏 JSON 继续不含任何 Key，两种导入入口拒绝混用。
+
+### 卡内提示收藏与主动补读音
+
+`createGlossHelp` 的单条中文提示增加 44 px 书签，保留同卡查询，不展开嵌套词卡。`savedGlossSnapshot` 使用当前 AI 释义或例句的精确文本与所点 occurrence，保存生成语境，而不是把点击的词硬塞进网页段落。`source` 在原有 url / title / site 之外可带 `kind: definition | example` 与必需的 `parentTerm`；有任一生成来源字段就必须完整校验。老三字段来源仍有效，收藏格式继续为版本 1。界面明确显示 AI 来源及所属主词条；原网页链接仅说明这次阅读从哪里开始，不能把生成句子标成原网页引文。
+
+新的 gloss 请求可在同一次响应中包含简短英文定义和词性，二者缺失时不另请求。中文提示旧缓存继续命中，生成来源的收藏允许英文定义为空、中文有值，不能把中文塞入英文字段或编造补齐。保存、取消和重新收藏沿用原串行存储与持久化确认，恢复原条目时保留笔记和熟悉状态；保存不调用 AI 或免费目录。新收藏如果带有经过校验的不同 lemma，`prepareSavedMetadata` 可按音标开关补取该精确词头的独立读音，复用缓存与在途请求；不能把原文变形的 IPA 移到原形标题下。此操作来自明确收藏动作，普通打开、滚动和搜索收藏仍不产生请求。
+
+列表和详情通过 `cachedWordMetadata` 呈现已有独立 IPA 与上下文词性，两个显示开关沿用词卡设置。缺少 AI 词性时，仅在词典候选能唯一确定词性时补显示，并用来源标签区分；不要将它写成已经按本句判断的词性。未匹配的词、缩写和短语不拼音标，异义读音无法消歧时仍留空。主动在词卡释义内查单个词可触发精确词典查询；普通收藏浏览、搜索、回想和导入保持零网络。
+
+原形单独存在可选 `lemma`，原来的 `term`、语境和 offset 不变，条目身份也不以 lemma 合并。`savedLemma` 对模型随同一次 define / gloss 响应给出的候选做正向词形关系校验，支持规则变化和受控的不规则词表；这是结构校验，不是词典已经认定该语境的证据。词性与变形关系不符、多词、缩写或无法确认的候选不接受；词汇化形容词保持原样，不能把 adjective `written` 或 `interesting` 机械转为动词。
+
+旧收藏的 `lookupSavedLemma` 只在主动补全时读词典：先复用精确表面词形的 Cambridge 请求，优先用明确的变形 / 跳转证据；仍未确定时最多检查 4 个受限候选，核对精确词头与词性，只有唯一结果才采用。`axes` 等多候选情况，或 `saw` 本身也可能是独立词头时，不盲取第一条。不承诺完整自然语言词形还原，无法识别的不规则形式可以留作原文词形。证据作为可选 `lemmas` 存入既有 `xenglish.pronunciation.v1`，沿用容量与 TTL，不新增存储 key、不清空旧缓存；显示的原形 IPA 仍单独取该精确词头的独立读音，不能从原文形式的 IPA 改写出来。
+
+「补全词形与读音」是独立、明确的用户动作，逐条处理本机全部收藏，不随搜索和筛选缩小范围；单条详情提供「补全词形与音标」。逐条保留原语境词性，只请求有校验依据的有限原形候选与精确词头，不发送原句或凭据；共享重复词形的请求，沿用成功、缺失和临时失败缓存。重复或已有读音的条目不重复获取，缓存中的失败不无限重试。停止、关闭或切换页面后不再开始下一个词；已在途的读音可以完成缓存，但不能更新过期界面。音标开关关闭时入口改为「补全词形」，保留明确查询词典核对原形的能力。它只使用字典 GET，不进入 AI 请求队列或增加模型计量，不在打开列表时自动运行。

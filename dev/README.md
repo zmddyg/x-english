@@ -29,6 +29,12 @@ to their X addresses before the script starts, so production source validation
 stays strict. Fixture links still never navigate externally. Saved records, like
 all preview storage, reset on reload; they are not your phone's collection.
 
+`npm run preview:collection` captures the production collection list, detail,
+recall and related control surfaces with fixture data, plus a normal-speed
+navigation recording. Set `XENGLISH_CAPTURE_ENGINE=chromium` to select Chromium.
+Outputs and source hashes are saved in ignored `artifacts/library-design-review/`;
+curate only the images needed for documentation, with their provenance.
+
 All model requests end in `dev/mock.js`. It contains a small, deliberate
 vocabulary; other selected words return “meaning unknown” instead of a made-up
 definition. The public Kilo model-directory GET is also mocked with three free

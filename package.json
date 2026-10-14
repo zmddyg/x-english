@@ -1,6 +1,6 @@
 {
   "name": "x-english-userscript",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "private": true,
   "description": "Personal iPhone Safari English reader for X, with IEEE Spectrum and English Wikipedia pilots.",
   "scripts": {
@@ -9,7 +9,7 @@
     "test:webkit": "playwright test --project=iphone-webkit",
     "test:report": "playwright show-report",
     "dev": "node dev/server.js",
-    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/accessibility.spec.js tests/visual-refinement.spec.js tests/typography.spec.js tests/launcher.spec.js",
+    "test:ui": "playwright test tests/mobile.spec.js tests/popover.spec.js tests/motion.spec.js tests/glass.spec.js tests/glass-edge.spec.js tests/accessibility.spec.js tests/visual-refinement.spec.js tests/typography.spec.js tests/launcher.spec.js tests/collection-design.spec.js tests/modal-navigation.spec.js",
     "preview": "node tests/capture-spring.js",
     "preview:glass": "node tests/capture-glass.js",
     "preview:review": "node tests/capture-review.js",
@@ -18,8 +18,10 @@
     "test:queue": "node --test tests/request-queue-unit.cjs",
     "test:saved": "node --test tests/saved-store-unit.cjs",
     "test:pronunciation": "node --test tests/pronunciation-unit.cjs",
+    "test:lemma": "node --test tests/lemma-unit.cjs",
     "preview:spectrum": "node tests/capture-spectrum.js",
-    "preview:launcher": "node tests/capture-launcher.js"
+    "preview:launcher": "node tests/capture-launcher.js",
+    "preview:collection": "node tests/capture-collection.js"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0"

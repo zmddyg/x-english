@@ -1,6 +1,10 @@
 # 预览来源
 
-`word-v0.17.0-light.png` 是 0.17.0 的实际词卡，展示原文短语旁的英文释义与按需操作。来源为已有 `npm run preview` 输出，390 × 844 px、DPR 1、桌面 Chromium、模拟推文与释义；未裁剪或另行编辑。[来源与文件校验值](word-v0.17.0-provenance.json)记录源码 SHA 和生成命令。README 将它与深色入口图并列，不使用历史词卡代表当前版本。
+`library-v0.23.0-light.png` 与 `library-detail-v0.23.0-dark.png` 是 0.23.0 实际脚本的收藏列表和详情，390 × 844 px、DPR 1、桌面 Chromium 153.0.8010.12，以浏览器触摸操作进入，未裁剪或另行编辑。[释义内收藏的来源标识](library-gloss-v0.23.0-light.png)展示 AI 释义语境及所属主词条。`library-v0.23.0-motion.mp4` 保留原始播放速度，展示收藏详情、原形与原文形式、返回与回想，以及总控、设置和卡内提示书签。[源码、图片和录像校验值](library-v0.23.0-provenance.json)记录来源，源码 SHA-256 为 `df9b9b5e683d8a2bd381ed634a65c8b1dae30e9bf41e12638b15376631ac48b6`。运行 `XENGLISH_CAPTURE_ENGINE=chromium npm run preview:collection` 可复现；完整 32 张截图与检查结果留在忽略目录 `artifacts/library-design-review/chromium/`，覆盖 390 × 844、320 × 568 和 320 × 480 px。
+
+以上正文、释义、收藏和笔记均为原创本地模拟数据，没有真实 Key、个人阅读记录或外部请求。列表、原形详情、普通详情及回想的模型、词典和目录请求计数均为零；卡内提示及其收藏详情经过两次主动查词，累计有两次模拟模型请求、两次模拟词典请求，目录请求为零，保存与浏览没有增加请求。计数来自本地 GM mock，不代表真实服务用量。Linux WebKit 在本环境报告背景滤镜已开启，但模糊绘制与 Chromium 不同，因此这里采用 Chromium 审阅材质；自动化仍单独检查 WebKit。图片与录像不代表 iPhone 真机的滤镜、系统选区或帧率。
+
+`word-v0.17.0-light.png` 是 0.17.0 的实际词卡，展示原文短语旁的英文释义与按需操作。来源为已有 `npm run preview` 输出，390 × 844 px、DPR 1、桌面 Chromium、模拟推文与释义；未裁剪或另行编辑。[来源与文件校验值](word-v0.17.0-provenance.json)记录源码 SHA 和生成命令。保留作历史设计对照，不用于代表当前版本。
 
 `launcher-v0.17.0-light.png` 和 `launcher-v0.17.0-dark.png` 来自 0.17.0 的实际脚本：统一选词入口与玻璃快捷菜单，390 × 700 px、DPR 1、桌面 Chromium、原创模拟正文。没有真实 API 请求，也不是 iPhone 真机截图。[来源与文件校验值](launcher-v0.17.0-provenance.json)记录源码 SHA、浏览器版本和生成命令。`npm run preview:launcher` 可重新生成浅深色截图、原速录像与动画采样；完整产物保存在 Git 忽略的 `artifacts/launcher-review/`。
 
