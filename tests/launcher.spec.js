@@ -284,19 +284,26 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
       });
     };
   }) });
+  // This regression concerns persistence and rescan locking, not spring timing;
+  // finish all menu interactions inside the bounded storage-write timeout.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await launcherMenu(page).tap();
   await item(page, '恢复自动标记').tap();
   const toggle = page.locator('#xenglish-root .launcher-option').nth(2);
   await expect(toggle).toBeDisabled();
   expect(await page.evaluate(() => window.__pendingConfigWrites.length)).toBe(1);
   await page.evaluate(() => {
+    window.__pendingMenuResyncs = 0;
+    const toggle = document.querySelector('#xenglish-root').shadowRoot.querySelectorAll('.launcher-option')[2];
+    new MutationObserver(() => { window.__pendingMenuResyncs++; }).observe(toggle, { childList: true });
     const update = document.createElement('span');
     update.textContent = 'An unrelated page update.';
     document.body.append(update);
   });
-  // This label change confirms the asynchronous page rescan reached menu
-  // synchronization; the pending save must remain locked through that update.
-  await expect(toggle).toHaveText('暂停自动标记');
+  // A rescan rewrites the label, but the preference remains unchanged until
+  // durable acknowledgement. The pending save stays locked through that sync.
+  await expect.poll(() => page.evaluate(() => window.__pendingMenuResyncs)).toBeGreaterThan(0);
+  await expect(toggle).toHaveText('恢复自动标记');
   await expect(toggle).toBeDisabled();
   await launcherMenu(page).tap();
   await expectClosed(page);

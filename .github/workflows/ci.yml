@@ -30,7 +30,7 @@ jobs:
       - name: Install test browsers
         run: npx playwright install --with-deps webkit chromium
       - name: Check syntax, versions and documentation links
-        run: npm run check && npm run test:queue && npm run test:saved && npm run test:pronunciation
+        run: npm run check && npm run test:queue && npm run test:saved && npm run test:pronunciation && npm run test:lemma
       - name: Run browser tests with simulated API responses
         run: npm test
       - name: Save failure details
@@ -59,9 +59,9 @@ jobs:
       - run: npx playwright install --with-deps webkit chromium
       - name: Install video encoder
         run: sudo apt-get install -y ffmpeg
-      - name: Capture actual-script WebKit layouts and motion
+      - name: Capture actual-script layouts and motion
         if: ${{ !cancelled() }}
-        run: npm run preview:review && npm run preview && npm run preview:iphone && npm run preview:spectrum && npm run preview:launcher
+        run: npm run preview:review && npm run preview && npm run preview:iphone && npm run preview:spectrum && npm run preview:launcher && XENGLISH_CAPTURE_ENGINE=chromium npm run preview:collection
       - name: Check out fixed comparison baseline
         if: ${{ !cancelled() }}
         uses: actions/checkout@v7.0.1
@@ -85,6 +85,7 @@ jobs:
             artifacts/iphone-glass/
             artifacts/spectrum-pilot/
             artifacts/launcher-review/
+            artifacts/library-design-review/
             artifacts/spring-*.png
             artifacts/spring-*.mp4
             artifacts/spring-*-preview-info.json

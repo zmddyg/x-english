@@ -10,3 +10,6 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+# Personal exports may include credentials or saved reading material.
+x-english-settings-*.json
+x-english-saved-*.json

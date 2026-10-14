@@ -73,22 +73,36 @@
     inchoate: { definition: 'Only partly formed, with its shape or purpose still unclear.', chinese: '尚未成形的', phonetic: '/ɪnˈkoʊət/', partOfSpeech: 'adjective', example: 'The proposal grew out of an inchoate feeling that the old system was failing.', exampleChinese: '这个提案源于一种尚不清晰的感觉：旧制度正在失效。' },
     obdurate: { definition: 'Stubbornly refusing to change an opinion or decision.', chinese: '顽固的', phonetic: '/ˈɑbdərət/', partOfSpeech: 'adjective', example: 'The committee remained obdurate despite the new evidence.', exampleChinese: '尽管有了新证据，委员会依然固执己见。' },
   };
+  // Dictionary-only fixtures do not widen the automatic recommendation list.
+  const dictionaryEntries = {
+    ...lexicon,
+    method: { definition: 'A particular way of doing something.', chinese: '方法', phonetic: '/ˈmeθ.əd/', partOfSpeech: 'noun' },
+    sincere: { definition: 'Expressing what you truly feel or believe.', chinese: '真诚的', phonetic: '/sɪnˈsɪr/', partOfSpeech: 'adjective' },
+  };
   if (scene === 'saved') {
     const contexts = [
       ['contrition', 'His apology sounded less like contrition than a sop to his critics.', '真诚认错，与 regret 的宽泛后悔区分。', false],
-      ['paradigm', 'The discovery challenged the prevailing paradigm in biology.', '', false],
-      ['obdurate', 'The committee remained obdurate despite the new evidence.', '比 stubborn 更正式，强调不肯改变立场。', true],
+      ['methods', 'The researchers compared several methods before choosing a practical approach.', '复数保留在原句里，积累时记 method。', false, 'method'],
+      ['paradigm', 'The discovery challenged the prevailing paradigm in biology.', '', true],
     ];
-    store['xenglish.saved.v1'] = { version: 1, entries: contexts.map(([term, context, note, mastered], index) => {
-      const data = lexicon[term];
+    store['xenglish.saved.v1'] = { version: 1, entries: contexts.map(([term, context, note, mastered, lemma], index) => {
+      const data = dictionaryEntries[lemma || term];
       const start = context.indexOf(term);
       const createdAt = Date.now() - (index + 1) * 86400000;
-      return { id: `preview-saved-${index + 1}`, term, context, start, end: start + term.length,
+      return { id: `preview-saved-${index + 1}`, term, ...(lemma ? { lemma } : {}), context, start, end: start + term.length,
         source: { url: `https://x.com/preview/status/${1001 + index}`, title: 'Original local reading fixture', site: 'x' },
         definition: { certainty: 'clear', sense: data.definition, definition: data.definition, chinese: data.chinese,
           chineseNote: data.chineseNote || '', phonetic: '', partOfSpeech: data.partOfSpeech },
         example: index ? null : { example: data.example, chinese: data.exampleChinese },
         note, mastered, createdAt, updatedAt: createdAt };
+    }) };
+    // These represent already cached independent dictionary results. Merely
+    // opening the collection must not manufacture a dictionary request.
+    store['xenglish.pronunciation.v1'] = { version: 1, entries: contexts.map(([term, , , , lemma]) => {
+      const word = lemma || term, entry = dictionaryEntries[word];
+      return { word, status: 'found', provider: 'cambridge', checkedAt: Date.now() - 1000,
+        expiresAt: Date.now() + 86400000,
+        variants: [{ phonetic: entry.phonetic, dialect: 'US', partsOfSpeech: [entry.partOfSpeech] }] };
     }) };
   }
   function contentFor(input) {
@@ -101,7 +115,9 @@
     if (input.task === 'example') return entry ? { example: entry.example, chinese: entry.exampleChinese } : { example: 'This is a local preview sentence.', chinese: '这是一条本地预览例句。' };
     if (input.task === 'gloss') {
       const chinese = { sincere: '真诚的', regret: '悔意', wrongdoing: '不当行为', concession: '让步', appease: '安抚', prevailing: '占主导地位的', elaborate: '精心安排的', admission: '承认', opinion: '观点', approach: '处理、研究', subject: '课题' }[input.term.toLowerCase()];
-      return chinese ? { certainty: 'clear', chinese } : { certainty: 'unknown' };
+      const entry = dictionaryEntries[input.term.toLowerCase()];
+      return chinese ? { certainty: 'clear', chinese,
+        ...(entry ? { definition: entry.definition, partOfSpeech: entry.partOfSpeech } : {}) } : { certainty: 'unknown' };
     }
     throw new Error(`Unsupported preview task: ${input.task}`);
   }
@@ -148,7 +164,7 @@
     const request = { options, settled: false, aborted: false };
     dictionaryRequests.push(request);
     const word = decodeURIComponent(new URL(options.url).pathname.split('/').at(-1));
-    const entry = lexicon[word];
+    const entry = dictionaryEntries[word];
     const response = entry?.phonetic && options.url.startsWith('https://dictionary.cambridge.org/')
       ? { status: 200, responseText: '<div class="dictionary" data-id="cald4"><div class="entry-body__el"><div class="pos-header dpos-h">'
         + `<span class="hw dhw">${word}</span><span class="pos dpos">${entry.partOfSpeech}</span>`

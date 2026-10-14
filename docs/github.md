@@ -2,9 +2,11 @@
 
 项目仓库：[zmddyg/x-english](https://github.com/zmddyg/x-english)。这是个人使用项目，目前没有选择开源许可证。GitHub Actions 用于检查和测试，不会自动发布网站。
 
-后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.22.0 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.22.0/x-english-0.22.0.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
+后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.23.0 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.23.0/x-english-0.23.0.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
 
-[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.22.0)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.22.0/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
+[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.23.0)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.23.0/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
+
+0.23.0 起提供固定更新地址，Userscripts 可检查并更新原文件；私有仓库原始地址访问受限时继续用 ZIP。更新时沿用实际安装的旧文件名，不先删除再另取新名。具体步骤与整套 Key 备份见[更新与设置备份](usage.md#更新与设置备份)。
 
 版本来源：0.17.0 接着 `design/reading-surfaces-v0.15` 的 0.16.1 开发，`feat/spectrum-glass-launcher` 补充了统一入口与 Spectrum 手机修复，保留 DOTS 的玻璃、词卡、设置和请求队列。这两条分支是本轮的开发历史，后续工作不再以它们为默认起点。
 
@@ -51,6 +53,6 @@ ZIP 可用于离线查看和运行，但不包含 Git 历史。后续持续开�
 - README 图片和文档链接可用，无本机绝对路径。
 - [Actions](https://github.com/zmddyg/x-english/actions) 自动安装 WebKit / Chromium，执行检查和完整测试，无需 secrets；结果以每次实际运行为准。
 - 不包含 `node_modules/`、`artifacts/`、`releases/`、报告、`.env` 或真实 API 配置；`.gitignore` 已排除本地产物。
-- 不提交自己的收藏 JSON、原文语境、笔记或其他阅读数据。0.22.0 的收藏备份从插件导出到「文件」，没有自动上传 GitHub 的功能；脚本发布包仍只含一份 `.user.js`。
+- 不提交「导出全部设置」生成的 JSON，它包含所有服务 Key；也不提交自己的收藏 JSON、原文语境、笔记或其他阅读数据。0.22.0 的收藏备份从插件导出到「文件」，没有自动上传 GitHub 的功能；脚本发布包仍只含一份 `.user.js`。
 
 普通前端迭代可先跑 `npm run test:ui`，收藏改动加跑 `npm run test:saved`；较大改动运行 `npm test`。首次运行测试前，按 [README](../README.md) 安装 Playwright 浏览器。

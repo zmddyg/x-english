@@ -63,6 +63,17 @@ requiring a backend or build step just to install it.
   retries; never duplicate an active request. Keep routing controls out of word cards.
 - Render model output as text, not HTML. Never commit real credentials, personal
   reading data, full test traces or local configuration.
+- Keep the default filename `x-english.user.js`, stable update/download URLs
+  and storage keys. Userscripts scopes GM data by filename, not release version.
+  Preserve an already-renamed installation's existing filename during updates;
+  changing back to the default needs an explicit backup and restore.
+  Persist config through `persistConfig`: never overwrite after a failed read,
+  reject a stale baseline and verify the durable write before reporting success.
+  Settings backups explicitly contain credentials and replace the entire config;
+  keep them separate from credential-free favorite backups. Never copy either
+  real backup into source, previews, logs or webpage localStorage.
+  When adding future preferences, keep existing version 1 settings backups
+  importable with explicit defaults or a migration; never require retyping keys.
 - Manual favorites are explicitly requested from 0.22.0. Save the selected
   occurrence, original paragraph, source link/title and already available result
   in `xenglish.saved.v1`, separately from the seven-day query cache. No automatic
@@ -71,6 +82,24 @@ requiring a backend or build step just to install it.
   semantic merging. Saving, searching, notes, manual mastered status, recall,
   export and import must make no AI or catalog requests. Preserve uncertainty
   labels; manual mastered status is not a model assessment of vocabulary level.
+- From 0.23.0, a word looked up inside an AI definition or example can also be
+  bookmarked directly from the one-line gloss. Save its exact selected sentence
+  and offsets, original page provenance, generated source kind and parent term.
+  Label generated context clearly; never present it as quoted page text. Keep a
+  single gloss, without nested cards. Saving uses the existing result only: a
+  Chinese-only cached gloss remains usable and savable without an extra AI call
+  or an invented English definition. A deliberate save with a validated different
+  headword may fetch that exact headword's independent IPA, honoring the phonetic
+  toggle, cache and in-flight sharing; it must not reuse an inflected form's IPA
+  for a different displayed headword. Library browsing still starts no requests.
+- The user also requested dictionary headwords in favorites: keep an optional
+  validated `lemma` separately from the original selected `term` and offsets.
+  A same-call define/gloss lemma proposal needs contextual POS and a valid
+  inflection relationship; preserve lexical adjectives, names, phrases and
+  ambiguous forms. Never change the original sentence, selected span or identity
+  to force a headword. Display the headword with the original form available.
+  Existing entries may be enriched only through an explicit user action using
+  dictionary evidence, not an automatic AI batch or unverified stemming.
 - Keep the favorite control quiet and at least 44 px, available once a definition
   is ready. Collection access belongs in the launcher and reading control. Recall
   begins with the original context and reveals the saved meaning on demand; no
@@ -87,13 +116,20 @@ requiring a backend or build step just to install it.
   do not ask models to generate them. Explicit single-word lookup with phonetics
   enabled may fetch only that exact form from Cambridge (primary) or Free
   Dictionary API (fallback), without passage text or credentials. Render meaning
-  without waiting. Do not infer lemmas or inflections; leave ambiguous / missing
+  without waiting. Do not infer an IPA from a lemma or inflection; leave ambiguous / missing
   readings blank, including unresolved heteronyms. Dialect labels require source
   evidence; keep source URL / title / aria metadata. AI POS remains labelled as AI.
 - Cache dictionary data separately in `xenglish.pronunciation.v1`: at most 1,000
   forms, successful data 180 days, confirmed missing forms 24 hours, temporary
   failures five minutes. Favorite browsing reads this cache only, without a fresh
-  dictionary request. Export no dictionary cache and write an empty phonetic field
+  dictionary request. Explicit user-triggered collection enrichment is the
+  exception: verify supported headword candidates with dictionary evidence, look
+  up exact single-word headwords serially, dedupe and honor cache/backoff, allow stopping,
+  and stop starting new forms when the view changes or closes. Never start a batch
+  on opening the library, on search, on import or in the background. No AI or
+  catalog calls are needed. Show stored contextual POS, or a uniquely supported
+  dictionary POS with its distinct source label; never guess missing labels.
+  Export no dictionary cache and write an empty phonetic field
   in portable favorite records; restored favorites regain IPA only from existing
   local dictionary data or a later explicit word lookup. Preserve the exact
   Cambridge-checked forms for spoof and peripheral, not guessed derivatives.
@@ -108,6 +144,9 @@ Install engines once: `npx playwright install --with-deps webkit chromium`.
 - For collection changes, run `npm run test:saved` and the relevant UI tests.
   Cover persistence failures, malformed imports, merge preservation, exact-context
   dedupe and zero-request offline reading; do not use personal reading data.
+- For headword or dictionary changes, run `npm run test:lemma`,
+  `npm run test:pronunciation` and relevant browser specs. Preserve evidence,
+  ambiguous forms, original spans, old backups and zero automatic enrichment.
 - Reproduce bugs with meaningful regression tests, not assertions that merely
   repeat arbitrary CSS values.
 - Generate review examples with `npm run preview` or `npm run preview:glass`.

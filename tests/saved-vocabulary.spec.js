@@ -158,6 +158,23 @@ test('immediately restoring a word-card bookmark preserves its notes, example an
   expect((await requests(page)).map(call => call.input.task)).toEqual(['define']);
 });
 
+test('word-card bookmark removal and restore preserve notes and mastery updated by another tab', async ({ page }) => {
+  const original = entry({ note: 'An earlier note.', mastered: false, example: EXAMPLE });
+  await mountSaved(page, [original]);
+  await lookup(page);
+  await expect(bookmark(page, true)).toHaveAttribute('aria-pressed', 'true');
+  const latest = { ...original, note: 'A newer note from another reading tab.', mastered: true,
+    updatedAt: original.updatedAt + 1000 };
+  await page.evaluate(({ key, record }) => GM.setValue(key, { version: 1, entries: [record] }),
+    { key: SAVED_KEY, record: latest });
+  await bookmark(page, true).tap();
+  await expect(bookmark(page)).toHaveAttribute('aria-pressed', 'false');
+  expect((await saved(page)).entries).toHaveLength(0);
+  await saveWord(page);
+  expect((await saved(page)).entries).toEqual([latest]);
+  expect((await requests(page)).map(call => call.input.task)).toEqual(['define']);
+});
+
 test('two occurrences of the same word keep their own surrounding context and offsets', async ({ page }) => {
   const text = 'His contrition seemed sincere. Her contrition seemed staged.';
   await mountSaved(page, [], { beforeInject: currentPage => currentPage.locator('#tweet-a [data-testid="tweetText"]')

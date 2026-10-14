@@ -52,7 +52,7 @@ function harness(initial = null, options = {}) {
     const MAX_TEXT = 12000;
     ${metadataSource}\n${pronunciationSource}\n${storeSource}
     this.api = { savedReady, savedEntries, savedFind, savedSave, savedRemove, savedUpdate, savedExport,
-      savedImport, savedSnapshot, savedRefresh, savedStore, savedReadFailed: () => savedReadFailed,
+      savedImport, savedSnapshot, savedGlossSnapshot, savedRefresh, savedStore, savedReadFailed: () => savedReadFailed,
       savedWriteUncertain: () => savedWriteUncertain, dictionaryPronunciation };
   `, sandbox);
   return {
@@ -88,6 +88,162 @@ function fixture(index = 0, context = `A paradigm guides study ${index}.`) {
 }
 
 function backup(entries) { return JSON.stringify({ format: 'x-english-saved', version: 1, exportedAt: new Date(NOW).toISOString(), entries }); }
+
+function headwordDraft(api, { context = 'The children followed the children home.', term = 'children', lemma = 'child', partOfSpeech = 'noun', start = context.indexOf(term) } = {}) {
+  return api.savedSnapshot({ text: context, url: 'https://x.com/learner/status/123', kind: 'tweet' },
+    { term, start, end: start + term.length }, { certainty: 'clear', sense: 'the use in this sentence',
+      definition: 'The form used in this sentence.', chinese: '当前用法', partOfSpeech, lemma });
+}
+
+test('validated headwords survive reload and backup without changing the exact source occurrence or identity', async () => {
+  const h = harness(); await h.savedReady;
+  const context = '🙂 The children followed the children home.', term = 'children', start = context.lastIndexOf(term);
+  const value = headwordDraft(h, { context, term, start });
+  const record = await h.savedSave(value);
+  await h.savedUpdate(record.id, { note: '保留原句中的复数形式', mastered: true });
+  assert.equal(record.lemma, 'child'); assert.equal(record.term, term);
+  assert.equal(record.context, context); assert.equal(record.start, start); assert.equal(record.end, start + term.length);
+  assert.equal(record.context.slice(record.start, record.end), record.term);
+  const reloaded = harness(h.persisted()); await reloaded.savedReady;
+  assert.equal(reloaded.savedFind(value).id, record.id);
+  const exported = await reloaded.savedExport(); const restored = harness(); await restored.savedReady;
+  await restored.savedImport(exported);
+  assert.deepEqual(clone(restored.savedEntries()), clone(reloaded.savedEntries()));
+  assert.equal(restored.savedEntries()[0].definition.phonetic, '');
+});
+
+test('adding or omitting a headword never changes exact-occurrence dedupe or merges separate inflected occurrences', async () => {
+  const h = harness(); await h.savedReady;
+  const first = headwordDraft(h); delete first.lemma;
+  const initial = await h.savedSave(first);
+  const enriched = await h.savedSave(headwordDraft(h));
+  assert.equal(enriched.id, initial.id); assert.equal(enriched.createdAt, initial.createdAt); assert.equal(enriched.lemma, 'child');
+  const afterOmitted = await h.savedSave(first);
+  assert.equal(afterOmitted.lemma, 'child'); assert.equal(h.savedEntries().length, 1);
+  await h.savedSave(headwordDraft(h, { start: first.context.lastIndexOf('children') }));
+  await h.savedSave(headwordDraft(h, { context: 'These children came back today.' }));
+  const singular = 'A child came back today.';
+  await h.savedSave(headwordDraft(h, { context: singular, term: 'child', lemma: 'child' }));
+  assert.equal(h.savedEntries().length, 4);
+  const duplicateWithoutLemma = clone(enriched); delete duplicateWithoutLemma.lemma; duplicateWithoutLemma.id = 'backup-copy';
+  assert.deepEqual(clone(await h.savedImport(backup([duplicateWithoutLemma]))), { added: 0, duplicates: 1 });
+  assert.equal(h.savedFind(first).id, initial.id);
+});
+
+test('page and generated-card snapshots retain only morphologically compatible contextual headwords', async () => {
+  const h = harness(); await h.savedReady;
+  const context = 'She leaves after lunch.', term = 'leaves', start = context.indexOf(term);
+  const page = headwordDraft(h, { context, term, lemma: 'leave', partOfSpeech: 'verb' });
+  assert.equal(page.lemma, 'leave');
+  const generated = h.savedGlossSnapshot({ kind: 'tweet', url: 'https://x.com/learner/status/123' },
+    'contrition', 'example', context, term, start,
+    { certainty: 'clear', definition: 'To go away.', chinese: '离开', partOfSpeech: 'verb', lemma: 'leave' });
+  assert.equal(generated.lemma, 'leave'); assert.equal(generated.source.kind, 'example');
+  assert.equal(generated.term, term); assert.equal(generated.start, start);
+  const lexicalAdjective = headwordDraft(h, { context: 'The tired children rested.', term: 'tired', lemma: 'tire', partOfSpeech: 'adjective' });
+  assert.equal(Object.hasOwn(lexicalAdjective, 'lemma'), false);
+  const unrelated = headwordDraft(h, { lemma: 'youngster' });
+  assert.equal(Object.hasOwn(unrelated, 'lemma'), false);
+});
+
+test('a malformed headword in the last imported record rejects the complete file without partial writes', async () => {
+  const seed = fixture(); const h = harness({ version: 1, entries: [seed] }); await h.savedReady;
+  const validDraft = headwordDraft(h, { context: 'The leaves turned gold.', term: 'leaves', lemma: 'leaf', partOfSpeech: 'noun' });
+  const valid = { id: 'valid-leaf', ...clone(validDraft), createdAt: NOW, updatedAt: NOW };
+  const invalid = { ...clone(valid), id: 'invalid-pos', definition: { ...clone(valid.definition), partOfSpeech: 'verb' } };
+  await assert.rejects(h.savedImport(backup([valid, invalid])), /词形与原文或词性不一致/);
+  assert.equal(h.writes.length, 0); assert.deepEqual(h.persisted().entries, [seed]);
+  invalid.definition.partOfSpeech = 'noun'; invalid.lemma = 'tree';
+  await assert.rejects(h.savedImport(backup([valid, invalid])), /词形与原文或词性不一致/);
+  assert.equal(h.writes.length, 0); assert.deepEqual(h.persisted().entries, [seed]);
+});
+
+test('a stronger saved meaning keeps its compatible headword, note and mastered state against weaker new interpretations', async () => {
+  const h = harness(); await h.savedReady;
+  const noun = headwordDraft(h, { context: 'The leaves fell yesterday.', term: 'leaves', lemma: 'leaf', partOfSpeech: 'noun' });
+  const first = await h.savedSave(noun);
+  await h.savedUpdate(first.id, { note: '这里是树叶，不是离开', mastered: true });
+  const weaker = clone(noun); weaker.lemma = 'leave'; weaker.definition.partOfSpeech = 'verb'; weaker.definition.certainty = 'tentative';
+  const saved = await h.savedSave(weaker);
+  assert.equal(saved.id, first.id); assert.equal(saved.lemma, 'leaf'); assert.equal(saved.definition.partOfSpeech, 'noun');
+  assert.equal(saved.definition.certainty, 'clear'); assert.equal(saved.note, '这里是树叶，不是离开'); assert.equal(saved.mastered, true);
+  const unknown = clone(noun); delete unknown.lemma; unknown.definition.certainty = 'unknown';
+  assert.equal((await h.savedSave(unknown)).lemma, 'leaf');
+  const exportResult = JSON.parse(await h.savedExport());
+  assert.equal(exportResult.entries[0].lemma, 'leaf');
+});
+
+test('replacing a saved contextual part of speech removes an incompatible old headword while retaining learning notes', async () => {
+  const h = harness(); await h.savedReady;
+  const noun = headwordDraft(h, { context: 'She leaves today.', term: 'leaves', lemma: 'leaf', partOfSpeech: 'noun' });
+  const first = await h.savedSave(noun); await h.savedUpdate(first.id, { note: '核对句中词性' });
+  const corrected = clone(noun); delete corrected.lemma; corrected.definition.partOfSpeech = 'verb';
+  const saved = await h.savedSave(corrected);
+  assert.equal(saved.id, first.id); assert.equal(Object.hasOwn(saved, 'lemma'), false); assert.equal(saved.note, '核对句中词性');
+  await h.savedUpdate(saved.id, { lemma: 'leave' });
+  assert.equal(h.savedEntries()[0].lemma, 'leave');
+});
+
+test('late headword completion merges the latest other-tab notes and never recreates a deleted record', async () => {
+  const h = harness(); await h.savedReady;
+  const value = headwordDraft(h); delete value.lemma;
+  const record = await h.savedSave(value);
+  const latest = h.persisted(); latest.entries[0].note = '另一页刚写的笔记'; latest.entries[0].mastered = true;
+  h.replace(latest); h.advance(1000);
+  const updated = await h.savedUpdate(record.id, { lemma: 'child' });
+  assert.equal(updated.lemma, 'child'); assert.equal(updated.note, '另一页刚写的笔记'); assert.equal(updated.mastered, true);
+  assert.equal(updated.id, record.id); assert.equal(updated.createdAt, record.createdAt); assert.equal(updated.updatedAt, NOW + 1000);
+  const before = clone(h.persisted()); const count = h.writes.length;
+  await assert.rejects(h.savedUpdate(record.id, { lemma: 'youngster', note: '不应部分保存' }), /原形与已保存/);
+  assert.deepEqual(h.persisted(), before); assert.equal(h.writes.length, count);
+  h.replace({ version: 1, entries: [] });
+  assert.equal(await h.savedUpdate(record.id, { lemma: 'child' }), null);
+  assert.deepEqual(h.persisted().entries, []); assert.equal(h.writes.length, count);
+});
+
+test('a word saved from a card keeps its exact generated sentence, occurrence and parent provenance across backup', async () => {
+  const h = harness(); await h.savedReady;
+  const context = 'The remorse followed the remorse he expressed earlier.';
+  const term = 'remorse', start = context.lastIndexOf(term);
+  const value = h.savedGlossSnapshot({ text: 'The original post says contrition.', kind: 'tweet',
+    url: 'https://x.com/learner/status/123?tracking=1', title: 'Source post' }, 'contrition', 'definition', context, term, start,
+  { certainty: 'clear', chinese: '悔恨', definition: 'Deep regret about something wrong.', partOfSpeech: 'noun', phonetic: '/fake/' });
+  const record = await h.savedSave(value);
+  assert.equal(record.context, context); assert.equal(record.start, start);
+  assert.deepEqual(clone(record.source), { url: 'https://x.com/learner/status/123', title: 'Source post', site: 'x', kind: 'definition', parentTerm: 'contrition' });
+  assert.equal(record.definition.phonetic, '');
+  const restored = harness(); await restored.savedReady;
+  await restored.savedImport(await h.savedExport());
+  assert.deepEqual(clone(restored.savedEntries()), clone(h.savedEntries()));
+});
+
+test('legacy Chinese-only card hints can be saved without fabricating English or weakening page-record validation', async () => {
+  const h = harness(); await h.savedReady;
+  const value = h.savedGlossSnapshot({ kind: 'article', text: 'Original prose.', url: 'https://en.wikipedia.org/wiki/Example' },
+    'contrition', 'example', 'Her remorse was sincere.', 'remorse', 4, { certainty: 'tentative', chinese: '可能指悔意' });
+  const record = await h.savedSave(value);
+  assert.equal(record.definition.definition, ''); assert.equal(record.definition.partOfSpeech, '');
+  assert.equal(record.definition.certainty, 'tentative');
+  const original = clone(h.persisted());
+  const page = fixture(9); page.definition.definition = '';
+  await assert.rejects(h.savedImport(backup([page])), /释义格式/);
+  assert.deepEqual(h.persisted(), original);
+  const restored = harness(); await restored.savedReady; await restored.savedImport(await h.savedExport());
+  assert.equal(restored.savedEntries()[0].definition.chinese, '可能指悔意');
+});
+
+test('generated-context provenance must be complete and unknown card words retain uncertainty', async () => {
+  const h = harness(); await h.savedReady;
+  const value = h.savedGlossSnapshot({ kind: 'tweet', url: '' }, 'contrition', 'definition', 'An opaque acronym.', 'opaque', 3,
+    { certainty: 'unknown', chinese: 'invented', definition: 'invented', partOfSpeech: 'noun' });
+  assert.equal(value.definition.definition, 'The meaning is unclear from this context.');
+  assert.equal(value.definition.partOfSpeech, '');
+  for (const source of [{ kind: 'definition' }, { parentTerm: 'contrition' }, { kind: 'page', parentTerm: 'contrition' }]) {
+    const record = fixture(); Object.assign(record.source, source);
+    await assert.rejects(h.savedImport(backup([record])), /语境来源/);
+  }
+  assert.equal(h.writes.length, 0);
+});
 
 test('fresh store reads once without writing or contacting any model', async () => {
   const h = harness(); await h.savedReady;
