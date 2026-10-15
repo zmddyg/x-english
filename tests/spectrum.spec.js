@@ -64,7 +64,8 @@ test('explicit enabling persists and remains local until a deliberate lookup wit
   await dialog(page).getByRole('button', { name: '启用 Spectrum 试用', exact: true }).tap();
   await advance(page);
   expect(await page.evaluate(key => window.__gm.store()[key].spectrumEnabled, CONFIG_KEY)).toBe(true);
-  await expect(dialog(page).getByRole('button', { name: '停用 Spectrum 试用', exact: true })).toBeVisible();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(pickWord(page, 'judicious')).toBeVisible();
   expect(await requestCount(page)).toBe(0);
   await close(page);
   await advance(page, 5000);
@@ -75,6 +76,25 @@ test('explicit enabling persists and remains local until a deliberate lookup wit
     task: 'define', term: 'judicious', tweet: occurrence.text, start: occurrence.start, end: occurrence.end
   });
   expect(await requestCount(page)).toBe(1);
+});
+
+test('Spectrum picking starts above offscreen prose and continues on the actual paragraph', async ({ page }) => {
+  await mountSpectrum(page, { beforeInject: async page => {
+    await page.locator('main').evaluate(node => { node.style.paddingTop = '1400px'; });
+  } });
+  await scrollPage(page, 0);
+  await advance(page);
+  expect(await page.locator('#prose-a').evaluate(node => node.getBoundingClientRect().top > innerHeight)).toBe(true);
+  await articleEntry(page).tap();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0);
+  expect(await requestCount(page)).toBe(0);
+  await center(page, 'prose-a');
+  await advance(page);
+  await pickWord(page, 'judicious').tap();
+  await advance(page);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect((await requests(page))[0].input).toMatchObject({ task: 'define', term: 'judicious' });
 });
 
 for (const setting of ['service', 'display']) {
