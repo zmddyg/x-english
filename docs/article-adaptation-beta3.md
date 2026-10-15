@@ -1,6 +1,6 @@
 # 0.24.0-beta.3：维基与 IEEE Spectrum 阅读适配
 
-在 `feat/english-first-reading` 预览分支继续改进，稳定版与安装链接保持 0.23.1。没有更换安装文件名、设置、缓存版本或收藏格式。
+本页记录 `feat/english-first-reading` 的 beta.3 阶段，改动已纳入正式版 0.24.0。没有更换安装文件名、设置、缓存版本或收藏格式。
 
 ## 核对依据
 

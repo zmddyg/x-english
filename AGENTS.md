@@ -166,7 +166,7 @@ requiring a backend or build step just to install it.
 
 The user explicitly requests only necessary validation. Run `npm run check`,
 `git diff --check` and the smallest meaningful scenarios for the changed paths.
-For beta.3, focus on inline formula boundaries/offsets and manual-only behavior,
+For the 0.24.0 article work, focus on inline formula boundaries/offsets and manual-only behavior,
 section source lifecycle, actual native edge-button taps and reading recovery,
 and date-abbreviation sentence extraction. Earlier collection/free-pool work need not be
 rerun without a new reason. Do not run blanket UI/full suites or capture matrices
