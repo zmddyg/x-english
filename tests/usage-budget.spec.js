@@ -75,7 +75,7 @@ test('usage counts sends rather than repeated cached definitions or translation 
   await lookup(page);
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(1);
-  expect((await storedUsage(page)).tasks).toEqual({ automatic: 0, manualSelect: 0, define: 1, example: 0, gloss: 0 });
+  expect((await storedUsage(page)).tasks).toEqual({ automatic: 0, manualSelect: 0, define: 1, example: 0, gloss: 0, sentence: 0 });
   await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap();
   await advance(page, 100);
   expect((await storedUsage(page)).tasks).toMatchObject({ define: 1, example: 1 });

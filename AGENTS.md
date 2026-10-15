@@ -90,6 +90,18 @@ requiring a backend or build step just to install it.
   Reset answers per entry; never infer mastery or add scheduling. Dirty notes
   require an explicitly labelled save-and-continue action, and a failed write
   must keep the current entry and input. These local paths start no requests.
+- From beta.2, gloss may propose a complete continuous fixed expression containing
+  the clicked occurrence. Validate exact surrounding text, word boundaries and
+  length; use its full range for title, highlighting and favorites. Invalid
+  proposals become unknown rather than attaching phrase meaning to a word.
+  Keep single-word legacy caches; never invent phrase IPA or a single-word lemma.
+  Sentence mode is separately explicit: tap one word to analyse its complete
+  source sentence, without first requesting define. Keep the word floating shell,
+  document-plane anchor and original-text highlights; no full-article modal.
+  Validate ordered exact source fragments, bounded modifiers, sentence size and
+  prose barriers. Unverifiable structure is a cached unknown, not a reason to
+  retry providers. Transport failures retain normal routing. Preserve cancellation,
+  sentence-specific cache identity, actual usage and settings/word return state.
 - From 0.23.0, a word looked up inside an AI definition or example can also be
   bookmarked directly from the one-line gloss. Save its exact selected sentence
   and offsets, original page provenance, generated source kind and parent term.
@@ -146,9 +158,10 @@ requiring a backend or build step just to install it.
 
 The user explicitly requests only necessary validation. Run `npm run check`,
 `git diff --check` and the smallest meaningful scenarios for the changed paths.
-For this English-first preview, those paths are gloss disclosure and legacy
-reuse, exact-context gloss saving, collection translations, and continuous recall
-including write failure. Do not run blanket UI/full suites or capture matrices
+For beta.2, focus on fixed-expression ranges and exact saving/cache reuse, plus
+complete-sentence extraction, source fragments, manual entry, return/cancellation,
+unknown caching and narrow-screen access. Earlier collection work need not be
+rerun without a new reason. Do not run blanket UI/full suites or capture matrices
 by default, or add artificial tests to increase counts. Broaden only when an
 unresolved issue warrants it. This scope takes precedence over general command
 examples below. Describe observed behavior and actual iPhone limits instead of

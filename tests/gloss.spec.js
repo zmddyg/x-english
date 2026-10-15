@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { DEFINITION, EXAMPLE, mount, dialog, selectText, requests, requestCount, close } = require('./helpers');
+const { DEFINITION, EXAMPLE, mount, inject, dialog, selectText, requests, requestCount, close } = require('./helpers');
 
 const glossWord = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的词义提示`, exact: true });
 const help = page => dialog(page).locator('.gloss-help');
@@ -204,3 +204,51 @@ test('Chinese-only cached aids stay immediately usable without an English upgrad
   await expect(help(page).locator('.gloss-help-meaning')).toHaveText('Sincere · 真诚的');
   expect(await requestCount(page)).toBe(2);
 });
+
+test('complete fixed expressions highlight their exact words and save the complete occurrence without extra requests', async ({ page }) => {
+  const definition = 'They take issue with the decision, then take issue with the delay.';
+  const start = definition.lastIndexOf('take issue with');
+  const expression = { term: 'take issue with', contextBefore: definition.slice(0, start), contextAfter: definition.slice(start + 15) };
+  await mount(page, { responses: { define: { ...DEFINITION, definition }, gloss: {
+    certainty: 'clear', chinese: '对……提出异议', definition: 'to disagree with something', partOfSpeech: 'verb', lemma: 'take', expression,
+  } } });
+  await open(page);
+  await glossWord(page, 'issue').last().tap();
+  await expect(help(page).locator('.gloss-help-term')).toHaveText('take issue with · ');
+  await expect(dialog(page).locator('.gloss-expression-active')).toHaveText(['take', 'issue', 'with']);
+  await expect(help(page).locator('.gloss-word')).toHaveCount(0);
+  await help(page).getByRole('button', { name: '收藏词内查询的 take issue with', exact: true }).tap();
+  await expect(help(page)).toContainText('已收藏');
+  const saved = await page.evaluate(() => window.__gm.store()['xenglish.saved.v1'].entries[0]);
+  expect(saved).toMatchObject({ term: 'take issue with', context: definition, start, end: start + 15 });
+  expect(saved.lemma).toBeFalsy();
+  await help(page).getByRole('button', { name: '收起词内提示', exact: true }).tap();
+  await expect(dialog(page).locator('.gloss-expression-active')).toHaveCount(0);
+  await glossWord(page, 'issue').last().tap();
+  await expect(help(page).locator('.gloss-help-term')).toHaveText('take issue with · ');
+  expect(await requestCount(page)).toBe(2);
+  await page.reload();
+  await inject(page);
+  await open(page);
+  await glossWord(page, 'issue').last().tap();
+  await expect(help(page).locator('.gloss-help-term')).toHaveText('take issue with · ');
+  await expect(help(page).getByRole('button', { name: '取消收藏词内查询的 take issue with', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await requestCount(page)).toBe(0);
+});
+
+for (const bad of ['other occurrence', 'excludes click', 'partial word', 'too long']) {
+  test(`invalid expression ${bad} never attaches phrase meaning to a word`, async ({ page }) => {
+    const definition = 'They take issue with the decision, then take issue with the delay.';
+    const term = bad === 'partial word' ? 'ake issue with' : bad === 'too long' ? 'take '.repeat(31) : 'take issue with';
+    const start = bad === 'other occurrence' ? definition.indexOf('take') : bad === 'partial word' ? definition.lastIndexOf('take') + 1 : definition.lastIndexOf('take');
+    const expression = { term, contextBefore: definition.slice(0, start), contextAfter: definition.slice(start + term.length) };
+    await mount(page, { responses: { define: { ...DEFINITION, definition }, gloss: {
+      certainty: 'clear', chinese: '词组义不得套给单词', definition: 'phrase meaning', expression,
+    } } });
+    await open(page);
+    await glossWord(page, bad === 'excludes click' ? 'delay' : 'issue').last().tap();
+    await expect(help(page)).toContainText('暂时无法确定词义');
+    await expect(help(page)).not.toContainText('phrase meaning');
+    await expect(dialog(page).locator('.gloss-expression-active')).toHaveCount(0);
+  });
+}

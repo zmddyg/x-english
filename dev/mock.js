@@ -113,6 +113,14 @@
       return { certainty: 'clear', sense: entry.definition, chineseNote: '', ...entry };
     }
     if (input.task === 'example') return entry ? { example: entry.example, chinese: entry.exampleChinese } : { example: 'This is a local preview sentence.', chinese: '这是一条本地预览例句。' };
+    if (input.task === 'sentence') {
+      // Authored preview answers, never a local grammar parser or real model call.
+      const known = {
+        'His apology sounded less like contrition than a sop to his critics.': { certainty: 'clear', main: [{ text: 'His apology sounded less like contrition than a sop to his critics.' }], modifiers: [] },
+        'The proposal grew out of an inchoate feeling that the old system was failing.': { certainty: 'clear', main: [{ text: 'The proposal grew out of an inchoate feeling' }], modifiers: [{ text: 'that the old system was failing', relation: 'Gives the content of the feeling.' }] },
+      };
+      return known[input.sentence] || { certainty: 'unknown' };
+    }
     if (input.task === 'gloss') {
       const chinese = { sincere: '真诚的', regret: '悔意', wrongdoing: '不当行为', concession: '让步', appease: '安抚', prevailing: '占主导地位的', elaborate: '精心安排的', admission: '承认', opinion: '观点', approach: '处理、研究', subject: '课题' }[input.term.toLowerCase()];
       const entry = dictionaryEntries[input.term.toLowerCase()];

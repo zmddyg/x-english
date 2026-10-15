@@ -38,6 +38,7 @@
 | 英文维基的正文与辅助区 | `wikipediaArticlePage`、`wikipediaTitle`、`wikipediaAuxiliarySection`、`WIKIPEDIA_EXCLUDED` |
 | 触摸和滚动 | `readingPress`、`onMotion`、`touchstart` / `touchend` 监听 |
 | 模型提示与校验 | `TASK_PROMPTS`、`validateResult`、`model` |
+| 固定表达与原句结构 | `glossExpression`、`sentenceRequestData`、`extractSentenceOccurrence`、`showSentence`、`paintSentenceFocus` |
 | 请求、接力和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`autoFallback`、`fastRetryDelay`、`discardStaleRequests`、`rememberCooldown`、`decodeResponse` |
 | 免费来源与动态名单 | `SERVICES`、`FREE_MODELS`、`catalogModel`、`ensureFreeCatalog`、`freeModelsFor`、`routingCandidates` |
 | 语境缓存 | `cacheKey`、`canonicalCacheData`、`loadSavedCache`、`cachePut` |
@@ -59,6 +60,9 @@
 
 ## 前端边界
 
+- beta.2 的 `sentence` 是选词会话的一种模式，不新开模态或嵌套词卡。`showSentence` 复用 word 浮层和点击词的定位锚点，通过 `wordReadingContext.type` 区分内容；单独绘制原句主干高亮，不改变滚动坐标模型。设置返回识别句子视图；从词卡进入可恢复原结果。原文按钮直接查询完整句，不先发 define。
+- `sentenceRequestData` 本地提取完整句，限定 1,200 字符、140 词，不截断；显式请求前还核对正文 Range、链接和控件边界。缓存 key 使用句子与段内范围，结果片段 offset 为句内偏移，显示与高亮时再加句子起点。无法核验的结构缓存为 unknown，传输错误沿用通用接力。
+- gloss 可附 `expression`，用原句完整前后文本定位，验证包含被点 occurrence、完整词边界和长度；规范化结果可再次从旧版同 key 缓存载入。非法扩展降 unknown；合法扩展同时改变提示、多词高亮与收藏 term/start/end。没有扩展的旧缓存保持原单词结果，不改全局缓存 revision。
 - 0.24.0-beta.1 预览复用已有 gloss 英文结果，中文单独披露；中文-only 旧缓存继续使用，不改提示与缓存 revision。词内提示仍只保留一处，内部没有新的查询目标。收藏列表优先英文短义，详情词义与例句译文各自折叠。
 - 收藏连续回想通过 `savedMatches` 复用搜索筛选逻辑，进入详情时快照全部匹配 ID 与筛选条件；前进前重读存储，跳过已删除和不再匹配的记录。每条重新建立未揭示的答案视图，原有列表滚动和返回状态继续保留。笔记修改时按钮明确表示保存后继续，写入失败不前进；普通返回不扩大成自动保存。此路径不调用模型、词典或免费目录。
 - 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点进入当前正文的选词会话；长按或 `⋯` 展开快捷菜单。原生选区优先查词，Spectrum 与英文维基未启用时先显示各自启用引导。0.23.1 的入口与设置返回约定见下节。
