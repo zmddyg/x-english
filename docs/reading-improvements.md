@@ -1,6 +1,6 @@
-# 0.24.0-beta.2：把阅读和积累接起来
+# 0.24.0-beta.3：把阅读和积累接起来
 
-这是 `feat/english-first-reading` 分支上的预览版，基于 0.23.1；beta.1 完成英文优先与连续回想，beta.2 接上固定表达和句子主干。尚未合入 `main`，README 的安装包仍指向稳定版。沿用原来的安装文件名、设置、收藏格式和缓存，不需要重填 Key。
+这是 `feat/english-first-reading` 分支上的预览版，基于 0.23.1；beta.1 完成英文优先与连续回想，beta.2 接上固定表达和句子主干，beta.3 改进[维基和 IEEE 阅读适配](article-adaptation-beta3.md)。尚未合入 `main`，README 的安装包仍指向稳定版。沿用原来的安装文件名、设置、收藏格式和缓存，不需要重填 Key。
 
 ## 这次先做什么
 

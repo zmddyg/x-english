@@ -33,6 +33,14 @@ requiring a backend or build step just to install it.
   may start a Spectrum or Wikipedia reading session; no source must show a waiting/unsupported state,
   not silently open reading control. Do not auto-expand or fetch
   hidden/full articles, or widen site matching to arbitrary websites.
+- From beta.3, inline Wikipedia formula nodes are explicit `[formula]` gaps
+  with barriers, not reasons to discard surrounding English. Do not read hidden
+  TeX, cross the gaps in phrase/sentence selection, or automatically screen these
+  incomplete contexts. Block math stays excluded; preserve actual DOM offsets.
+  Article viewport clipping must respect measured known fixed/sticky edge chrome,
+  leave native buttons clickable and restore reading after dismissal. Avoid
+  scanning all page nodes or per-token hit-testing to discover occlusion.
+  Keep markers/cards on the document plane and retain X's existing edge rules.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
   sharing, budgets and manual retries. Automatic free-model failover is an
   explicitly requested product feature from 0.20.0, enabled by default through
@@ -158,9 +166,9 @@ requiring a backend or build step just to install it.
 
 The user explicitly requests only necessary validation. Run `npm run check`,
 `git diff --check` and the smallest meaningful scenarios for the changed paths.
-For beta.2, focus on fixed-expression ranges and exact saving/cache reuse, plus
-complete-sentence extraction, source fragments, manual entry, return/cancellation,
-unknown caching and narrow-screen access. Earlier collection work need not be
+For beta.3, focus on inline formula boundaries/offsets and manual-only behavior,
+section source lifecycle, actual native edge-button taps and reading recovery,
+and date-abbreviation sentence extraction. Earlier collection/free-pool work need not be
 rerun without a new reason. Do not run blanket UI/full suites or capture matrices
 by default, or add artificial tests to increase counts. Broaden only when an
 unresolved issue warrants it. This scope takes precedence over general command

@@ -70,6 +70,22 @@ const targetStart = multiline.indexOf('target');
 const target = context.sentenceRequestData(multiline, targetStart, targetStart + 6);
 assert.equal(target.sentence, 'The target sentence is complete.');
 assert.equal(multiline.slice(target.start, target.end), target.sentence);
+// A date abbreviation can be split by ICU; preserve its opening and paragraph offsets.
+for (const month of ['Jan', 'Feb', 'Mar', 'Apr', 'Jun', 'Jul', 'Aug', 'Sep', 'Sept', 'Oct', 'Nov', 'Dec']) {
+  const sentence = `On ${month}. 18, 2025, the survey vessel reached the island.`;
+  const dated = `The crew prepared. ${sentence} A beacon flashed.`;
+  const vesselStart = dated.indexOf('vessel');
+  const extracted = context.sentenceRequestData(dated, vesselStart, vesselStart + 'vessel'.length);
+  assert.equal(extracted.sentence, sentence);
+  assert.equal(extracted.start, dated.indexOf('On '));
+  assert.equal(dated.slice(extracted.start, extracted.end), sentence);
+  const beaconStart = dated.indexOf('beacon');
+  assert.equal(context.sentenceRequestData(dated, beaconStart, beaconStart + 'beacon'.length).sentence, 'A beacon flashed.');
+}
+const monthEnd = 'The trial ended in Feb. Engineers revised the design.';
+const engineersStart = monthEnd.indexOf('Engineers');
+assert.equal(context.sentenceRequestData(monthEnd, engineersStart, engineersStart + 'Engineers'.length).sentence,
+  'Engineers revised the design.');
 vm.runInContext('Intl = {}', context);
 assert.equal(context.sentenceRequestData(paragraph, 4, 9).sentence, paragraph);
 assert.equal(context.extractSentenceOccurrence(multiline, targetStart, targetStart + 6), null);

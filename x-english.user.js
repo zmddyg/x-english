@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.24.0-beta.2
+// @version      0.24.0-beta.3
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.24.0-beta.2';
+  const VERSION = '0.24.0-beta.3';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -648,6 +648,7 @@
   let quickPicker = null;
   let settingsReturn = null;
   let wordReadingContext = null;
+  let siteViewportCache = null;
   // A reading session belongs to the open page, never its first paragraph or
   // tweet. Source identity still guards each lookup and selected phrase.
   let articleSession = null;
@@ -1644,7 +1645,7 @@
     textarea { min-height: 110px; resize: vertical; }
     .form-actions { margin-top: 22px; }
     .launcher, .article-menu { pointer-events: auto; position: fixed; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 2147483646; min-height: 48px; padding: 10px 16px; display: flex; gap: 8px; align-items: center; border-radius: 999px; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 600 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; box-shadow: 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 10%); cursor: pointer; touch-action: manipulation; }
-    .article-dock { position: fixed; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 2147483646; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 28px); pointer-events: none; }
+    .article-dock { position: fixed; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px + var(--site-reading-bottom-inset, 0px)); z-index: 2147483646; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 28px); pointer-events: none; }
     .article-dock[data-article] > .launcher { position: relative; left: auto; bottom: auto; min-width: 0; }
     .article-menu { appearance: none; -webkit-appearance: none; position: relative; left: auto; bottom: auto; flex: none; width: 48px; padding: 8px; justify-content: center; font-size: 24px; }
     .launcher-mark { font: 22px/1 Georgia, serif; }
@@ -1704,8 +1705,8 @@
     }
     .overlay.word-mode { position: absolute; inset: auto; top: 0; left: 0; width: 100%; height: 0; }
     .inline-mode .sheet {
-      position: absolute; pointer-events: auto; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
-      width: calc(100% - 24px); max-width: 360px; max-height: calc(100% - env(safe-area-inset-bottom, 0px) - 96px); transform: translateX(-50%);
+      position: absolute; pointer-events: auto; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px + var(--site-reading-bottom-inset, 0px));
+      width: calc(100% - 24px); max-width: 360px; max-height: calc(100% - env(safe-area-inset-bottom, 0px) - 96px - var(--site-reading-bottom-inset, 0px) - var(--site-reading-top-inset, 0px)); transform: translateX(-50%);
       border: 1px solid var(--line); border-radius: 22px; padding: 0; overflow: hidden; animation: none;
       box-shadow: 0 3px 8px rgb(35 28 50 / 4%), 0 12px 38px rgb(35 28 50 / 13%);
     }
@@ -2628,9 +2629,16 @@
   function positionWordPopup() {
     if (!isOpen || currentView !== 'word' || !wordAnchor) return;
     const viewport = window.visualViewport;
-    const view = { left: (viewport?.offsetLeft || 0) + 12, top: (viewport?.offsetTop || 0) + 12,
-      right: (viewport?.offsetLeft || 0) + (viewport?.width || innerWidth) - 12,
-      bottom: (viewport?.offsetTop || 0) + (viewport?.height || innerHeight) - 12 };
+    const edges = platform.id === 'x' ? { left: viewport?.offsetLeft || 0, top: viewport?.offsetTop || 0,
+      right: (viewport?.offsetLeft || 0) + (viewport?.width || innerWidth),
+      bottom: (viewport?.offsetTop || 0) + (viewport?.height || innerHeight) } : viewportBounds();
+    const view = { left: edges.left + 12, top: edges.top + 12, right: edges.right - 12, bottom: edges.bottom - 12 };
+    if (platform.id !== 'x') {
+      // Keep the card on the document plane while site chrome occludes its
+      // edges. Clipping also leaves the site's actual controls clickable.
+      const clip = `polygon(${edges.left + scrollX}px ${edges.top + scrollY}px, ${edges.right + scrollX}px ${edges.top + scrollY}px, ${edges.right + scrollX}px ${edges.bottom + scrollY}px, ${edges.left + scrollX}px ${edges.bottom + scrollY}px)`;
+      if (overlay.style.clipPath !== clip) overlay.style.clipPath = clip;
+    }
     const { tweet, item } = wordAnchor;
     let rect = null;
     if (tweet.node) {
@@ -3997,7 +4005,9 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     if (segments) {
       // ICU/Safari can split titles before a name; keep that source sentence intact.
       for (let index = 0; index < segments.length - 1; index++) {
-        if (/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc)|\b[A-Z])\.\s*$/i.test(segments[index].text)) {
+        const monthDate = /\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.\s*$/i.test(segments[index].text) &&
+          /^\s*(?:[1-9]|[12]\d|3[01])\b/.test(segments[index + 1].text);
+        if (monthDate || /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc)|\b[A-Z])\.\s*$/i.test(segments[index].text)) {
           segments[index].text += segments[index + 1].text;
           segments.splice(index + 1, 1);
           index--;
@@ -5357,7 +5367,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       try { context.data = sentenceRequestData(tweet.text, start, end); }
       catch (_) { throw new Error('这句过长或边界不清，暂时无法可靠拆解。可以先查词或词组。'); }
       if (!selectableSpan(tweet, context.data.start, context.data.end, null, 1200)) {
-        throw new Error('这句包含网址、代码或页面控件，暂时无法作为完整正文句拆解。');
+        throw new Error('这句包含公式、网址、代码或页面控件，暂时无法作为完整正文句拆解。');
       }
       paintMarks();
       await configReady;
@@ -5747,7 +5757,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         if (wikipediaMainPage() && (!node.closest(WIKIPEDIA_MAIN_PROSE) || node.closest(WIKIPEDIA_MAIN_EXCLUDED))) return false;
         if (!root.contains(node) && wikipediaTitle(root) !== node) return false;
         if (root.contains(node) && wikipediaAuxiliarySection(node, root)) return false;
-        if (node.querySelector('table,.mwe-math-element,math')) return false;
+        if (node.querySelector('table,math[display="block"],.mwe-math-fallback-image-display,.mwe-math-element[display="block"]')) return false;
       } else {
         if (!root.matches(SPECTRUM_BODY) || node.closest(SPECTRUM_EXCLUDED)) return false;
         if (!root.contains(node) && spectrumTitle(root) !== node) return false;
@@ -5794,14 +5804,17 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         : view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
       if (titleNode && (platform.id === 'x' || articleBlockAllowed(titleNode, root)) && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
       for (const node of leaves) {
-        const text = snapshotText(node).text;
+        const snapshot = snapshotText(node);
+        const text = snapshot.text;
         if (!/[a-zA-Z]/.test(text)) continue;
         const heading = node === titleNode || node.matches('h1,h2,h3,h4,h5,h6,[role="heading"]') ||
           Boolean(node.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')) || /longform-header/.test(node.className);
         const scope = node === titleNode && platform.id !== 'x' ? (platform.id === 'spectrum' ? node.closest('article') : node.parentElement) : view;
         const source = { kind: 'article', node, text, container: root, scope, article: node, isTitle: node === titleNode,
           url: location.origin + location.pathname, blockIndex: sources.length, heading,
-          autoEligible: !heading && !(platform.id === 'wikipedia' && wikipediaMainPage()) };
+          // Formula context is deliberately omitted. Keep these passages
+          // manual-only instead of automatically interpreting incomplete math.
+          autoEligible: !heading && !snapshot.barriers.length && !(platform.id === 'wikipedia' && wikipediaMainPage()) };
         sources.push(source); nodes.set(node, source);
       }
     }
@@ -5885,6 +5898,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   function snapshotText(root) {
     let raw = '';
     const segments = [];
+    const barriers = [];
     function visit(node) {
       if (node.nodeType === Node.TEXT_NODE) {
         const start = raw.length;
@@ -5899,12 +5913,20 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       if (computed.display === 'none' || computed.visibility === 'hidden') return;
       if (platform.id !== 'x' && (node.hasAttribute('inert') || computed.visibility === 'collapse' ||
         computed.contentVisibility === 'hidden' || Number(computed.opacity) === 0)) return;
+      if (platform.id === 'wikipedia' && node.matches('.mwe-math-element,math')) {
+        // Keep surrounding prose selectable without treating hidden TeX or a
+        // formula image as quoted English. Offsets include this explicit gap.
+        const start = raw.length;
+        raw += '[formula]';
+        barriers.push({ node, start, end: raw.length });
+        return;
+      }
       if (node.tagName === 'BR') { raw += '\n'; return; }
       for (const child of node.childNodes) visit(child);
     }
     visit(root);
     const leading = raw.length - raw.trimStart().length;
-    return { text: raw.trim(), segments, leading };
+    return { text: raw.trim(), segments, barriers, leading };
   }
 
   function selectionBoundary(snapshot, container, offset, edge) {
@@ -5966,6 +5988,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     if (snapshot.text !== tweet.text) return false;
     const first = start + snapshot.leading;
     const last = end + snapshot.leading;
+    if (snapshot.barriers.some(barrier => barrier.end > first && barrier.start < last)) return false;
     return !snapshot.segments.some(segment => segment.end > first && segment.start < last &&
       lookupBarrier(segment.node.parentElement, tweet.node));
   }
@@ -6003,6 +6026,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     // text snapshot. Do not silently turn such a selection into a different one.
     // Inspect original nodes: detached clones cannot prove that a link belongs
     // to a recognized prose paragraph, and may omit a containing anchor.
+    if (snapshot.barriers.some(barrier => range.intersectsNode(barrier.node))) return null;
     if ([...tweet.node.querySelectorAll(`${LOOKUP_LINKS},${LOOKUP_CONTROLS}`)].some(node =>
       range.intersectsNode(node) && lookupBarrier(node, tweet.node))) return null;
     return { article, tweet, item: { term: tweet.text.slice(start, end), sense: '', kind: 'manual', start, end } };
@@ -6430,8 +6454,44 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
 
   function viewportBounds() {
     const view = window.visualViewport;
-    return { top: (view?.offsetTop || 0) + 48, bottom: (view?.offsetTop || 0) + (view?.height || innerHeight) - 60,
+    const raw = { top: view?.offsetTop || 0, bottom: (view?.offsetTop || 0) + (view?.height || innerHeight),
       left: view?.offsetLeft || 0, right: (view?.offsetLeft || 0) + (view?.width || innerWidth) };
+    if (platform.id === 'x') return { ...raw, top: raw.top + 48, bottom: raw.bottom - 60 };
+    const key = [raw.top, raw.bottom, raw.left, raw.right, scrollX, scrollY].join(':');
+    if (siteViewportCache?.key === key) return { ...siteViewportCache.bounds };
+    const selector = platform.id === 'spectrum'
+      ? '.rebelbar-wrapper_static,.osano-cm-window__dialog'
+      : 'header.header-container,.minerva-header,header.vector-header,#vector-sticky-header,footer#footer';
+    const boxes = [];
+    for (const node of document.querySelectorAll(selector)) {
+      const style = getComputedStyle(node);
+      if (!['fixed', 'sticky'].includes(style.position) || style.display === 'none' ||
+        style.visibility !== 'visible' || Number(style.opacity) === 0 || node.closest('[hidden],[aria-hidden="true"]')) continue;
+      const box = node.getBoundingClientRect();
+      const overlap = Math.min(raw.right, box.right) - Math.max(raw.left, box.left);
+      if (box.height > 1 && overlap >= (raw.right - raw.left) * .75 && box.bottom > raw.top && box.top < raw.bottom) boxes.push(box);
+    }
+    const bounds = { ...raw };
+    // A banner and a sticky header can form a stack. Only edge-attached wide
+    // surfaces count; ordinary headers/footers in article flow never crop prose.
+    for (let pass = 0; pass <= boxes.length; pass++) {
+      const before = bounds.top + ':' + bounds.bottom;
+      for (const box of boxes) {
+        if (box.top <= bounds.top + 1 && box.bottom > bounds.top) bounds.top = Math.min(raw.bottom, box.bottom);
+        else if (box.bottom >= bounds.bottom - 1 && box.top < bounds.bottom) bounds.bottom = Math.max(bounds.top, box.top);
+      }
+      bounds.bottom = Math.max(bounds.top, bounds.bottom);
+      if (before === bounds.top + ':' + bounds.bottom) break;
+    }
+    for (const [name, value] of [['--site-reading-top-inset', bounds.top - raw.top], ['--site-reading-bottom-inset', raw.bottom - bounds.bottom]]) {
+      const next = `${Math.max(0, value)}px`;
+      if (host.style.getPropertyValue(name) !== next) host.style.setProperty(name, next);
+    }
+    // Reuse the measurements within this synchronous paint/lookup pass, then
+    // invalidate before another event can move or dismiss the site's chrome.
+    const cached = siteViewportCache = { key, bounds };
+    Promise.resolve().then(() => { if (siteViewportCache === cached) siteViewportCache = null; });
+    return { ...bounds };
   }
 
   function visiblePost(post) {

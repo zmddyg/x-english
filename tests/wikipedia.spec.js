@@ -185,6 +185,64 @@ test('native phrase selection across an inline link queries its exact original-t
   expect((await requests(page))[0].input).toMatchObject({ term, tweet: PROSE, start: 2, end: 2 + term.length });
 });
 
+test('inline formulas preserve English offsets and remain barriers through native selection and section folding', async ({ page }) => {
+  const prose = 'A judicious reading of [formula] preserves subtle evidence beside [formula] today.';
+  await setup(page, { config: { ...DEFAULT_CONFIG, wikipediaEnabled: true }, beforeInject: page => page.evaluate(() => {
+    const paragraph = document.querySelector('#wiki-a');
+    for (const node of document.querySelectorAll('.mw-parser-output p,.mw-parser-output li')) {
+      if (node !== paragraph) node.hidden = true;
+    }
+    paragraph.innerHTML = 'A judicious reading of <span id="inline-formula" class="mwe-math-element"><math><mi>x</mi><annotation encoding="application/x-tex">secretTeX</annotation></math></span> preserves subtle evidence beside <span class="mwe-math-element"><img alt="hiddenFormula" width="12" height="12"></span> today.';
+    const section = paragraph.closest('section');
+    section.setAttribute('aria-labelledby', 'Formula_heading');
+    const heading = document.createElement('div');
+    heading.className = 'mw-heading mw-heading2';
+    heading.innerHTML = '<h2 id="Formula_heading"><button aria-expanded="true">Formula evidence</button></h2>';
+    const content = document.createElement('div'); content.className = 'mw-collapsible-content';
+    paragraph.before(heading); content.append(paragraph); heading.after(content);
+    heading.querySelector('button').onclick = event => {
+      content.hidden = !content.hidden;
+      event.currentTarget.setAttribute('aria-expanded', String(!content.hidden));
+    };
+    const block = document.createElement('p'); block.id = 'block-formula';
+    block.innerHTML = 'BlockExcluded <math display="block"><mi>z</mi></math> remains excluded.';
+    content.append(block);
+  }) });
+  await advance(page, 10_000);
+  expect(await requestCount(page)).toBe(0);
+  await lookup(page, 'judicious');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  await close(page); await advance(page);
+  await lookup(page, 'subtle');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect((await requests(page)).map(call => call.input)).toEqual([
+    expect.objectContaining({ term: 'judicious', tweet: prose, start: prose.indexOf('judicious'), end: prose.indexOf('judicious') + 9 }),
+    expect.objectContaining({ term: 'subtle', tweet: prose, start: prose.indexOf('subtle'), end: prose.indexOf('subtle') + 6 })
+  ]);
+  await dialog(page).getByRole('button', { name: '收藏这个用法', exact: true }).tap(); await advance(page);
+  expect(await page.evaluate(() => window.__gm.store()['xenglish.saved.v1'].entries[0])).toMatchObject({ term: 'subtle', context: prose, start: prose.indexOf('subtle'), end: prose.indexOf('subtle') + 6 });
+  await close(page); await advance(page);
+  for (const [selector, term] of [['#inline-formula', 'x'], ['#wiki-a', 'reading of xsecretTeX preserves'], ['#wiki-a', 'beside  today'], ['#block-formula', 'BlockExcluded']]) {
+    await selectText(page, term, { selector });
+    await expect(page.getByRole('button', { name: /^查询选中的 / })).toHaveCount(0);
+  }
+  await page.evaluate(() => { getSelection().removeAllRanges(); document.dispatchEvent(new Event('selectionchange')); });
+  await launcher(page).tap(); await advance(page);
+  await dialog(page).getByRole('button', { name: '读长句', exact: true }).tap(); await advance(page);
+  await pickWord(page, 'judicious').tap(); await advance(page);
+  await expect(dialog(page)).toContainText('这句包含公式、网址、代码或页面控件');
+  expect(await requestCount(page)).toBe(2);
+  // Trigger the site's native collapse handler independently of popup placement.
+  await page.locator('#Formula_heading button').evaluate(node => node.click()); await advance(page, 600);
+  await expect(dialog(page).getByRole('heading', { name: '读长句', exact: true })).toBeVisible();
+  await expect(dialog(page)).not.toContainText('这句包含公式、网址、代码或页面控件');
+  await expect(pickWord(page, 'judicious')).toHaveCount(0);
+  await page.locator('#Formula_heading button').evaluate(node => node.click()); await advance(page, 600);
+  await pickWord(page, 'judicious').tap(); await advance(page);
+  await expect(dialog(page)).toContainText('这句包含公式、网址、代码或页面控件');
+  expect(await requestCount(page)).toBe(2);
+});
+
 test('citations remain navigation targets in picking and do not become vocabulary', async ({ page }) => {
   await setup(page, { beforeInject: observeLinks });
   await launcher(page).tap(); await advance(page);
