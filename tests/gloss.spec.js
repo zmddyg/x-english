@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { DEFINITION, EXAMPLE, mount, dialog, selectText, requests, requestCount, close } = require('./helpers');
 
-const glossWord = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的简短中文提示`, exact: true });
+const glossWord = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的词义提示`, exact: true });
 const help = page => dialog(page).locator('.gloss-help');
 const response = chinese => ({ certainty: 'clear', chinese });
 async function open(page, term = 'apology') {
@@ -15,8 +15,9 @@ async function ready(page) {
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
 }
 
-test('definition words are quiet inline targets and only a deliberate tap requests one Chinese aid', async ({ page }) => {
-  await mount(page, { responses: { gloss: response('真诚的；发自内心的') } });
+test('definition words show English first and Chinese disclosure adds no requests', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await mount(page, { responses: { gloss: { ...response('真诚的；发自内心的'), definition: 'honest and genuinely felt' } } });
   await open(page);
   await ready(page);
   await expect(help(page)).toBeHidden();
@@ -28,7 +29,23 @@ test('definition words are quiet inline targets and only a deliberate tap reques
   });
   expect(styles).toMatchObject({ font: styles.parentFont, line: styles.parentLine, background: 'rgba(0, 0, 0, 0)', border: '0px', decoration: 'none', display: 'inline' });
   await glossWord(page, 'Sincere').tap();
-  await expect(help(page)).toContainText('真诚的；发自内心的');
+  await expect(help(page).locator('.gloss-help-meaning')).toHaveText('Sincere · honest and genuinely felt');
+  await expect(help(page).locator('.gloss-help-meaning')).toHaveAttribute('lang', 'en');
+  const chinese = help(page).locator('.gloss-help-chinese');
+  await expect(chinese).toBeHidden();
+  const toggleBox = await help(page).locator('.gloss-chinese-toggle').boundingBox();
+  expect(toggleBox.height).toBeGreaterThanOrEqual(44);
+  const aidBox = await help(page).boundingBox();
+  expect(aidBox.x).toBeGreaterThanOrEqual(0);
+  expect(aidBox.x + aidBox.width).toBeLessThanOrEqual(320);
+  const calls = await requestCount(page);
+  await help(page).getByRole('button', { name: '查看 Sincere 的中文提示', exact: true }).tap();
+  await expect(chinese).toBeVisible();
+  await expect(chinese).toHaveText('真诚的；发自内心的');
+  await expect(chinese).toHaveAttribute('lang', 'zh-CN');
+  await help(page).getByRole('button', { name: '收起 Sincere 的中文提示', exact: true }).tap();
+  await expect(chinese).toBeHidden();
+  expect(await requestCount(page)).toBe(calls);
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
   await ready(page);
   await expect(help(page).locator('.gloss-word')).toHaveCount(0);
@@ -170,4 +187,20 @@ test('repeated definition words pass exact occurrence offsets and malformed Engl
   expect(call.end).toBe(call.start + 'regret'.length);
   expect(call.occurrence.before).toBe('To regret a remark without the deep ');
   await expect(help(page).getByRole('button', { name: '重试', exact: true })).toBeVisible();
+});
+
+
+test('Chinese-only cached aids stay immediately usable without an English upgrade request', async ({ page }) => {
+  await mount(page, { responses: { gloss: response('真诚的') } });
+  await open(page);
+  await ready(page);
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page).locator('.gloss-help-meaning')).toHaveText('Sincere · 真诚的');
+  await expect(help(page).locator('.gloss-help-meaning')).toHaveAttribute('lang', 'zh-CN');
+  await expect(help(page)).toContainText('此条仅有中文提示');
+  await expect(help(page).locator('.gloss-chinese-toggle')).toHaveCount(0);
+  await help(page).getByRole('button', { name: '收起词内提示', exact: true }).tap();
+  await glossWord(page, 'Sincere').tap();
+  await expect(help(page).locator('.gloss-help-meaning')).toHaveText('Sincere · 真诚的');
+  expect(await requestCount(page)).toBe(2);
 });

@@ -223,7 +223,7 @@ test('an expired waiting example stops showing loading while another inline look
   await respond(page, 0); await tick(page);
   await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap(); await tick(page);
   await reject(page, 1, failure('1305', { after: '29' })); await tick(page);
-  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap(); await tick(page);
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap(); await tick(page);
   expect((await requests(page)).map(request => request.input.task)).toEqual(['define', 'example', 'gloss']);
   await tick(page, 31000);
   await expect(dialog(page).getByRole('alert')).toContainText('1305');

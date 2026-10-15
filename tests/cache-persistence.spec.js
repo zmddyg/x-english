@@ -7,7 +7,7 @@ const {
 const CACHE_KEY = 'xenglish.cache.v1';
 const REVISION = 'v0.11';
 const store = page => page.evaluate(key => window.__gm.store()[key], CACHE_KEY);
-const glossWord = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的简短中文提示`, exact: true });
+const glossWord = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的词义提示`, exact: true });
 async function lookup(page, term = 'contrition', options = {}) {
   await selectText(page, term, options);
   await page.getByRole('button', { name: `查询选中的 ${term}`, exact: true }).tap();

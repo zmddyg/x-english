@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.23.1
+// @version      0.24.0-beta.1
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.23.1';
+  const VERSION = '0.24.0-beta.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -1602,9 +1602,13 @@
     .gloss-word:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
     .gloss-help { display: flex; align-items: flex-start; gap: 6px; border-top: 1px solid var(--separator); margin-top: 7px; padding-top: 6px; }
     .gloss-help-text { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; padding: 5px 0; }
+    .gloss-help-meaning, .gloss-help-chinese { margin: 0; }
+    .gloss-help-note { display: block; margin-top: 4px; font-size: 12px; }
+    .gloss-chinese-toggle { appearance: none; -webkit-appearance: none; display: block; min-height: 44px; min-width: 44px; padding: 6px 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; touch-action: manipulation; }
+    .gloss-chinese-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .gloss-help-term { color: var(--ink); font-weight: 600; }
-    .gloss-dismiss, .gloss-retry { appearance: none; -webkit-appearance: none; flex: none; font: inherit; color: var(--muted); border: 0; border-radius: 6px; background: transparent; min-height: 32px; padding: 5px; cursor: pointer; touch-action: manipulation; }
-    .gloss-dismiss { min-width: 32px; font-size: 19px; line-height: 1; }
+    .gloss-dismiss, .gloss-retry { appearance: none; -webkit-appearance: none; flex: none; font: inherit; color: var(--muted); border: 0; border-radius: 6px; background: transparent; min-height: 44px; padding: 5px; cursor: pointer; touch-action: manipulation; }
+    .gloss-dismiss { min-width: 44px; font-size: 19px; line-height: 1; }
     .gloss-retry { color: var(--accent); font-size: 12px; }
     .word-mode .gloss-bookmark { appearance: none; -webkit-appearance: none; display: grid; place-items: center; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; border-radius: 10px; color: var(--muted); touch-action: manipulation; }
     .word-mode .gloss-bookmark[aria-pressed="true"] { color: var(--accent); }
@@ -1787,7 +1791,7 @@
     .saved-row-main strong { flex: 1; min-width: 0; font-size: 21px; font-weight: 650; letter-spacing: -.025em; line-height: 1.3; overflow-wrap: anywhere; }
     .saved-row-site { flex: none; color: var(--muted); font-size: 11px; line-height: 1.5; }
     .saved-row-chevron { flex: 0 0 6px; width: 6px; height: 6px; margin-right: 3px; border-right: 1.5px solid var(--muted); border-top: 1.5px solid var(--muted); transform: rotate(45deg) translateY(-2px); opacity: .6; }
-    .saved-row-meaning { display: block; font-size: 14px; line-height: 1.6; margin-top: 5px; overflow-wrap: anywhere; }
+    .saved-row-meaning { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.6; margin-top: 5px; overflow-wrap: anywhere; }
     .saved-word-metadata { margin-top: 5px; }
     .saved-word-metadata .word-metadata { margin: 0; gap: 6px; font-size: 12px; }
     .saved-word-metadata .word-pos { padding: 0; font-size: 10px; }
@@ -1826,6 +1830,7 @@
     .saved-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .saved-actions > .button { flex: 1 1 auto; color: var(--accent); font-weight: 500; }
     .saved-detail-actions { border-top: 1px solid var(--separator); padding-top: 8px; }
+    .saved-recall-navigation > .button { min-height: 44px; }
     .saved-detail-actions .saved-remove { color: var(--muted); }
     .saved-detail-actions .saved-remove:active { color: var(--error); }
     .saved-source { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 10px 0 0; color: var(--accent); font-size: 12px; line-height: 1.6; text-decoration: none; overflow-wrap: anywhere; }
@@ -3026,6 +3031,13 @@
 
   let savedLibraryState = { search: '', filter: 'all', recall: false, limit: 50, scrollTop: 0 };
 
+  function savedMatches(record, state) {
+    const query = state.search.trim().toLocaleLowerCase();
+    return (state.filter === 'all' || record.mastered === (state.filter === 'mastered')) &&
+      (!query || [record.term, record.lemma || '', record.definition.chinese, record.definition.definition, record.context, record.note]
+        .some(text => text.toLocaleLowerCase().includes(query)));
+  }
+
   function savedContext(record, snippet = false) {
     const paragraph = el('p', snippet ? 'saved-context saved-context-snippet' : 'saved-context');
     paragraph.lang = 'en';
@@ -3178,10 +3190,7 @@
     function render({ animate = false } = {}) {
       if (!current()) return;
       const all = savedEntries().sort((a, b) => b.createdAt - a.createdAt);
-      const query = state.search.trim().toLocaleLowerCase();
-      const matching = all.filter(record => (state.filter === 'all' || record.mastered === (state.filter === 'mastered')) &&
-        (!query || [record.term, record.lemma || '', record.definition.chinese, record.definition.definition, record.context, record.note]
-          .some(text => text.toLocaleLowerCase().includes(query))));
+      const matching = all.filter(record => savedMatches(record, state));
       summary.textContent = '共 ' + all.length + ' 个用法' +
         (matching.length !== all.length ? ' · 找到 ' + matching.length + ' 个' : '');
       modeHint.textContent = state.recall ? '先看原句回想，再点开释义。' : '保存原语境，回看不消耗额度。';
@@ -3200,7 +3209,9 @@
         const openRecord = button('', () => {
           state.scrollTop = body.scrollTop;
           state.focusId = record.id;
-          void showSavedDetail(record.id, state);
+          void showSavedDetail(record.id, state, state.recall ? {
+            ids: matching.map(item => item.id), search: state.search, filter: state.filter,
+          } : null);
         }, 'saved-row-main');
         openRecord.setAttribute('aria-label', '查看收藏 ' + record.term);
         const head = el('span', 'saved-row-head');
@@ -3215,8 +3226,8 @@
         const metadataSlot = el('div', 'saved-row-metadata-slot');
         openRecord.append(metadataSlot);
         visibleReadings.push({ record, slot: metadataSlot, termNode: term, originalForm });
-        if (!state.recall && record.definition.certainty !== 'unknown') {
-          const meaning = el('span', 'saved-row-meaning', record.definition.chinese); meaning.lang = 'zh-CN';
+        if (!state.recall && record.definition.certainty !== 'unknown' && record.definition.definition) {
+          const meaning = el('span', 'saved-row-meaning', record.definition.definition); meaning.lang = 'en';
           openRecord.append(meaning);
         }
         const meta = el('span', 'saved-row-meta');
@@ -3347,7 +3358,7 @@
     returnTarget?.focus({ preventScroll: true });
   }
 
-  async function showSavedDetail(id, state = savedLibraryState) {
+  async function showSavedDetail(id, state = savedLibraryState, recall = null) {
     cancelRequest();
     currentView = 'saved-detail';
     selected = null;
@@ -3439,14 +3450,12 @@
       const definition = el('p', 'entry-definition', result.definition); definition.lang = 'en';
       answer.append(definition);
     }
-    const chinese = el('p', 'gloss-meaning', result.chinese); chinese.lang = 'zh-CN';
-    answer.append(chinese);
-    if (result.chineseNote) answer.append(el('p', 'gloss-note', result.chineseNote));
+    if (result.chinese || result.chineseNote) answer.append(foldedChinese(result.chinese, '查看中文', '收起中文', { note: result.chineseNote }));
     if (savedCertainty(record)) answer.append(el('p', 'hint', result.certainty === 'unknown' ? '这条收藏保留原语境，词义仍待确认。' : '这是当时按语境作出的推测。'));
     if (record.example) {
       const example = el('div', 'example');
       const text = el('p', 'example-text', record.example.example); text.lang = 'en';
-      example.append(el('p', 'source-label', '换个语境'), text, el('p', 'gloss', record.example.chinese));
+      example.append(el('p', 'source-label', '换个语境'), text, foldedChinese(record.example.chinese, '查看例句中文', '收起例句中文'));
       answer.append(example);
     }
     answer.hidden = state.recall;
@@ -3459,7 +3468,9 @@
     }, 'button quiet saved-reveal');
     revealAnswer.setAttribute('aria-expanded', String(!state.recall));
     if (!state.recall) revealAnswer.hidden = true;
-    answerGroup.append(revealAnswer, answer);
+    const answerControls = el('div', 'saved-actions saved-recall-navigation');
+    answerControls.append(revealAnswer);
+    answerGroup.append(state.recall ? answerControls : revealAnswer, answer);
     detail.append(answerGroup);
     const notes = el('section', 'saved-notes');
     // Notes may themselves contain a translation. Keep them behind the same
@@ -3469,6 +3480,7 @@
     const note = el('textarea', 'saved-note');
     note.setAttribute('aria-label', '我的笔记'); note.maxLength = 500;
     note.placeholder = '记下这个用法与你已有词汇的区别…'; note.value = record.note;
+    let syncNextLabel = () => {};
     noteField.append(note);
     const actions = el('div', 'saved-actions saved-detail-actions');
     const saveNote = button('保存笔记', async () => {
@@ -3477,7 +3489,7 @@
       try {
         const updated = await savedUpdate(id, { note: text });
         if (!updated) throw new Error('这条收藏已被移除，笔记没有另存为新词条。');
-        if (current()) { record = updated; report('笔记已保存。'); }
+        if (current()) { record = updated; syncNextLabel(); report('笔记已保存。'); }
       } catch (error) { report(error.message || '笔记未能保存，请稍后重试。', true); }
       finally { if (current()) { saveNote.disabled = false; setBusy(saveNote, false); } }
     }, 'button quiet saved-note-save');
@@ -3520,6 +3532,40 @@
     notes.append(noteField, saveNote);
     actions.append(mastered, remove);
     detail.append(notes, actions, feedback);
+    if (state.recall && recall) {
+      const nextActions = answerControls;
+      const next = button('下一条', async () => {
+        next.disabled = true; note.disabled = true; setBusy(next, true);
+        try {
+          if (note.value !== record.note) {
+            const updated = await savedUpdate(id, { note: note.value });
+            if (!updated) throw new Error('这条收藏已被移除，笔记未能保存；请先保留笔记再返回收藏。');
+            record = updated;
+          }
+          await savedRefresh();
+          if (!current()) return;
+          const records = new Map(savedEntries().map(item => [item.id, item]));
+          const nextId = recall.ids.slice(recall.ids.indexOf(id) + 1).find(candidate => {
+            const item = records.get(candidate);
+            return item && savedMatches(item, recall);
+          });
+          if (nextId) {
+            state.focusId = nextId;
+            await showSavedDetail(nextId, state, recall);
+          } else {
+            next.hidden = true;
+            const finished = el('p', 'hint', '这一轮已看完。');
+            const back = button('本轮结束，返回收藏', () => { void showSavedLibrary(state); }, 'button quiet');
+            nextActions.append(finished, back);
+            report('这一轮已看完，可返回收藏。');
+          }
+        } catch (error) { report(error.message || '笔记未能保存，已停留在当前收藏。', true); }
+        finally { if (current()) { next.disabled = false; note.disabled = false; setBusy(next, false); syncNextLabel(); } }
+      }, 'button quiet');
+      syncNextLabel = () => { next.textContent = note.value !== record.note ? '保存笔记并继续' : '下一条'; };
+      note.addEventListener('input', syncNextLabel);
+      nextActions.append(next);
+    }
     body.replaceChildren(detail);
     body.inert = false; body.removeAttribute('aria-busy'); body.scrollTop = 0;
     presentPanel();
@@ -4912,7 +4958,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
 
   function createGlossHelp(turn, source, parentTerm) {
     // One shared aid belongs to the current main word. It can never open another
-    // word card: its Chinese output is plain text, without lookup targets.
+    // word card: both languages are plain text, without lookup targets.
     const host = el('div', 'gloss-help');
     host.hidden = true;
     let sequence = 0;
@@ -4937,7 +4983,29 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         const text = el('div', 'gloss-help-text');
         text.setAttribute('role', 'status');
         text.setAttribute('aria-live', 'polite');
-        text.append(el('strong', 'gloss-help-term', term + ' · '), document.createTextNode(message));
+        const label = el('strong', 'gloss-help-term', term + ' · '); label.lang = 'en';
+        const english = result?.certainty !== 'unknown' && result?.definition;
+        const meaning = el('p', 'gloss-help-meaning');
+        meaning.lang = english ? 'en' : 'zh-CN';
+        meaning.append(label, document.createTextNode(english || message));
+        text.append(meaning);
+        if (english) {
+          const chinese = el('p', 'gloss-help-chinese', result.chinese); chinese.lang = 'zh-CN'; chinese.hidden = true;
+          const toggle = button('中文', () => {
+            chinese.hidden = !chinese.hidden;
+            toggle.textContent = chinese.hidden ? '中文' : '收起中文';
+            toggle.setAttribute('aria-expanded', String(!chinese.hidden));
+            toggle.setAttribute('aria-label', `${chinese.hidden ? '查看' : '收起'} ${term} 的中文提示`);
+            positionWordPopup();
+          }, 'gloss-chinese-toggle');
+          toggle.lang = 'zh-CN'; toggle.setAttribute('aria-expanded', 'false');
+          toggle.setAttribute('aria-label', `查看 ${term} 的中文提示`);
+          text.append(toggle, chinese);
+        }
+        if (result?.certainty === 'tentative' || (result && !english && result.certainty !== 'unknown')) {
+          const note = el('span', 'gloss-help-note', [result.certainty === 'tentative' ? '仅按这句话推测' : '', !english ? '此条仅有中文提示' : ''].filter(Boolean).join(' · '));
+          note.lang = 'zh-CN'; text.append(note);
+        }
         const dismiss = button('×', clear, 'gloss-dismiss');
         dismiss.setAttribute('aria-label', '收起词内提示');
         const fromHeight = host.offsetHeight;
@@ -5057,7 +5125,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         paragraph.append(document.createTextNode(context.slice(cursor, match.index)));
         const term = match[0];
         const word = button(term, () => { void lookup(context, term, match.index, word, origin); }, 'gloss-word');
-        word.setAttribute('aria-label', `查看 ${term} 的简短中文提示`);
+        word.setAttribute('aria-label', `查看 ${term} 的词义提示`);
         word.setAttribute('aria-pressed', 'false');
         paragraph.append(word);
         cursor = match.index + term.length;

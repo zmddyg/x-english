@@ -127,7 +127,7 @@ test('example failover retains the current definition and subsequent inline glos
   await respond(page, 2, EXAMPLE); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await expect(dialog(page).locator('.example-text')).toHaveText(EXAMPLE.example);
-  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap(); await tick(page);
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap(); await tick(page);
   expect((await requests(page))[3].url).toBe(GROQ_ENDPOINT);
   expect((await requests(page))[3].input.task).toBe('gloss');
   await respond(page, 3, { certainty: 'clear', chinese: '真诚的' }); await tick(page);

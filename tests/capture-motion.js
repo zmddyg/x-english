@@ -100,7 +100,7 @@ async function captureOpeningMotion(browser, renderer) {
   await page.evaluate(() => window.__gm.respond(1));
   await expect(dialog(page).getByText(EXAMPLE.example, { exact: true })).toBeVisible();
   await at(16100);
-  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap();
   await at(16600);
   await page.evaluate(() => window.__gm.respond(2));
   await expect(dialog(page).locator('.gloss-help')).toContainText('真诚的；发自内心的');

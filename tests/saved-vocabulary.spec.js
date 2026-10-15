@@ -272,6 +272,7 @@ test('saved snapshots remain readable after cache expiry and refresh without con
   await library(page);
   await detail(page);
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
   await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeVisible();
   expect((await saved(page)).entries[0]).toEqual(first);
   expect(await requestCount(page)).toBe(0);
@@ -299,6 +300,7 @@ test('the control-page collection entry works with no configured AI service', as
   await dialog(page).getByRole('button', { name: '查看收藏', exact: true }).tap();
   await expect(dialog(page).getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
   await detail(page);
+  await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
   await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(0);
 });
@@ -463,7 +465,76 @@ test('recall mode preserves the original context but conceals meanings until del
   await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeHidden();
   await dialog(page).getByRole('button', { name: '显示释义', exact: true }).tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeHidden();
+  await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
   await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('saved browsing keeps English visible and reveals each Chinese aid deliberately', async ({ page }) => {
+  const legacy = entry({ id: 'legacy-gloss', term: 'legacy', context: 'A legacy use.', start: 2,
+    source: { ...entry().source, kind: 'definition', parentTerm: 'contrition' },
+    definition: { ...entry().definition, definition: '', chinese: '保留的旧释义' } });
+  await mountSaved(page, [entry({ example: EXAMPLE }), legacy]);
+  await library(page);
+  await expect(dialog(page).locator('.saved-row-meaning')).toHaveText(DEFINITION.definition);
+  await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toHaveCount(0);
+  await detail(page);
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(EXAMPLE.example, { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeHidden();
+  await expect(dialog(page).getByText(EXAMPLE.chinese, { exact: true })).toBeHidden();
+  await dialog(page).getByRole('button', { name: '查看例句中文', exact: true }).tap();
+  await expect(dialog(page).getByText(EXAMPLE.chinese, { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeHidden();
+  await dialog(page).getByRole('button', { name: '返回收藏', exact: true }).tap();
+  await expect(row(page, 'legacy').locator('.saved-row-meaning')).toHaveCount(0);
+  await expect(row(page, 'legacy').locator('.saved-context')).toContainText(legacy.context);
+  await detail(page, 'legacy');
+  await expect(dialog(page).getByText(legacy.definition.chinese, { exact: true })).toBeHidden();
+  await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
+  await expect(dialog(page).getByText(legacy.definition.chinese, { exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('continuous recall saves notes before advancing, stays on write failure, and ends beyond the first page', async ({ page }) => {
+  const entries = Array.from({ length: 53 }, (_, index) => entry({
+    id: `recall-${index}`, term: `word${index}`, context: `Use word${index} here.`, start: 4,
+    createdAt: 100000 - index, updatedAt: 100000 - index,
+  }));
+  await mountSaved(page, entries, { beforeInject: async currentPage => {
+    await currentPage.evaluate(key => {
+      const write = window.GM.setValue;
+      window.__allowRecallWrite = false;
+      window.GM.setValue = (name, value) => name === key && !window.__allowRecallWrite
+        ? Promise.reject(new Error('mock failure')) : write(name, value);
+    }, SAVED_KEY);
+  } });
+  await library(page);
+  await dialog(page).getByLabel('收藏状态', { exact: true }).selectOption('learning');
+  await dialog(page).getByRole('button', { name: '回想模式', exact: true }).tap();
+  await detail(page, 'word49');
+  await dialog(page).getByRole('button', { name: '显示释义', exact: true }).tap();
+  await dialog(page).getByLabel('我的笔记', { exact: true }).fill('Keep this distinction.');
+  await dialog(page).getByRole('button', { name: '保存笔记并继续', exact: true }).tap();
+  await expect(dialog(page).getByRole('alert')).toBeVisible();
+  await expect(dialog(page).getByRole('heading', { name: 'word49', exact: true })).toBeVisible();
+  await expect(dialog(page).getByLabel('我的笔记', { exact: true })).toHaveValue('Keep this distinction.');
+  await page.evaluate(async key => {
+    window.__allowRecallWrite = true;
+    const store = window.__gm.store()[key];
+    store.entries = store.entries.filter(item => item.id !== 'recall-50');
+    store.entries.find(item => item.id === 'recall-51').mastered = true;
+    await window.GM.setValue(key, store);
+  }, SAVED_KEY);
+  await dialog(page).getByRole('button', { name: '保存笔记并继续', exact: true }).tap();
+  await expect(dialog(page).getByRole('heading', { name: 'word52', exact: true })).toBeVisible();
+  expect((await saved(page)).entries.find(item => item.id === 'recall-49').note).toBe('Keep this distinction.');
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeHidden();
+  await dialog(page).getByRole('button', { name: '下一条', exact: true }).tap();
+  await expect(dialog(page).getByText('这一轮已看完。', { exact: true })).toBeVisible();
+  await dialog(page).getByRole('button', { name: '本轮结束，返回收藏', exact: true }).tap();
+  await expect(dialog(page).getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(0);
 });
 

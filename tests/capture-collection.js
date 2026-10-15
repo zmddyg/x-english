@@ -128,7 +128,7 @@ async function capture(page, variant, scene) {
         await button(page, '收藏这个用法').tap();
         await button(page, '取消收藏这个用法').waitFor();
         await capture(page, variant, 'word-saved');
-        await button(page, '查看 Sincere 的简短中文提示').tap();
+        await button(page, '查看 Sincere 的词义提示').tap();
         await button(page, '收藏词内查询的 Sincere').waitFor();
         await capture(page, variant, 'word-gloss');
         await button(page, '收藏词内查询的 Sincere').tap();
@@ -189,7 +189,7 @@ async function capture(page, variant, scene) {
     await pause(1100);
     await button(page, '查看中文').tap();
     await pause(1000);
-    await button(page, '查看 Sincere 的简短中文提示').tap();
+    await button(page, '查看 Sincere 的词义提示').tap();
     await button(page, '收藏词内查询的 Sincere').waitFor();
     await pause(800);
     await button(page, '收藏词内查询的 Sincere').tap();

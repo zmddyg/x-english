@@ -82,6 +82,14 @@ requiring a backend or build step just to install it.
   semantic merging. Saving, searching, notes, manual mastered status, recall,
   export and import must make no AI or catalog requests. Preserve uncertainty
   labels; manual mastered status is not a model assessment of vocabulary level.
+- From 0.24.0-beta.1, show already available English glosses first, with Chinese
+  on demand; keep Chinese-only legacy results usable without a new request.
+  Collection browsing also leads with English, folding the meaning/example
+  translations separately. Continuous manual recall follows a snapshot of all
+  matching IDs and criteria, skipping removed or newly nonmatching records.
+  Reset answers per entry; never infer mastery or add scheduling. Dirty notes
+  require an explicitly labelled save-and-continue action, and a failed write
+  must keep the current entry and input. These local paths start no requests.
 - From 0.23.0, a word looked up inside an AI definition or example can also be
   bookmarked directly from the one-line gloss. Save its exact selected sentence
   and offsets, original page provenance, generated source kind and parent term.
@@ -136,13 +144,15 @@ requiring a backend or build step just to install it.
 
 ## Validation and delivery
 
-For the user-directed 0.23.1 UX hotfix, run `npm run check`, `git diff --check`
-and only focused existing scenarios needed to verify entry routing, cancelled
-gesture clicks, configuration feedback and returning from settings. Do not run
-the blanket UI/full suites or capture matrices for this patch, or add artificial
-tests to increase counts. Report observed behavior and remaining iPhone limits;
-test counts do not establish quality. This patch-specific scope takes precedence
-over the general suite guidance below.
+The user explicitly requests only necessary validation. Run `npm run check`,
+`git diff --check` and the smallest meaningful scenarios for the changed paths.
+For this English-first preview, those paths are gloss disclosure and legacy
+reuse, exact-context gloss saving, collection translations, and continuous recall
+including write failure. Do not run blanket UI/full suites or capture matrices
+by default, or add artificial tests to increase counts. Broaden only when an
+unresolved issue warrants it. This scope takes precedence over general command
+examples below. Describe observed behavior and actual iPhone limits instead of
+using test counts as evidence of quality.
 
 Install engines once: `npx playwright install --with-deps webkit chromium`.
 
