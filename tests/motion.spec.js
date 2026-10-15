@@ -274,7 +274,7 @@ test('reduced motion keeps controls, lookup and expandable aids usable with no a
   await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeVisible();
   await dialog(page).getByRole('button', { name: '收起中文', exact: true }).tap();
   await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeHidden();
-  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap();
   await expect(dialog(page).locator('.gloss-help')).toContainText('真诚的');
   await dialog(page).getByRole('button', { name: '收起词内提示', exact: true }).tap();
   await expect(dialog(page).locator('.gloss-help')).toBeHidden();
@@ -335,7 +335,7 @@ test('translations, examples and one-level word aids animate both expansion and 
   expect((await motionsOfKind(page, 'expand')).length).toBeGreaterThan(expanded);
   await dialog(page).getByRole('button', { name: '收起例句中文', exact: true }).tap();
   await expect(dialog(page).getByText(EXAMPLE.chinese, { exact: true })).toBeHidden();
-  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap();
   await expect(dialog(page).locator('.gloss-help')).toContainText('真诚的');
   await settleMotion(page);
   collapsed = (await motionsOfKind(page, 'collapse')).length;
@@ -506,13 +506,13 @@ test('reusing a collapsing word-aid slot cancels its old clear callback and igno
   await expect.poll(() => requestCount(page)).toBe(1);
   await page.evaluate(() => window.__gm.respond(0));
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap();
   await expect.poll(() => requestCount(page)).toBe(2);
   await settleMotion(page);
   await holdMotion(page);
   await activate(dialog(page).getByRole('button', { name: '收起词内提示', exact: true }));
   expect((await motionsOfKind(page, 'collapse')).at(-1).state).toBe('paused');
-  await activate(dialog(page).getByRole('button', { name: '查看 regret 的简短中文提示', exact: true }));
+  await activate(dialog(page).getByRole('button', { name: '查看 regret 的词义提示', exact: true }));
   await expect(dialog(page).locator('.gloss-help')).toContainText('regret · 查询中');
   expect(await requestCount(page)).toBe(2);
   await page.evaluate(() => window.__gm.respond(1, { certainty: 'clear', chinese: '过时的回答' }));
@@ -527,8 +527,8 @@ test('reusing a collapsing word-aid slot cancels its old clear callback and igno
   await expect(help).toBeVisible();
   await expect(help).toContainText('regret · 悔意');
   await expect(help).not.toContainText('过时的回答');
-  await expect(dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await expect(dialog(page).getByRole('button', { name: '查看 regret 的简短中文提示', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(dialog(page).getByRole('button', { name: '查看 regret 的词义提示', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await help.evaluate(node => node.inert)).toBe(false);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   expect((await requests(page)).map(call => call.input.task)).toEqual(['define', 'gloss', 'gloss']);

@@ -165,7 +165,7 @@ test('examples and inline glosses use the same serial transport as definitions',
   await respond(page, 0);
   await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap();
   await advance(page);
-  await dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap();
   await advance(page);
   expect(await tasks(page)).toEqual(['define', 'example']);
   await respond(page, 1, EXAMPLE);
@@ -306,7 +306,7 @@ for (const task of ['example', 'gloss']) {
     await respond(page, 0);
     const start = task === 'example'
       ? dialog(page).getByRole('button', { name: '换个语境', exact: true })
-      : dialog(page).getByRole('button', { name: '查看 Sincere 的简短中文提示', exact: true });
+      : dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true });
     await start.tap();
     await advance(page);
     expect(await tasks(page)).toEqual(['define', task]);

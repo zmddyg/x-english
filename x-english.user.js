@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.23.1
+// @version      0.24.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.23.1';
+  const VERSION = '0.24.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -648,6 +648,7 @@
   let quickPicker = null;
   let settingsReturn = null;
   let wordReadingContext = null;
+  let siteViewportCache = null;
   // A reading session belongs to the open page, never its first paragraph or
   // tweet. Source identity still guards each lookup and selected phrase.
   let articleSession = null;
@@ -1277,6 +1278,11 @@
     }
     const cleanUrl = savedSourceUrl(source.url || (source.kind === 'article' ? location.origin + location.pathname : ''));
     const sourceTitle = typeof source.title === 'string' ? source.title : typeof source.heading === 'string' ? source.heading : document.title;
+    if (result.expression) {
+      const expression = glossExpression(result.expression, { context, term, start, end: start + term.length });
+      if (!expression) throw new Error('这条固定表达的位置无法确认，请重新点选。');
+      term = expression.term; start = expression.start;
+    }
     const unknown = result.certainty === 'unknown';
     // The learning context is the exact clicked definition/example sentence.
     // Legacy Chinese-only hints remain savable without an invented English
@@ -1317,7 +1323,7 @@
   }
 
   const USAGE_STORAGE_KEY = 'xenglish.usage.v1';
-  const USAGE_TASKS = ['automatic', 'manualSelect', 'define', 'example', 'gloss'];
+  const USAGE_TASKS = ['automatic', 'manualSelect', 'define', 'example', 'gloss', 'sentence'];
   const USAGE_TOKEN_FIELDS = ['input', 'output', 'total'];
   let usageLoaded = false;
   let usageStorageIssue = false;
@@ -1598,13 +1604,18 @@
     .word-phonetic { min-width: 0; overflow-wrap: anywhere; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
     .word-pos { padding: 2px 7px; border: 1px solid var(--group-border); border-radius: 7px; background: transparent; color: var(--accent); font-size: 11px; font-weight: 600; }
     .gloss-word { appearance: none; -webkit-appearance: none; display: inline; font: inherit; letter-spacing: inherit; line-height: inherit; color: inherit; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 3px; vertical-align: baseline; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .gloss-word.gloss-expression-active { background: var(--mark-selected); }
     .gloss-word[aria-pressed="true"] { background: var(--mark-selected); }
     .gloss-word:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
     .gloss-help { display: flex; align-items: flex-start; gap: 6px; border-top: 1px solid var(--separator); margin-top: 7px; padding-top: 6px; }
     .gloss-help-text { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; padding: 5px 0; }
+    .gloss-help-meaning, .gloss-help-chinese { margin: 0; }
+    .gloss-help-note { display: block; margin-top: 4px; font-size: 12px; }
+    .gloss-chinese-toggle { appearance: none; -webkit-appearance: none; display: block; min-height: 44px; min-width: 44px; padding: 6px 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; touch-action: manipulation; }
+    .gloss-chinese-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .gloss-help-term { color: var(--ink); font-weight: 600; }
-    .gloss-dismiss, .gloss-retry { appearance: none; -webkit-appearance: none; flex: none; font: inherit; color: var(--muted); border: 0; border-radius: 6px; background: transparent; min-height: 32px; padding: 5px; cursor: pointer; touch-action: manipulation; }
-    .gloss-dismiss { min-width: 32px; font-size: 19px; line-height: 1; }
+    .gloss-dismiss, .gloss-retry { appearance: none; -webkit-appearance: none; flex: none; font: inherit; color: var(--muted); border: 0; border-radius: 6px; background: transparent; min-height: 44px; padding: 5px; cursor: pointer; touch-action: manipulation; }
+    .gloss-dismiss { min-width: 44px; font-size: 19px; line-height: 1; }
     .gloss-retry { color: var(--accent); font-size: 12px; }
     .word-mode .gloss-bookmark { appearance: none; -webkit-appearance: none; display: grid; place-items: center; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; border-radius: 10px; color: var(--muted); touch-action: manipulation; }
     .word-mode .gloss-bookmark[aria-pressed="true"] { color: var(--accent); }
@@ -1634,7 +1645,7 @@
     textarea { min-height: 110px; resize: vertical; }
     .form-actions { margin-top: 22px; }
     .launcher, .article-menu { pointer-events: auto; position: fixed; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 2147483646; min-height: 48px; padding: 10px 16px; display: flex; gap: 8px; align-items: center; border-radius: 999px; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 600 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; box-shadow: 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 10%); cursor: pointer; touch-action: manipulation; }
-    .article-dock { position: fixed; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 2147483646; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 28px); pointer-events: none; }
+    .article-dock { position: fixed; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 76px + var(--site-reading-bottom-inset, 0px)); z-index: 2147483646; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 28px); pointer-events: none; }
     .article-dock[data-article] > .launcher { position: relative; left: auto; bottom: auto; min-width: 0; }
     .article-menu { appearance: none; -webkit-appearance: none; position: relative; left: auto; bottom: auto; flex: none; width: 48px; padding: 8px; justify-content: center; font-size: 24px; }
     .launcher-mark { font: 22px/1 Georgia, serif; }
@@ -1694,8 +1705,8 @@
     }
     .overlay.word-mode { position: absolute; inset: auto; top: 0; left: 0; width: 100%; height: 0; }
     .inline-mode .sheet {
-      position: absolute; pointer-events: auto; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
-      width: calc(100% - 24px); max-width: 360px; max-height: calc(100% - env(safe-area-inset-bottom, 0px) - 96px); transform: translateX(-50%);
+      position: absolute; pointer-events: auto; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px + var(--site-reading-bottom-inset, 0px));
+      width: calc(100% - 24px); max-width: 360px; max-height: calc(100% - env(safe-area-inset-bottom, 0px) - 96px - var(--site-reading-bottom-inset, 0px) - var(--site-reading-top-inset, 0px)); transform: translateX(-50%);
       border: 1px solid var(--line); border-radius: 22px; padding: 0; overflow: hidden; animation: none;
       box-shadow: 0 3px 8px rgb(35 28 50 / 4%), 0 12px 38px rgb(35 28 50 / 13%);
     }
@@ -1744,6 +1755,13 @@
     .word-mode .button:active { background: var(--action-well); }
     .word-mode .button:focus-visible, .word-mode summary:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
     .word-mode .gloss { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .word-mode .sentence-entry-action { min-height: 44px; margin-top: 2px; padding: 6px 0; border: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--accent); }
+    .sentence-tools { margin: 0 0 8px; gap: 4px; }
+    .word-mode .sentence-tools > .button { flex: 1; min-height: 44px; padding: 6px 8px; border: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--accent); }
+    .sentence-skeleton { margin: 6px 0 14px; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
+    .sentence-modifier { margin: 10px 0 0; }
+    .sentence-quote { margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+    .sentence-relation { margin: 3px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
     .word-mode .actions { gap: 20px; align-items: center; }
     /* Contents share the outer glass; only interactive states get a tint. */
     .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 8px; padding: 2px; border: 1px solid transparent; border-radius: 13px; background: transparent; }
@@ -1787,7 +1805,7 @@
     .saved-row-main strong { flex: 1; min-width: 0; font-size: 21px; font-weight: 650; letter-spacing: -.025em; line-height: 1.3; overflow-wrap: anywhere; }
     .saved-row-site { flex: none; color: var(--muted); font-size: 11px; line-height: 1.5; }
     .saved-row-chevron { flex: 0 0 6px; width: 6px; height: 6px; margin-right: 3px; border-right: 1.5px solid var(--muted); border-top: 1.5px solid var(--muted); transform: rotate(45deg) translateY(-2px); opacity: .6; }
-    .saved-row-meaning { display: block; font-size: 14px; line-height: 1.6; margin-top: 5px; overflow-wrap: anywhere; }
+    .saved-row-meaning { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.6; margin-top: 5px; overflow-wrap: anywhere; }
     .saved-word-metadata { margin-top: 5px; }
     .saved-word-metadata .word-metadata { margin: 0; gap: 6px; font-size: 12px; }
     .saved-word-metadata .word-pos { padding: 0; font-size: 10px; }
@@ -1826,6 +1844,7 @@
     .saved-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .saved-actions > .button { flex: 1 1 auto; color: var(--accent); font-weight: 500; }
     .saved-detail-actions { border-top: 1px solid var(--separator); padding-top: 8px; }
+    .saved-recall-navigation > .button { min-height: 44px; }
     .saved-detail-actions .saved-remove { color: var(--muted); }
     .saved-detail-actions .saved-remove:active { color: var(--error); }
     .saved-source { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 10px 0 0; color: var(--accent); font-size: 12px; line-height: 1.6; text-decoration: none; overflow-wrap: anywhere; }
@@ -2610,9 +2629,16 @@
   function positionWordPopup() {
     if (!isOpen || currentView !== 'word' || !wordAnchor) return;
     const viewport = window.visualViewport;
-    const view = { left: (viewport?.offsetLeft || 0) + 12, top: (viewport?.offsetTop || 0) + 12,
-      right: (viewport?.offsetLeft || 0) + (viewport?.width || innerWidth) - 12,
-      bottom: (viewport?.offsetTop || 0) + (viewport?.height || innerHeight) - 12 };
+    const edges = platform.id === 'x' ? { left: viewport?.offsetLeft || 0, top: viewport?.offsetTop || 0,
+      right: (viewport?.offsetLeft || 0) + (viewport?.width || innerWidth),
+      bottom: (viewport?.offsetTop || 0) + (viewport?.height || innerHeight) } : viewportBounds();
+    const view = { left: edges.left + 12, top: edges.top + 12, right: edges.right - 12, bottom: edges.bottom - 12 };
+    if (platform.id !== 'x') {
+      // Keep the card on the document plane while site chrome occludes its
+      // edges. Clipping also leaves the site's actual controls clickable.
+      const clip = `polygon(${edges.left + scrollX}px ${edges.top + scrollY}px, ${edges.right + scrollX}px ${edges.top + scrollY}px, ${edges.right + scrollX}px ${edges.bottom + scrollY}px, ${edges.left + scrollX}px ${edges.bottom + scrollY}px)`;
+      if (overlay.style.clipPath !== clip) overlay.style.clipPath = clip;
+    }
     const { tweet, item } = wordAnchor;
     let rect = null;
     if (tweet.node) {
@@ -3026,6 +3052,13 @@
 
   let savedLibraryState = { search: '', filter: 'all', recall: false, limit: 50, scrollTop: 0 };
 
+  function savedMatches(record, state) {
+    const query = state.search.trim().toLocaleLowerCase();
+    return (state.filter === 'all' || record.mastered === (state.filter === 'mastered')) &&
+      (!query || [record.term, record.lemma || '', record.definition.chinese, record.definition.definition, record.context, record.note]
+        .some(text => text.toLocaleLowerCase().includes(query)));
+  }
+
   function savedContext(record, snippet = false) {
     const paragraph = el('p', snippet ? 'saved-context saved-context-snippet' : 'saved-context');
     paragraph.lang = 'en';
@@ -3178,10 +3211,7 @@
     function render({ animate = false } = {}) {
       if (!current()) return;
       const all = savedEntries().sort((a, b) => b.createdAt - a.createdAt);
-      const query = state.search.trim().toLocaleLowerCase();
-      const matching = all.filter(record => (state.filter === 'all' || record.mastered === (state.filter === 'mastered')) &&
-        (!query || [record.term, record.lemma || '', record.definition.chinese, record.definition.definition, record.context, record.note]
-          .some(text => text.toLocaleLowerCase().includes(query))));
+      const matching = all.filter(record => savedMatches(record, state));
       summary.textContent = '共 ' + all.length + ' 个用法' +
         (matching.length !== all.length ? ' · 找到 ' + matching.length + ' 个' : '');
       modeHint.textContent = state.recall ? '先看原句回想，再点开释义。' : '保存原语境，回看不消耗额度。';
@@ -3200,7 +3230,9 @@
         const openRecord = button('', () => {
           state.scrollTop = body.scrollTop;
           state.focusId = record.id;
-          void showSavedDetail(record.id, state);
+          void showSavedDetail(record.id, state, state.recall ? {
+            ids: matching.map(item => item.id), search: state.search, filter: state.filter,
+          } : null);
         }, 'saved-row-main');
         openRecord.setAttribute('aria-label', '查看收藏 ' + record.term);
         const head = el('span', 'saved-row-head');
@@ -3215,8 +3247,8 @@
         const metadataSlot = el('div', 'saved-row-metadata-slot');
         openRecord.append(metadataSlot);
         visibleReadings.push({ record, slot: metadataSlot, termNode: term, originalForm });
-        if (!state.recall && record.definition.certainty !== 'unknown') {
-          const meaning = el('span', 'saved-row-meaning', record.definition.chinese); meaning.lang = 'zh-CN';
+        if (!state.recall && record.definition.certainty !== 'unknown' && record.definition.definition) {
+          const meaning = el('span', 'saved-row-meaning', record.definition.definition); meaning.lang = 'en';
           openRecord.append(meaning);
         }
         const meta = el('span', 'saved-row-meta');
@@ -3347,7 +3379,7 @@
     returnTarget?.focus({ preventScroll: true });
   }
 
-  async function showSavedDetail(id, state = savedLibraryState) {
+  async function showSavedDetail(id, state = savedLibraryState, recall = null) {
     cancelRequest();
     currentView = 'saved-detail';
     selected = null;
@@ -3439,14 +3471,12 @@
       const definition = el('p', 'entry-definition', result.definition); definition.lang = 'en';
       answer.append(definition);
     }
-    const chinese = el('p', 'gloss-meaning', result.chinese); chinese.lang = 'zh-CN';
-    answer.append(chinese);
-    if (result.chineseNote) answer.append(el('p', 'gloss-note', result.chineseNote));
+    if (result.chinese || result.chineseNote) answer.append(foldedChinese(result.chinese, '查看中文', '收起中文', { note: result.chineseNote }));
     if (savedCertainty(record)) answer.append(el('p', 'hint', result.certainty === 'unknown' ? '这条收藏保留原语境，词义仍待确认。' : '这是当时按语境作出的推测。'));
     if (record.example) {
       const example = el('div', 'example');
       const text = el('p', 'example-text', record.example.example); text.lang = 'en';
-      example.append(el('p', 'source-label', '换个语境'), text, el('p', 'gloss', record.example.chinese));
+      example.append(el('p', 'source-label', '换个语境'), text, foldedChinese(record.example.chinese, '查看例句中文', '收起例句中文'));
       answer.append(example);
     }
     answer.hidden = state.recall;
@@ -3459,7 +3489,9 @@
     }, 'button quiet saved-reveal');
     revealAnswer.setAttribute('aria-expanded', String(!state.recall));
     if (!state.recall) revealAnswer.hidden = true;
-    answerGroup.append(revealAnswer, answer);
+    const answerControls = el('div', 'saved-actions saved-recall-navigation');
+    answerControls.append(revealAnswer);
+    answerGroup.append(state.recall ? answerControls : revealAnswer, answer);
     detail.append(answerGroup);
     const notes = el('section', 'saved-notes');
     // Notes may themselves contain a translation. Keep them behind the same
@@ -3469,6 +3501,7 @@
     const note = el('textarea', 'saved-note');
     note.setAttribute('aria-label', '我的笔记'); note.maxLength = 500;
     note.placeholder = '记下这个用法与你已有词汇的区别…'; note.value = record.note;
+    let syncNextLabel = () => {};
     noteField.append(note);
     const actions = el('div', 'saved-actions saved-detail-actions');
     const saveNote = button('保存笔记', async () => {
@@ -3477,7 +3510,7 @@
       try {
         const updated = await savedUpdate(id, { note: text });
         if (!updated) throw new Error('这条收藏已被移除，笔记没有另存为新词条。');
-        if (current()) { record = updated; report('笔记已保存。'); }
+        if (current()) { record = updated; syncNextLabel(); report('笔记已保存。'); }
       } catch (error) { report(error.message || '笔记未能保存，请稍后重试。', true); }
       finally { if (current()) { saveNote.disabled = false; setBusy(saveNote, false); } }
     }, 'button quiet saved-note-save');
@@ -3520,6 +3553,40 @@
     notes.append(noteField, saveNote);
     actions.append(mastered, remove);
     detail.append(notes, actions, feedback);
+    if (state.recall && recall) {
+      const nextActions = answerControls;
+      const next = button('下一条', async () => {
+        next.disabled = true; note.disabled = true; setBusy(next, true);
+        try {
+          if (note.value !== record.note) {
+            const updated = await savedUpdate(id, { note: note.value });
+            if (!updated) throw new Error('这条收藏已被移除，笔记未能保存；请先保留笔记再返回收藏。');
+            record = updated;
+          }
+          await savedRefresh();
+          if (!current()) return;
+          const records = new Map(savedEntries().map(item => [item.id, item]));
+          const nextId = recall.ids.slice(recall.ids.indexOf(id) + 1).find(candidate => {
+            const item = records.get(candidate);
+            return item && savedMatches(item, recall);
+          });
+          if (nextId) {
+            state.focusId = nextId;
+            await showSavedDetail(nextId, state, recall);
+          } else {
+            next.hidden = true;
+            const finished = el('p', 'hint', '这一轮已看完。');
+            const back = button('本轮结束，返回收藏', () => { void showSavedLibrary(state); }, 'button quiet');
+            nextActions.append(finished, back);
+            report('这一轮已看完，可返回收藏。');
+          }
+        } catch (error) { report(error.message || '笔记未能保存，已停留在当前收藏。', true); }
+        finally { if (current()) { next.disabled = false; note.disabled = false; setBusy(next, false); syncNextLabel(); } }
+      }, 'button quiet');
+      syncNextLabel = () => { next.textContent = note.value !== record.note ? '保存笔记并继续' : '下一条'; };
+      note.addEventListener('input', syncNextLabel);
+      nextActions.append(next);
+    }
     body.replaceChildren(detail);
     body.inert = false; body.removeAttribute('aria-busy'); body.scrollTop = 0;
     presentPanel();
@@ -3552,7 +3619,7 @@
   function captureSettingsOrigin() {
     const page = readingPageId();
     if (currentView === 'word' && wordReadingContext) {
-      return { view: 'word', page, ...wordReadingContext,
+      return { view: wordReadingContext.type === 'sentence' ? 'sentence' : 'word', page, ...wordReadingContext,
         chineseExpanded: body.querySelector('.word-tools [aria-expanded="true"]') !== null,
         exampleChineseExpanded: body.querySelector('.example [aria-expanded="true"]') !== null,
         session: articleSession ? { ...articleSession } : null };
@@ -3572,7 +3639,10 @@
     if (origin.view === 'home') { showHome(); return; }
     const fresh = refreshSource(origin.tweet);
     if (!platformEnabled() || !fresh || fresh.node !== origin.tweet.node || fresh.text !== origin.tweet.text) { close(); return; }
-    if (origin.view === 'word') {
+    if (origin.view === 'sentence') {
+      articleSession = origin.session;
+      void showSentence(origin.tweet, origin.item, origin.point, origin);
+    } else if (origin.view === 'word') {
       articleSession = origin.session;
       void showWord(origin.tweet, origin.item, origin.point, origin);
     } else {
@@ -3918,9 +3988,59 @@
 Otherwise return {"certainty":"clear OR tentative","sense":"checked short English sense","definition":"precise natural adult English, usually <=25 words","chinese":"short context-specific lexical equivalent","chineseNote":"optional concrete usage/context note or empty","partOfSpeech":"category or empty","lemma":"dictionary headword for a single inflected noun/verb only, or empty"}.
 Write Chinese independently for the SAME sense, not a translation of the definition sentence. Prefer one equivalent, at most two close equivalents; usually 2–12 characters, <=32 when a precise short phrase is needed. Never force two characters, list unrelated senses or pad with abstract '一种...的概念'. chineseNote<=40 characters, only if needed to make the meaning clear; no repetition. Sense examples: 'paradigm changes' -> 范式, note 这里指研究所用的基本思路和方法。; 'a paradigm of excellence' -> 典范; 'sanction a proposal' -> 批准, 'economic sanctions' -> 制裁; 'take issue with' -> 对……提出异议.
 Do not generate phonetic transcriptions, IPA, pronunciation or respellings; these come from a separate dictionary. partOfSpeech: this use only; choose noun, verb, adjective, adverb, pronoun, preposition, conjunction, determiner, interjection, numeral, phrasal_verb, noun_phrase, verb_phrase, adjective_phrase, adverb_phrase, phrase, idiom. Use a phrase category for multiple words; accidental fragments are not idioms. lemma: use the noun singular or verb base only when THIS use is an inflection; preserve lexical adjectives, singular nouns ending in s, names and multiword expressions. Never replace a word with a related derivation. Omit uncertain metadata using empty strings. No invented specialist concepts, needless jargon, baby English, passage translation, grammar lesson, extra example or follow-up.`,
-    gloss: `Give a concise lexical aid for ONE word in context (an English definition/example, NOT the original passage). occurrence.before/selected/after identifies the occurrence; start/end are UTF-16 offsets. Return {"certainty":"clear OR tentative","chinese":"context-specific meaning <=28 Chinese characters; hedge tentative","definition":"one short English definition of this occurrence, <=120 characters","partOfSpeech":"noun|verb|adjective|adverb|pronoun|determiner|preposition|conjunction|interjection|phrase, or empty when uncertain","lemma":"dictionary headword for a single inflected noun/verb only, or empty"}, or {"certainty":"unknown"} if unclear. lemma must be the noun singular or verb base for THIS use; preserve lexical adjectives, singular nouns ending in s and names, never substitute a related derivation. Do not infer unseen passage context. No phonetics, whole-sentence translation, sense list or extra explanation.`,
+    gloss: `Give a concise lexical aid for the clicked word in context (an English definition/example, NOT the original passage). occurrence.before/selected/after identifies the occurrence; start/end are UTF-16 offsets. Return {"certainty":"clear OR tentative","chinese":"context-specific meaning <=28 Chinese characters; hedge tentative","definition":"one short English definition of this occurrence, <=120 characters","partOfSpeech":"noun|verb|adjective|adverb|pronoun|determiner|preposition|conjunction|interjection|phrase, or empty when uncertain","lemma":"dictionary headword for a single inflected noun/verb only, or empty"}, or {"certainty":"unknown"} if unclear. lemma must be the noun singular or verb base for THIS use; preserve lexical adjectives, singular nouns ending in s and names, never substitute a related derivation. Do not infer unseen passage context. You may instead explain a COMPLETE established continuous fixed expression containing this exact clicked occurrence (idiom, phrasal verb or established collocation), never a freely truncated fragment or an ordinary literal sequence. For that case add "expression":{"term":"EXACT complete substring <=120 characters","contextBefore":"ALL context before that expression","contextAfter":"ALL context after that expression"}; meaning and definition must then describe the whole expression, partOfSpeech must be a phrase category and lemma must be empty. Never return an expression excluding the clicked occurrence or a different repeated occurrence. Without a valid established expression explain only the clicked word. Do not report character offsets. No phonetics, whole-sentence translation, sense list or extra explanation.`,
+    sentence: `Explain the structure of the supplied complete sentence for an adult fluent English reader. Supplied start/end locate it in its paragraph. Return {"certainty":"clear OR tentative","main":[{"text":"EXACT case-sensitive contiguous source fragment"}],"modifiers":[{"text":"EXACT contiguous source fragment","relation":"brief plain English explanation of what this adds or modifies"}]}. main is the main clause, retaining its original subject and complete predicate; it may use up to 6 non-overlapping fragments in original order to omit inserted modifiers. Never join invented words, replace pronouns, silently omit the main action, or paraphrase the source. Give at most 3 helpful modifiers/subordinate clauses. Each fragment must occur unambiguously in the original sentence. Return {"certainty":"unknown"} when a reliable main clause cannot be identified, source is incomplete, or exact fragments would be ambiguous. No translation, vocabulary lesson, offsets or extra fields.`,
     example: `Write ONE natural English sentence, <=28 words, using the expression in the SAME supplied sense/definition. Change situation, preserve register and relevant construction; inflection may vary. Return {"example":"sentence","chinese":"translation of this example"}. No different sense, passage paraphrase, explanation or quiz.`,
   };
+
+  // Local only: sentence disclosure never starts a request or prefetch.
+  function extractSentenceOccurrence(paragraph, start, end) {
+    if (typeof paragraph !== 'string' || !Number.isInteger(start) || !Number.isInteger(end) ||
+      start < 0 || end <= start || end > paragraph.length) return null;
+    let segments;
+    try {
+      segments = typeof Intl.Segmenter === 'function' ?
+        [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(paragraph)].map(item => ({ text: item.segment, start: item.index })) : null;
+    } catch (_) { /* A conservative complete-paragraph fallback remains usable. */ }
+    if (segments) {
+      // ICU/Safari can split titles before a name; keep that source sentence intact.
+      for (let index = 0; index < segments.length - 1; index++) {
+        const monthDate = /\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.\s*$/i.test(segments[index].text) &&
+          /^\s*(?:[1-9]|[12]\d|3[01])\b/.test(segments[index + 1].text);
+        if (monthDate || /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc)|\b[A-Z])\.\s*$/i.test(segments[index].text)) {
+          segments[index].text += segments[index + 1].text;
+          segments.splice(index + 1, 1);
+          index--;
+        }
+      }
+    }
+    // Avoid guessing boundaries at abbreviations when sentence segmentation is unavailable.
+    if (!segments) {
+      if (/[\r\n]/.test(paragraph)) return null;
+      segments = [{ text: paragraph, start: 0 }];
+    }
+    for (const segment of segments) {
+      const leading = segment.text.length - segment.text.trimStart().length;
+      const sentence = segment.text.trim();
+      const from = segment.start + leading;
+      const to = from + sentence.length;
+      if (start >= from && end <= to && sentence && !/[\r\n]/.test(sentence)) return { sentence, start: from, end: to };
+    }
+    return null;
+  }
+
+  function validSentenceData(data) {
+    return data && validText(data.sentence, 1200) && !/[\r\n]/.test(data.sentence) &&
+      Number.isInteger(data.start) && data.start >= 0 && data.end === data.start + data.sentence.length &&
+      (data.sentence.match(/[A-Za-z]+(?:['’'-][A-Za-z]+)*/g) || []).length <= 140;
+  }
+
+  function sentenceRequestData(paragraph, start, end) {
+    const data = extractSentenceOccurrence(paragraph, start, end);
+    if (!data) throw new Error('Could not identify a complete sentence at this word.');
+    if (!validSentenceData(data)) throw new Error('This sentence is too long to analyse in one request.');
+    return data;
+  }
 
   function selectionLimit(text) {
     const words = text.match(/[A-Za-z]+(?:['’'-][A-Za-z]+)*/g) || [];
@@ -3958,7 +4078,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   }
 
   function canonicalCacheData(task, data) {
-    const fields = task === 'select' ? ['tweet'] : task === 'gloss' ? ['context', 'term', 'start', 'end', 'occurrence'] :
+    const fields = task === 'sentence' ? ['sentence', 'start', 'end'] : task === 'select' ? ['tweet'] : task === 'gloss' ? ['context', 'term', 'start', 'end', 'occurrence'] :
       task === 'example' ? ['tweet', 'term', 'sense', 'definition', 'start', 'end', 'occurrence'] : ['tweet', 'term', 'start', 'end', 'occurrence'];
     const result = {};
     for (const key of fields) {
@@ -3998,9 +4118,13 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     if (!Array.isArray(parts) || parts.length !== 6 || parts[0] !== CACHE_REVISION ||
       !validText(parts[1], 2000) || !/^https:\/\//i.test(parts[1]) || !validText(parts[2], 200)) return null;
     const [, , , profile, task, data] = parts;
-    if (!['select', 'define', 'example', 'gloss'].includes(task) || !data || typeof data !== 'object' || Array.isArray(data)) return null;
+    if (!['select', 'define', 'example', 'gloss', 'sentence'].includes(task) || !data || typeof data !== 'object' || Array.isArray(data)) return null;
     if (task === 'select' ? !Object.prototype.hasOwnProperty.call(PROFILES, profile) : profile !== null) return null;
     if (JSON.stringify(canonicalCacheData(task, data)) !== JSON.stringify(data)) return null;
+    if (task === 'sentence') {
+      if (!validSentenceData(data)) return null;
+      try { return validateResult(task, value, data); } catch (_) { return null; }
+    }
     const text = task === 'gloss' ? data.context : data.tweet;
     if (!validText(text, MAX_TEXT)) return null;
     if (task !== 'select') {
@@ -4110,7 +4234,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       const input = task === 'select' ? { ...data, selection: { profile: config.selectionProfile, minimumValue: PROFILES[config.selectionProfile].minimum, maxItems: selectionLimit(data.tweet) } } : { ...data };
       // A previous selection hint is unverified and unnecessary for this lookup.
       if (task === 'define') delete input.sense;
-      const outputLimit = task === 'select' ? 900 + selectionLimit(data.tweet) * 190 : 1000;
+      const outputLimit = task === 'select' ? 900 + selectionLimit(data.tweet) * 190 : task === 'sentence' ? 1600 : 1000;
       const payload = {
         model: route.model,
         messages: [{ role: 'system', content: `${BASE_PROMPT}\n${TASK_PROMPTS[task]}` }, { role: 'user', content: JSON.stringify({ task, ...input }) }],
@@ -4347,6 +4471,40 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   }
 
   function validateResult(task, value, data) {
+    if (task === 'sentence') {
+      if (!validSentenceData(data)) throw new Error('Invalid complete sentence.');
+      if (value?.certainty === 'unknown') return { certainty: 'unknown', main: [], modifiers: [] };
+      // Unverifiable analysis is an abstention, not a reason to spend another route.
+      try {
+        const invalid = () => { throw new Error('Unverifiable sentence analysis'); };
+        if (!['clear', 'tentative'].includes(value?.certainty) || !Array.isArray(value.main) ||
+          !value.main.length || value.main.length > 6 || !Array.isArray(value.modifiers) || value.modifiers.length > 3) return invalid();
+        const source = data.sentence;
+        const exactSpan = item => {
+          if (!item || !validText(item.text, 1200) || item.text !== item.text.trim()) return invalid();
+          const start = source.indexOf(item.text);
+          if (start < 0 || start !== source.lastIndexOf(item.text)) return invalid();
+          const end = start + item.text.length;
+          // Treat internal apostrophes/hyphens as part of a word, while quote
+          // marks and clause punctuation remain valid fragment boundaries.
+          const words = source.matchAll(/[\p{L}\p{M}\p{N}_]+(?:['’\-‐‑][\p{L}\p{M}\p{N}_]+)*/gu);
+          for (const word of words) {
+            const wordEnd = word.index + word[0].length;
+            if ((start > word.index && start < wordEnd) || (end > word.index && end < wordEnd)) return invalid();
+          }
+          return { text: item.text, start, end };
+        };
+        const main = value.main.map(exactSpan);
+        if (main.some((span, index) => index && span.start < main[index - 1].end)) return invalid();
+        const modifiers = value.modifiers.map(item => {
+          const span = exactSpan(item);
+          if (!validText(item.relation, 240) || /\p{Script=Han}/u.test(item.relation)) return invalid();
+          return { ...span, relation: item.relation.trim() };
+        });
+        if (modifiers.some((span, index) => modifiers.slice(0, index).some(previous => span.start < previous.end && span.end > previous.start))) return invalid();
+        return { certainty: value.certainty, main, modifiers };
+      } catch (_) { return { certainty: 'unknown', main: [], modifiers: [] }; }
+    }
     if (task === 'select') {
       if (!value || !Array.isArray(value.items)) throw new Error('筛选结果格式不完整，可以手动重试。');
       const result = [];
@@ -4395,6 +4553,10 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       if (lemma) result.lemma = lemma;
       return result;
     }
+    // Never attach a proposed expression's meaning to the original single word.
+    if (task === 'gloss' && value?.expression !== undefined && !glossExpression(value.expression, data)) {
+      return { certainty: 'unknown', chinese: '仅凭这句话，暂时无法确定词义。' };
+    }
     if (task === 'gloss' && value?.certainty === 'unknown') return { certainty: 'unknown', chinese: '仅凭这句话，暂时无法确定词义。' };
     if (task === 'gloss' && ['clear', 'tentative'].includes(value?.certainty) && validText(value.chinese, 100) && /\p{Script=Han}/u.test(value.chinese)) {
       // Older Chinese-only cached aids stay usable and savable. Missing fields
@@ -4402,12 +4564,30 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       const result = { certainty: value.certainty, chinese: value.chinese };
       if (validText(value.definition, 600)) result.definition = value.definition.trim();
       if (typeof value.partOfSpeech === 'string' && Object.prototype.hasOwnProperty.call(PARTS_OF_SPEECH, value.partOfSpeech)) result.partOfSpeech = value.partOfSpeech;
-      const lemma = savedLemma(value.lemma, data.term, result.partOfSpeech || '');
+      const expression = value.expression === undefined ? null : glossExpression(value.expression, data);
+      if (expression) { result.expression = expression; result.partOfSpeech = /(?:phrase|idiom)/.test(result.partOfSpeech || '') ? result.partOfSpeech : 'phrase'; }
+      const lemma = expression ? '' : savedLemma(value.lemma, data.term, result.partOfSpeech || '');
       if (lemma) result.lemma = lemma;
       return result;
     }
     if (task === 'example' && value && validText(value.example, 700) && validText(value.chinese, 500)) return { example: value.example, chinese: value.chinese };
     throw new Error('这次结果缺少必要内容，可以手动重试。');
+  }
+
+  function glossExpression(expression, data) {
+    if (!expression || typeof expression !== 'object' || typeof data.context !== 'string' ||
+      typeof expression.term !== 'string' || expression.term.length > 120 || expression.term.trim() !== expression.term ||
+      (expression.term.match(/[A-Za-z]+(?:['’'-][A-Za-z]+)*/g) || []).length < 2 ||
+      typeof expression.contextBefore !== 'string' || typeof expression.contextAfter !== 'string') return null;
+    const { term, contextBefore, contextAfter } = expression;
+    const start = contextBefore.length, end = start + term.length;
+    if (contextBefore + term + contextAfter !== data.context || !Number.isInteger(data.start) ||
+      !Number.isInteger(data.end) || data.context.slice(data.start, data.end) !== data.term ||
+      data.start < start || data.end > end ||
+      (start && /[\p{L}\p{N}_'’’-]/u.test(data.context[start - 1])) ||
+      (end < data.context.length && /[\p{L}\p{N}_'’’-]/u.test(data.context[end])) ||
+      !/^[A-Za-z].*[A-Za-z]$/s.test(term)) return null;
+    return { term, start, end, contextBefore, contextAfter };
   }
 
   function cancelledRequest() {
@@ -4841,6 +5021,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   }
 
   async function model(task, data, options = {}) {
+    if (task === 'sentence' && !validSentenceData(data)) throw new Error('Invalid or overlong complete sentence.');
     const epoch = configEpoch;
     const turn = revision;
     const url = location.origin + location.pathname;
@@ -4912,21 +5093,25 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
 
   function createGlossHelp(turn, source, parentTerm) {
     // One shared aid belongs to the current main word. It can never open another
-    // word card: its Chinese output is plain text, without lookup targets.
+    // word card: both languages are plain text, without lookup targets.
     const host = el('div', 'gloss-help');
     host.hidden = true;
     let sequence = 0;
     let activeWord = null;
+    let highlightedWords = [];
+    function clearHighlights() { highlightedWords.forEach(word => word.classList.remove('gloss-expression-active')); highlightedWords = []; }
     const removedBookmarks = new Map();
     const current = request => isOpen && currentView === 'word' && turn === revision && request === sequence && activeWord?.isConnected;
     function clear() {
       sequence += 1;
+      clearHighlights();
       activeWord?.setAttribute('aria-pressed', 'false');
       activeWord = null;
       setDisclosure(host, false, { clear: true });
     }
     async function lookup(context, term, start, word, origin) {
       const request = ++sequence;
+      clearHighlights();
       activeWord?.setAttribute('aria-pressed', 'false');
       activeWord = word;
       word.setAttribute('aria-pressed', 'true');
@@ -4937,7 +5122,35 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         const text = el('div', 'gloss-help-text');
         text.setAttribute('role', 'status');
         text.setAttribute('aria-live', 'polite');
-        text.append(el('strong', 'gloss-help-term', term + ' · '), document.createTextNode(message));
+        const shownTerm = result?.expression?.term || term;
+        if (result?.expression) {
+          const range = result.expression;
+          highlightedWords = [...word.closest('p').querySelectorAll('.gloss-word')].filter(target => Number(target.dataset.glossStart) >= range.start && Number(target.dataset.glossEnd) <= range.end);
+          highlightedWords.forEach(target => target.classList.add('gloss-expression-active'));
+        }
+        const label = el('strong', 'gloss-help-term', shownTerm + ' · '); label.lang = 'en';
+        const english = result?.certainty !== 'unknown' && result?.definition;
+        const meaning = el('p', 'gloss-help-meaning');
+        meaning.lang = english ? 'en' : 'zh-CN';
+        meaning.append(label, document.createTextNode(english || message));
+        text.append(meaning);
+        if (english) {
+          const chinese = el('p', 'gloss-help-chinese', result.chinese); chinese.lang = 'zh-CN'; chinese.hidden = true;
+          const toggle = button('中文', () => {
+            chinese.hidden = !chinese.hidden;
+            toggle.textContent = chinese.hidden ? '中文' : '收起中文';
+            toggle.setAttribute('aria-expanded', String(!chinese.hidden));
+            toggle.setAttribute('aria-label', `${chinese.hidden ? '查看' : '收起'} ${shownTerm} 的中文提示`);
+            positionWordPopup();
+          }, 'gloss-chinese-toggle');
+          toggle.lang = 'zh-CN'; toggle.setAttribute('aria-expanded', 'false');
+          toggle.setAttribute('aria-label', `查看 ${shownTerm} 的中文提示`);
+          text.append(toggle, chinese);
+        }
+        if (result?.certainty === 'tentative' || (result && !english && result.certainty !== 'unknown')) {
+          const note = el('span', 'gloss-help-note', [result.certainty === 'tentative' ? '仅按这句话推测' : '', !english ? '此条仅有中文提示' : ''].filter(Boolean).join(' · '));
+          note.lang = 'zh-CN'; text.append(note);
+        }
         const dismiss = button('×', clear, 'gloss-dismiss');
         dismiss.setAttribute('aria-label', '收起词内提示');
         const fromHeight = host.offsetHeight;
@@ -4949,7 +5162,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           text.append(metadata);
           const updateMetadata = () => {
             if (!current(request) || !metadata.isConnected) return;
-            const row = cachedWordMetadata(result, term);
+            const row = cachedWordMetadata(result, shownTerm);
             metadata.replaceChildren(...(row ? [row] : []));
             metadata.hidden = !row;
             positionWordPopup();
@@ -4990,7 +5203,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           save.append(bookmarkIcon.cloneNode(true));
           save.disabled = true;
           save.setAttribute('aria-pressed', 'false');
-          save.setAttribute('aria-label', `收藏词内查询的 ${term}`);
+          save.setAttribute('aria-label', `收藏词内查询的 ${shownTerm}`);
           function showFeedback(message, error = false) {
             if (!current(request)) return;
             feedback.classList.toggle('error', error);
@@ -5003,7 +5216,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
             const draft = savedGlossSnapshot(source, parentTerm, origin, context, term, start, result);
             const stored = Boolean(savedFind(draft));
             save.setAttribute('aria-pressed', String(stored));
-            save.setAttribute('aria-label', `${stored ? '取消收藏' : '收藏'}词内查询的 ${term}`);
+            save.setAttribute('aria-label', `${stored ? '取消收藏' : '收藏'}词内查询的 ${shownTerm}`);
             save.title = stored ? '取消收藏这个词内用法' : '收藏这个词内用法';
           }
           host.append(save);
@@ -5022,8 +5235,8 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           void pronunciationReady.then(async () => {
             if (!current(request)) return;
             updateMetadata();
-            if (config.showPhonetic && pronunciationWord(term)) {
-              await lookupPronunciation(term, result.partOfSpeech || '');
+            if (config.showPhonetic && pronunciationWord(shownTerm)) {
+              await lookupPronunciation(shownTerm, result.partOfSpeech || '');
               updateMetadata();
             }
           }).catch(() => { /* A failed dictionary lookup never blocks this aid or saving. */ });
@@ -5057,7 +5270,9 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         paragraph.append(document.createTextNode(context.slice(cursor, match.index)));
         const term = match[0];
         const word = button(term, () => { void lookup(context, term, match.index, word, origin); }, 'gloss-word');
-        word.setAttribute('aria-label', `查看 ${term} 的简短中文提示`);
+        word.dataset.glossStart = String(match.index);
+        word.dataset.glossEnd = String(match.index + term.length);
+        word.setAttribute('aria-label', `查看 ${term} 的词义提示`);
         word.setAttribute('aria-pressed', 'false');
         paragraph.append(word);
         cursor = match.index + term.length;
@@ -5110,6 +5325,96 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       row.append(pos);
     }
     return row.childElementCount ? row : null;
+  }
+
+  async function showSentence(tweet, item, point = null, resume = null, wordOrigin = null) {
+    if (!platformEnabled()) return;
+    const fresh = refreshSource(tweet);
+    if (!fresh || fresh.node !== tweet.node || fresh.text !== tweet.text) { close({ restoreFocus: false }); return; }
+    cancelRequest();
+    const turn = revision;
+    const context = wordReadingContext = { type: 'sentence', tweet, item, point, data: null,
+      result: resume?.result || null, wordOrigin: resume?.wordOrigin || wordOrigin };
+    selected = tweet; currentView = 'word'; isOpen = true;
+    beginReadingSession(tweet, 'sentence');
+    wordAnchor = { tweet, item, point, line: null };
+    panelMode(true);
+    quickPicker = makePickerState(tweet, 'sentence');
+    launcher.hidden = true; overlay.hidden = false;
+    stopDwell();
+    title.textContent = '句子主干'; title.removeAttribute('lang');
+    settingsButton.hidden = false;
+    body.replaceChildren(); body.scrollTop = 0;
+    const current = () => isOpen && currentView === 'word' && revision === turn && wordReadingContext === context &&
+      refreshSource(tweet)?.node === tweet.node && refreshSource(tweet)?.text === tweet.text;
+    const navigation = el('div', 'actions sentence-tools');
+    navigation.append(button(context.wordOrigin ? '返回词义' : '继续选句', () => {
+      if (!current()) return;
+      if (context.wordOrigin) {
+        const origin = context.wordOrigin;
+        articleSession = origin.session;
+        void showWord(origin.tweet, origin.item, origin.point, origin);
+      } else renderInlinePicker(tweet, 'sentence');
+    }, 'button quiet'), button('查词', () => renderInlinePicker(tweet, 'quick'), 'button quiet'));
+    body.append(navigation);
+    const pending = status('看这句的结构…');
+    setBusy(pending, true); body.setAttribute('aria-busy', 'true');
+    positionWordPopup(); presentPanel(); paintMarks();
+    closeButton.focus({ preventScroll: true });
+    try {
+      const start = Number.isInteger(item.start) ? item.start : tweet.text.indexOf(item.term);
+      const end = Number.isInteger(item.end) ? item.end : start + item.term.length;
+      try { context.data = sentenceRequestData(tweet.text, start, end); }
+      catch (_) { throw new Error('这句过长或边界不清，暂时无法可靠拆解。可以先查词或词组。'); }
+      if (!selectableSpan(tweet, context.data.start, context.data.end, null, 1200)) {
+        throw new Error('这句包含公式、网址、代码或页面控件，暂时无法作为完整正文句拆解。');
+      }
+      paintMarks();
+      await configReady;
+      if (!current()) return;
+      const issue = readingConfigIssue();
+      if (!resume?.result && (issue || resume)) {
+        pending.remove();
+        uiError(new Error(issue || '句子查询已暂停，点重试继续。'), () => { void showSentence(tweet, item, point, null, context.wordOrigin); }, { settingsOnly: Boolean(issue) });
+        return;
+      }
+      const result = resume?.result || await model('sentence', context.data, { valid: current });
+      if (!current()) return;
+      context.result = result;
+      pending.remove();
+      const reading = el('section', 'sentence-reading');
+      if (result.certainty === 'unknown') {
+        reading.append(el('p', 'hint sentence-unknown', '暂时无法可靠判断这句的结构。可以继续读原文或查词。'));
+      } else {
+        reading.append(el('p', 'source-label', '主干片段'));
+        const skeleton = el('p', 'sentence-skeleton'); skeleton.lang = 'en';
+        let previous = null;
+        for (const part of result.main) {
+          if (previous) skeleton.append(document.createTextNode(context.data.sentence.slice(previous.end, part.start).trim() ? ' … ' : ' '));
+          skeleton.append(el('span', 'sentence-main', part.text));
+          previous = part;
+        }
+        reading.append(skeleton);
+        if (result.modifiers.length) reading.append(el('p', 'source-label', '修饰关系'));
+        for (const part of result.modifiers) {
+          const modifier = el('div', 'sentence-modifier');
+          const quote = el('p', 'sentence-quote', part.text); quote.lang = 'en';
+          const relation = el('p', 'sentence-relation', part.relation); relation.lang = 'en';
+          modifier.append(quote, relation); reading.append(modifier);
+        }
+        if (result.certainty === 'tentative') reading.append(el('p', 'hint', '结构仅供参考，请结合原句核对。'));
+      }
+      body.append(reading);
+      reveal(reading, 'content'); paintMarks();
+    } catch (error) {
+      if (!current() || error.cancelled) return;
+      pending.remove();
+      // A local boundary refusal cannot be fixed by repeatedly spending quota.
+      if (!context.data || !selectableSpan(tweet, context.data.start, context.data.end, null, 1200)) status(error.message, true);
+      else uiError(error, () => { void showSentence(tweet, item, point, null, context.wordOrigin); });
+    } finally {
+      if (current()) { body.removeAttribute('aria-busy'); positionWordPopup(); }
+    }
   }
 
   async function showWord(tweet, item, point = null, resume = null) {
@@ -5346,6 +5651,10 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       if (result.certainty === 'clear') actions.append(exampleButton);
       if (tweet.node) actions.append(button('选词组', () => renderInlinePicker(tweet, 'range', item), 'button quiet'));
       body.append(actions);
+      if (tweet.node) body.append(button('读原句', () => {
+        const origin = captureSettingsOrigin();
+        void showSentence(tweet, item, point, null, origin);
+      }, 'button quiet sentence-entry-action'));
       if (item.reason && result.certainty === 'clear') {
         const why = el('details', 'word-reason');
         why.append(el('summary', '', '为什么标记'), el('p', 'hint', item.reason));
@@ -5448,7 +5757,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         if (wikipediaMainPage() && (!node.closest(WIKIPEDIA_MAIN_PROSE) || node.closest(WIKIPEDIA_MAIN_EXCLUDED))) return false;
         if (!root.contains(node) && wikipediaTitle(root) !== node) return false;
         if (root.contains(node) && wikipediaAuxiliarySection(node, root)) return false;
-        if (node.querySelector('table,.mwe-math-element,math')) return false;
+        if (node.querySelector('table,math[display="block"],.mwe-math-fallback-image-display,.mwe-math-element[display="block"]')) return false;
       } else {
         if (!root.matches(SPECTRUM_BODY) || node.closest(SPECTRUM_EXCLUDED)) return false;
         if (!root.contains(node) && spectrumTitle(root) !== node) return false;
@@ -5495,14 +5804,17 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         : view.querySelector('[data-testid="twitter-article-title"]') || (root.matches('.x-article-body') ? view.querySelector('h1') : null);
       if (titleNode && (platform.id === 'x' || articleBlockAllowed(titleNode, root)) && !leaves.some(node => node === titleNode || node.contains(titleNode) || titleNode.contains(node))) leaves.unshift(titleNode);
       for (const node of leaves) {
-        const text = snapshotText(node).text;
+        const snapshot = snapshotText(node);
+        const text = snapshot.text;
         if (!/[a-zA-Z]/.test(text)) continue;
         const heading = node === titleNode || node.matches('h1,h2,h3,h4,h5,h6,[role="heading"]') ||
           Boolean(node.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')) || /longform-header/.test(node.className);
         const scope = node === titleNode && platform.id !== 'x' ? (platform.id === 'spectrum' ? node.closest('article') : node.parentElement) : view;
         const source = { kind: 'article', node, text, container: root, scope, article: node, isTitle: node === titleNode,
           url: location.origin + location.pathname, blockIndex: sources.length, heading,
-          autoEligible: !heading && !(platform.id === 'wikipedia' && wikipediaMainPage()) };
+          // Formula context is deliberately omitted. Keep these passages
+          // manual-only instead of automatically interpreting incomplete math.
+          autoEligible: !heading && !snapshot.barriers.length && !(platform.id === 'wikipedia' && wikipediaMainPage()) };
         sources.push(source); nodes.set(node, source);
       }
     }
@@ -5586,6 +5898,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   function snapshotText(root) {
     let raw = '';
     const segments = [];
+    const barriers = [];
     function visit(node) {
       if (node.nodeType === Node.TEXT_NODE) {
         const start = raw.length;
@@ -5600,12 +5913,20 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       if (computed.display === 'none' || computed.visibility === 'hidden') return;
       if (platform.id !== 'x' && (node.hasAttribute('inert') || computed.visibility === 'collapse' ||
         computed.contentVisibility === 'hidden' || Number(computed.opacity) === 0)) return;
+      if (platform.id === 'wikipedia' && node.matches('.mwe-math-element,math')) {
+        // Keep surrounding prose selectable without treating hidden TeX or a
+        // formula image as quoted English. Offsets include this explicit gap.
+        const start = raw.length;
+        raw += '[formula]';
+        barriers.push({ node, start, end: raw.length });
+        return;
+      }
       if (node.tagName === 'BR') { raw += '\n'; return; }
       for (const child of node.childNodes) visit(child);
     }
     visit(root);
     const leading = raw.length - raw.trimStart().length;
-    return { text: raw.trim(), segments, leading };
+    return { text: raw.trim(), segments, barriers, leading };
   }
 
   function selectionBoundary(snapshot, container, offset, edge) {
@@ -5654,10 +5975,10 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     return false;
   }
 
-  function selectableSpan(tweet, start, end, knownSnapshot = null) {
+  function selectableSpan(tweet, start, end, knownSnapshot = null, maximumLength = 120) {
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > tweet.text.length) return false;
     const term = tweet.text.slice(start, end);
-    if (term.length > 120 || !/[a-zA-Z]/.test(term)) return false;
+    if (term.length > maximumLength || !/[a-zA-Z]/.test(term)) return false;
     // Leave visible URLs alone, even when X renders them without a link element.
     for (const match of tweet.text.matchAll(/(?:https?:\/\/|www\.)\S+/gi)) {
       if (start < match.index + match[0].length && end > match.index) return false;
@@ -5667,6 +5988,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     if (snapshot.text !== tweet.text) return false;
     const first = start + snapshot.leading;
     const last = end + snapshot.leading;
+    if (snapshot.barriers.some(barrier => barrier.end > first && barrier.start < last)) return false;
     return !snapshot.segments.some(segment => segment.end > first && segment.start < last &&
       lookupBarrier(segment.node.parentElement, tweet.node));
   }
@@ -5704,6 +6026,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     // text snapshot. Do not silently turn such a selection into a different one.
     // Inspect original nodes: detached clones cannot prove that a link belongs
     // to a recognized prose paragraph, and may omit a containing anchor.
+    if (snapshot.barriers.some(barrier => range.intersectsNode(barrier.node))) return null;
     if ([...tweet.node.querySelectorAll(`${LOOKUP_LINKS},${LOOKUP_CONTROLS}`)].some(node =>
       range.intersectsNode(node) && lookupBarrier(node, tweet.node))) return null;
     return { article, tweet, item: { term: tweet.text.slice(start, end), sense: '', kind: 'manual', start, end } };
@@ -5853,8 +6176,9 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
 
   function updatePickerControls(state) {
     const rangeMode = state.mode === 'range';
-    title.textContent = rangeMode ? '选词组' : '原文查词';
-    textFeedback(state.hint, rangeMode
+    const sentenceMode = state.mode === 'sentence';
+    title.textContent = sentenceMode ? '读长句' : rangeMode ? '选词组' : '原文查词';
+    textFeedback(state.hint, sentenceMode ? '点想读的句子里的任意词，只拆解这一句。' : rangeMode
       ? (!state.chosen ? (state.tweet.kind === 'article' ? '在同一段原文点两个词，选中它们之间的词组。' : '在原文点两个词，选中它们之间的词组。') : state.anchor === state.endpoint ? (state.tweet.kind === 'article' ? '再点同一段里的另一个词，连成词组。' : '再点另一个词，连成词组。') : '点外侧扩选，点选区内缩选。')
       : platform.id === 'wikipedia' ? '点正文或蓝色链接里的词；滚动后可继续选。' : state.tweet.kind === 'article' ? '点可见段落里的词；滚动后可以继续选。' : '点任意推文里的词；滚动或换推文后可以继续选。');
     state.summary.hidden = !rangeMode;
@@ -5863,12 +6187,17 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     const wasDisabled = state.confirm.disabled;
     state.confirm.disabled = !state.chosen;
     if (wasDisabled && !state.confirm.disabled) reveal(state.confirm, 'feedback');
-    state.modeToggle.textContent = rangeMode ? '点词即查' : '选词组';
-    state.check.hidden = rangeMode;
+    state.modeToggle.textContent = state.mode === 'quick' ? '选词组' : '点词即查';
+    state.sentenceToggle.textContent = sentenceMode ? '选词组' : '读长句';
+    state.check.hidden = state.mode !== 'quick';
     state.reset.hidden = !state.recommendations;
   }
 
   function chooseInlineToken(state, token) {
+    if (state.mode === 'sentence' && freshInlinePicker(state) &&
+        (inlinePicker === state || quickPicker === state || articlePickers.get(state.tweet.node) === state)) {
+      void showSentence(state.tweet, { ...token, sense: '', kind: 'manual' }); return;
+    }
     if (inlinePicker !== state && inlinePicker?.mode === 'range' &&
       articlePickers.get(state.tweet.node) === state && freshInlinePicker(state)) {
       // Tapping another source starts a new phrase in the same mode.
@@ -5946,17 +6275,21 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     }, 'button primary');
     state.confirm.disabled = true;
     state.modeToggle = button('选词组', () => {
-      const source = state.mode === 'quick' ? getReadingSource(articleSession?.kind) || tweet : tweet;
+      const source = state.mode !== 'range' ? getReadingSource(articleSession?.kind) || tweet : tweet;
       renderInlinePicker(source, state.mode === 'quick' ? 'range' : 'quick');
+    }, 'button quiet');
+    state.sentenceToggle = button('读长句', () => {
+      const source = getReadingSource(articleSession?.kind) || tweet;
+      renderInlinePicker(source, state.mode === 'sentence' ? 'range' : 'sentence');
     }, 'button quiet');
     state.reset = button('重选', () => resetInlinePicker(state), 'button quiet');
     state.check = button('检查词汇', () => { void analyzeInlinePicker(); }, 'button quiet');
-    const actions = el('div', 'actions inline-actions'); actions.append(state.confirm, state.modeToggle, state.reset, state.check);
+    const actions = el('div', 'actions inline-actions'); actions.append(state.confirm, state.modeToggle, state.sentenceToggle, state.reset, state.check);
     body.append(state.hint, state.summary, state.notice, actions);
     updatePickerControls(state);
     if (tweet.text.length > MAX_TEXT) {
       inlineNotice(state, '这段正文太长，暂时无法查询。文章请在分段正文中选词。', true);
-      state.reset.disabled = true; state.check.disabled = true; state.modeToggle.disabled = true;
+      state.reset.disabled = true; state.check.disabled = true; state.modeToggle.disabled = true; state.sentenceToggle.disabled = true;
     }
     syncViewport(); closeButton.focus({ preventScroll: true }); paintMarks(); presentPanel();
   }
@@ -6025,7 +6358,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       const chosen = offsetRange(state.tweet.node, state.tweet.text, state.chosen.start, state.chosen.end, snapshot);
       if (chosen) retainHighlight(`inline-selected:${markerOwner(state)}`, chosen, 'selected');
     }
-    const marked = currentView === 'word' ? findRouteCache('select', { tweet: state.tweet.text }, routingCandidates())?.value.items || [] : [];
+    const marked = currentView === 'word' && state.mode !== 'sentence' ? findRouteCache('select', { tweet: state.tweet.text }, routingCandidates())?.value.items || [] : [];
     for (const item of items) {
       // Preserve a recommendation's whole-phrase tap target while allowing
       // every unmarked word in the same post to be queried directly.
@@ -6050,6 +6383,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           if (!current) { if (articleSessionActive()) paintMarks(); else close({ restoreFocus: false }); return; }
           if (!currentTapHits(event, current)) { paintMarks(); return; }
           if (recommendations) void showWord(state.tweet, item, event.detail ? { x: event.clientX, y: event.clientY } : null);
+          else if (state.mode === 'sentence') void showSentence(state.tweet, { ...item, sense: '', kind: 'manual' }, event.detail ? { x: event.clientX, y: event.clientY } : null);
           else if (state.mode === 'quick') void showWord(state.tweet, { ...item, sense: '', kind: 'manual' }, event.detail ? { x: event.clientX, y: event.clientY } : null);
           else chooseInlineToken(state, item);
         }, recommendations ? 'inline-hit inline-recommendation' : 'inline-hit'));
@@ -6120,8 +6454,44 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
 
   function viewportBounds() {
     const view = window.visualViewport;
-    return { top: (view?.offsetTop || 0) + 48, bottom: (view?.offsetTop || 0) + (view?.height || innerHeight) - 60,
+    const raw = { top: view?.offsetTop || 0, bottom: (view?.offsetTop || 0) + (view?.height || innerHeight),
       left: view?.offsetLeft || 0, right: (view?.offsetLeft || 0) + (view?.width || innerWidth) };
+    if (platform.id === 'x') return { ...raw, top: raw.top + 48, bottom: raw.bottom - 60 };
+    const key = [raw.top, raw.bottom, raw.left, raw.right, scrollX, scrollY].join(':');
+    if (siteViewportCache?.key === key) return { ...siteViewportCache.bounds };
+    const selector = platform.id === 'spectrum'
+      ? '.rebelbar-wrapper_static,.osano-cm-window__dialog'
+      : 'header.header-container,.minerva-header,header.vector-header,#vector-sticky-header,footer#footer';
+    const boxes = [];
+    for (const node of document.querySelectorAll(selector)) {
+      const style = getComputedStyle(node);
+      if (!['fixed', 'sticky'].includes(style.position) || style.display === 'none' ||
+        style.visibility !== 'visible' || Number(style.opacity) === 0 || node.closest('[hidden],[aria-hidden="true"]')) continue;
+      const box = node.getBoundingClientRect();
+      const overlap = Math.min(raw.right, box.right) - Math.max(raw.left, box.left);
+      if (box.height > 1 && overlap >= (raw.right - raw.left) * .75 && box.bottom > raw.top && box.top < raw.bottom) boxes.push(box);
+    }
+    const bounds = { ...raw };
+    // A banner and a sticky header can form a stack. Only edge-attached wide
+    // surfaces count; ordinary headers/footers in article flow never crop prose.
+    for (let pass = 0; pass <= boxes.length; pass++) {
+      const before = bounds.top + ':' + bounds.bottom;
+      for (const box of boxes) {
+        if (box.top <= bounds.top + 1 && box.bottom > bounds.top) bounds.top = Math.min(raw.bottom, box.bottom);
+        else if (box.bottom >= bounds.bottom - 1 && box.top < bounds.bottom) bounds.bottom = Math.max(bounds.top, box.top);
+      }
+      bounds.bottom = Math.max(bounds.top, bounds.bottom);
+      if (before === bounds.top + ':' + bounds.bottom) break;
+    }
+    for (const [name, value] of [['--site-reading-top-inset', bounds.top - raw.top], ['--site-reading-bottom-inset', raw.bottom - bounds.bottom]]) {
+      const next = `${Math.max(0, value)}px`;
+      if (host.style.getPropertyValue(name) !== next) host.style.setProperty(name, next);
+    }
+    // Reuse the measurements within this synchronous paint/lookup pass, then
+    // invalidate before another event can move or dismiss the site's chrome.
+    const cached = siteViewportCache = { key, bounds };
+    Promise.resolve().then(() => { if (siteViewportCache === cached) siteViewportCache = null; });
+    return { ...bounds };
   }
 
   function visiblePost(post) {
@@ -6234,6 +6604,32 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     }
   }
 
+  function paintSentenceFocus(wanted) {
+    const context = wordReadingContext;
+    if (!isOpen || currentView !== 'word' || context?.type !== 'sentence' || !context.data) return;
+    const { tweet, data, result } = context;
+    const view = visiblePost(tweet)?.view;
+    if (!view) return;
+    const spans = result?.certainty !== 'unknown' && result?.main?.length
+      ? result.main : [{ text: data.sentence, start: 0, end: data.sentence.length }];
+    for (const span of spans) {
+      const range = offsetRange(tweet.node, tweet.text, data.start + span.start, data.start + span.end);
+      if (!range) continue;
+      const identity = `sentence:${markerOwner(tweet.node)}:${data.start + span.start}:${data.start + span.end}`;
+      retainHighlight(identity, range, result?.main?.length ? 'selected' : 'recommended');
+      for (const [line, rect] of rangeRects(range).entries()) {
+        const left = Math.max(view.left, rect.left); const right = Math.min(view.right, rect.right);
+        if (right - left < 2 || rect.bottom <= view.top || rect.top >= view.bottom) continue;
+        const marker = retainMarker(`${identity}:${line}`, wanted, () => {
+          const node = el('span', 'mark'); node.setAttribute('aria-hidden', 'true'); return node;
+        });
+        marker.setAttribute('data-xenglish-sentence', span.text);
+        marker.toggleAttribute('data-active', Boolean(result?.main?.length));
+        positionMarker(marker, left, rect.top - 2, right - left, rect.height + 4);
+      }
+    }
+  }
+
   function paintMarks() {
     if (paintFrame) return;
     paintFrame = requestAnimationFrame(() => {
@@ -6303,7 +6699,8 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
               // an old hit rectangle intercept a different part of the feed.
               if (!currentTapHits(event, currentRange)) { paintMarks(); return; }
               returnFocus = launcher;
-              void showWord(fresh, item, event.detail ? { x: event.clientX, y: event.clientY } : null);
+              if (articleSessionActive() && articleSession.mode === 'sentence') void showSentence(fresh, item, event.detail ? { x: event.clientX, y: event.clientY } : null);
+              else void showWord(fresh, item, event.detail ? { x: event.clientX, y: event.clientY } : null);
             }, 'mark'));
             mark.setAttribute('data-xenglish-mark', item.term);
             mark.setAttribute('aria-label', `查看 ${item.term}`);
@@ -6317,7 +6714,8 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           }
         }
       }
-      if (!activeIsMarked) paintActiveWord(wanted);
+      if (wordReadingContext?.type === 'sentence') paintSentenceFocus(wanted);
+      else if (!activeIsMarked) paintActiveWord(wanted);
       if (isOpen && currentView === 'word' && quickPicker) paintReadingPicker(wanted, quickPicker);
       finishMarkers(wanted);
     });
@@ -6487,7 +6885,8 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       if (articleSession.mode === 'range' && currentView === 'inline-picker') {
         if (inlinePicker.tweet.node === source.node && freshInlinePicker()) chooseInlineToken(inlinePicker, token);
         else renderInlinePicker(source, 'range', token);
-      } else void showWord(source, { ...token, sense: '', kind: 'manual' }, { x, y });
+      } else if (articleSession.mode === 'sentence') void showSentence(source, { ...token, sense: '', kind: 'manual' }, { x, y });
+      else void showWord(source, { ...token, sense: '', kind: 'manual' }, { x, y });
       return true;
     }
     return false;

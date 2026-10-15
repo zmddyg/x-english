@@ -31,7 +31,7 @@ async function captureInteractionPreviews(context, destination, renderer) {
     await page.getByRole('button', { name: '选择 contrition', exact: true }).first().tap();
     await dialog(page).getByText(DEFINITION.definition, { exact: true }).waitFor();
     await shot('quick-word');
-    await dialog(page).getByRole('button', { name: '查看 regret 的简短中文提示', exact: true }).tap();
+    await dialog(page).getByRole('button', { name: '查看 regret 的词义提示', exact: true }).tap();
     await expect(dialog(page).locator('.gloss-help')).toContainText('真诚的悔意');
     await shot('gloss');
     await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();

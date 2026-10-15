@@ -38,6 +38,7 @@
 | 英文维基的正文与辅助区 | `wikipediaArticlePage`、`wikipediaTitle`、`wikipediaAuxiliarySection`、`WIKIPEDIA_EXCLUDED` |
 | 触摸和滚动 | `readingPress`、`onMotion`、`touchstart` / `touchend` 监听 |
 | 模型提示与校验 | `TASK_PROMPTS`、`validateResult`、`model` |
+| 固定表达与原句结构 | `glossExpression`、`sentenceRequestData`、`extractSentenceOccurrence`、`showSentence`、`paintSentenceFocus` |
 | 请求、接力和限流 | `model`、`drainRequestQueue`、`requestCompletion`、`autoFallback`、`fastRetryDelay`、`discardStaleRequests`、`rememberCooldown`、`decodeResponse` |
 | 免费来源与动态名单 | `SERVICES`、`FREE_MODELS`、`catalogModel`、`ensureFreeCatalog`、`freeModelsFor`、`routingCandidates` |
 | 语境缓存 | `cacheKey`、`canonicalCacheData`、`loadSavedCache`、`cachePut` |
@@ -59,6 +60,13 @@
 
 ## 前端边界
 
+- beta.3 对文章站点使用实际边缘遮挡测量：`viewportBounds` 只检查已知页头/底栏的 fixed / sticky 宽组件，同步 pass 复用矩形；字词命中、原生点选判断和 word overlay 在同一可读区域裁剪。入口、inline toolbar 避底栏，不隐藏或代点网站控件；X 边距和文档坐标不变。
+- 维基 `snapshotText` 对行内数学写入明确 `[formula]` 和 `barriers`，真实英文 `segments` 保持 DOM 映射。`selectableSpan` 与原生 Range 都拒跨 barrier；含 barrier 来源仅手动查询，块级数学仍排除。月份缩写分句仅在后接日期时合并，原句位置与后句边界保留。
+- beta.2 的 `sentence` 是选词会话的一种模式，不新开模态或嵌套词卡。`showSentence` 复用 word 浮层和点击词的定位锚点，通过 `wordReadingContext.type` 区分内容；单独绘制原句主干高亮，不改变滚动坐标模型。设置返回识别句子视图；从词卡进入可恢复原结果。原文按钮直接查询完整句，不先发 define。
+- `sentenceRequestData` 本地提取完整句，限定 1,200 字符、140 词，不截断；显式请求前还核对正文 Range、链接和控件边界。缓存 key 使用句子与段内范围，结果片段 offset 为句内偏移，显示与高亮时再加句子起点。无法核验的结构缓存为 unknown，传输错误沿用通用接力。
+- gloss 可附 `expression`，用原句完整前后文本定位，验证包含被点 occurrence、完整词边界和长度；规范化结果可再次从旧版同 key 缓存载入。非法扩展降 unknown；合法扩展同时改变提示、多词高亮与收藏 term/start/end。没有扩展的旧缓存保持原单词结果，不改全局缓存 revision。
+- 0.24.0-beta.1 预览复用已有 gloss 英文结果，中文单独披露；中文-only 旧缓存继续使用，不改提示与缓存 revision。词内提示仍只保留一处，内部没有新的查询目标。收藏列表优先英文短义，详情词义与例句译文各自折叠。
+- 收藏连续回想通过 `savedMatches` 复用搜索筛选逻辑，进入详情时快照全部匹配 ID 与筛选条件；前进前重读存储，跳过已删除和不再匹配的记录。每条重新建立未揭示的答案视图，原有列表滚动和返回状态继续保留。笔记修改时按钮明确表示保存后继续，写入失败不前进；普通返回不扩大成自动保存。此路径不调用模型、词典或免费目录。
 - 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点进入当前正文的选词会话；长按或 `⋯` 展开快捷菜单。原生选区优先查词，Spectrum 与英文维基未启用时先显示各自启用引导。0.23.1 的入口与设置返回约定见下节。
 - 快捷菜单的四个选项与主按钮共用 456 ms 的 WAAPI 时间轴，选项错开 18 ms 起步但同时停稳；中途反向使用当前播放位置，不创建另一套从头开始的动画。拖动、多指、滚动、pointercancel、关闭与切后台会取消长按计时。减少动态效果时直接完成状态切换。
 - 词卡与原文共享文档滚动坐标。上方词卡用底边锚定，展开时向上长；同一词不随滑动反复翻边。
@@ -133,7 +141,7 @@ Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成
 
 适配限定 `#mw-content-text .mw-parser-output`，输出既有文章 source。`wikipediaArticlePage` 检查 `/wiki/` 词条路由，排除首页、命名空间及编辑、搜索、历史、差异和旧版本参数；`wikipediaAuxiliarySection` 排除参考文献、延伸阅读、外部链接等辅助章节。正文段落、列表、引用块以及文章标题和普通章节标题复用 Range、命中校验和连续选词；标题 `autoEligible` 为 false。带 `role="button"` 的手机章节标题保留原生开合，不截获其文字点击。
 
-只处理可见文字，手机折叠章节展开后再重新发现来源；不主动展开或抓取缺失正文。引文标记在文本快照中跳过，网页 DOM 不改写。信息框、表格、图注、导航、编辑操作和包含公式的段落不加入来源。来源刷新仍须校验所属正文与当前可见性，不能让收起章节的旧词卡覆盖新操作。
+只处理可见文字，手机折叠章节展开后再重新发现来源；不主动展开或抓取缺失正文。引文标记在文本快照中跳过，网页 DOM 不改写。信息框、表格、图注、导航、编辑操作和块级数学段落不加入来源；beta.3 开始保留行内公式周边英文，公式用占位与 barrier 隔开且仅支持主动查询。来源刷新仍须校验所属正文与当前可见性，不能让收起章节的旧词卡覆盖新操作。
 
 `supportedArticleProseLink` 从原 `spectrumProseLink` 扩展普通正文链接规则：仅有效会话确实命中文字时拦截跳转，可纳入同段短语；退出会话后恢复导航。引文编号和页面操作保持原行为，不能把维基所有链接视为学习正文。维基同样使用现有节奏、7 天缓存、串行队列和每日自动上限，不因站点或章节增多而预取词义。
 

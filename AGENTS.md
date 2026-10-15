@@ -33,6 +33,14 @@ requiring a backend or build step just to install it.
   may start a Spectrum or Wikipedia reading session; no source must show a waiting/unsupported state,
   not silently open reading control. Do not auto-expand or fetch
   hidden/full articles, or widen site matching to arbitrary websites.
+- From beta.3, inline Wikipedia formula nodes are explicit `[formula]` gaps
+  with barriers, not reasons to discard surrounding English. Do not read hidden
+  TeX, cross the gaps in phrase/sentence selection, or automatically screen these
+  incomplete contexts. Block math stays excluded; preserve actual DOM offsets.
+  Article viewport clipping must respect measured known fixed/sticky edge chrome,
+  leave native buttons clickable and restore reading after dismissal. Avoid
+  scanning all page nodes or per-token hit-testing to discover occlusion.
+  Keep markers/cards on the document plane and retain X's existing edge rules.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
   sharing, budgets and manual retries. Automatic free-model failover is an
   explicitly requested product feature from 0.20.0, enabled by default through
@@ -82,6 +90,26 @@ requiring a backend or build step just to install it.
   semantic merging. Saving, searching, notes, manual mastered status, recall,
   export and import must make no AI or catalog requests. Preserve uncertainty
   labels; manual mastered status is not a model assessment of vocabulary level.
+- From 0.24.0-beta.1, show already available English glosses first, with Chinese
+  on demand; keep Chinese-only legacy results usable without a new request.
+  Collection browsing also leads with English, folding the meaning/example
+  translations separately. Continuous manual recall follows a snapshot of all
+  matching IDs and criteria, skipping removed or newly nonmatching records.
+  Reset answers per entry; never infer mastery or add scheduling. Dirty notes
+  require an explicitly labelled save-and-continue action, and a failed write
+  must keep the current entry and input. These local paths start no requests.
+- From beta.2, gloss may propose a complete continuous fixed expression containing
+  the clicked occurrence. Validate exact surrounding text, word boundaries and
+  length; use its full range for title, highlighting and favorites. Invalid
+  proposals become unknown rather than attaching phrase meaning to a word.
+  Keep single-word legacy caches; never invent phrase IPA or a single-word lemma.
+  Sentence mode is separately explicit: tap one word to analyse its complete
+  source sentence, without first requesting define. Keep the word floating shell,
+  document-plane anchor and original-text highlights; no full-article modal.
+  Validate ordered exact source fragments, bounded modifiers, sentence size and
+  prose barriers. Unverifiable structure is a cached unknown, not a reason to
+  retry providers. Transport failures retain normal routing. Preserve cancellation,
+  sentence-specific cache identity, actual usage and settings/word return state.
 - From 0.23.0, a word looked up inside an AI definition or example can also be
   bookmarked directly from the one-line gloss. Save its exact selected sentence
   and offsets, original page provenance, generated source kind and parent term.
@@ -136,13 +164,16 @@ requiring a backend or build step just to install it.
 
 ## Validation and delivery
 
-For the user-directed 0.23.1 UX hotfix, run `npm run check`, `git diff --check`
-and only focused existing scenarios needed to verify entry routing, cancelled
-gesture clicks, configuration feedback and returning from settings. Do not run
-the blanket UI/full suites or capture matrices for this patch, or add artificial
-tests to increase counts. Report observed behavior and remaining iPhone limits;
-test counts do not establish quality. This patch-specific scope takes precedence
-over the general suite guidance below.
+The user explicitly requests only necessary validation. Run `npm run check`,
+`git diff --check` and the smallest meaningful scenarios for the changed paths.
+For the 0.24.0 article work, focus on inline formula boundaries/offsets and manual-only behavior,
+section source lifecycle, actual native edge-button taps and reading recovery,
+and date-abbreviation sentence extraction. Earlier collection/free-pool work need not be
+rerun without a new reason. Do not run blanket UI/full suites or capture matrices
+by default, or add artificial tests to increase counts. Broaden only when an
+unresolved issue warrants it. This scope takes precedence over general command
+examples below. Describe observed behavior and actual iPhone limits instead of
+using test counts as evidence of quality.
 
 Install engines once: `npx playwright install --with-deps webkit chromium`.
 

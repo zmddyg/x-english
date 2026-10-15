@@ -4,7 +4,7 @@ const { MANUAL_CONFIG, DEFINITION, EXAMPLE, SENTENCE, mount, dialog, launcherMen
 const SAVED_KEY = 'xenglish.saved.v1';
 const config = { ...MANUAL_CONFIG, showPhonetic: false };
 const help = page => dialog(page).locator('.gloss-help');
-const word = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的简短中文提示`, exact: true });
+const word = (page, term) => dialog(page).getByRole('button', { name: `查看 ${term} 的词义提示`, exact: true });
 const bookmark = (page, term, pressed = false) => help(page).getByRole('button', {
   name: `${pressed ? '取消收藏' : '收藏'}词内查询的 ${term}`, exact: true
 });
@@ -32,6 +32,8 @@ test('saving a repeated word captures the clicked definition occurrence and adds
   await open(page);
   await word(page, 'method').last().tap();
   await expect(bookmark(page, 'method')).toBeEnabled();
+  await expect(help(page).locator('.gloss-help-meaning')).toHaveText('method · ' + result.definition);
+  await expect(help(page).locator('.gloss-help-chinese')).toBeHidden();
   await expect(help(page).locator('.word-phonetic')).toContainText('/ˈmeθəd/');
   await expect(help(page).locator('.word-pos')).toHaveText('n.');
   const dictionaryBefore = await page.evaluate(() => window.__gm.dictionaryRequests.length);
