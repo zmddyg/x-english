@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, enterPicking, dialog, launcher, selectText, requests, requestCount, close, openSettings, gestureScroll, scrollPage } = require('./helpers');
+const { DEFAULT_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, enterPicking, dialog, launcher, selectText, pickWord, requests, requestCount, close, openSettings, gestureScroll, scrollPage } = require('./helpers');
 
 const lookup = (page, term) => page.getByRole('button', { name: `查询选中的 ${term}`, exact: true });
 async function openFromSelection(page, term = 'apology') {
@@ -213,22 +213,67 @@ test('tapping a second marked word replaces a pending popup and ignores the firs
 
 test('direct popover settings use a modal sheet while phrase selection returns to original text', async ({ page }) => {
   await mount(page);
-  await openFromSelection(page);
+  const phrase = 'a sop to his critics';
+  await openFromSelection(page, phrase);
   await openSettings(page);
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'true');
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
-  await close(page);
+  await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog(page).getByRole('heading', { name: phrase, exact: true })).toBeVisible();
   await unlocked(page);
-  await openFromSelection(page);
   await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
   await expect(dialog(page)).toHaveAttribute('aria-modal', 'false');
   await expect(dialog(page)).toHaveClass(/inline-mode/);
   await unlocked(page);
   await expect(dialog(page).getByRole('button', { name: '点词即查', exact: true })).toBeVisible();
+  await expect(dialog(page).locator('[data-picker-selection]')).toHaveText(phrase);
   await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toBeEnabled();
   expect(await requestCount(page)).toBe(1);
   await close(page);
   await unlocked(page);
+});
+
+test('settings cancel and save return to the same completed word without new requests', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mount(page);
+  await enterPicking(page);
+  const readingScroll = await page.evaluate(() => scrollY);
+  await dialog(page).getByRole('button', { name: '选词组', exact: true }).tap();
+  await pickWord(page, 'contrition').tap();
+  await dialog(page).getByRole('button', { name: '查看词义', exact: true }).tap();
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
+  await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap();
+  await expect(dialog(page).getByText(EXAMPLE.example, { exact: true })).toBeVisible();
+  await dialog(page).getByRole('button', { name: '查看例句中文', exact: true }).tap();
+  await expect(dialog(page).locator('.word-pronunciation')).toBeVisible();
+  const traffic = () => page.evaluate(() => ({ ai: window.__gm.requests.length, dictionary: window.__gm.dictionaryRequests.length }));
+  const before = await traffic();
+  for (const action of ['取消', '保存并返回']) {
+    await openSettings(page);
+    await dialog(page).getByRole('button', { name: action, exact: true }).click();
+    await expect(dialog(page)).toHaveClass(/word-mode/);
+    await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+    await expect(dialog(page).getByText(DEFINITION.chinese, { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText(EXAMPLE.example, { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText(EXAMPLE.chinese, { exact: true })).toBeVisible();
+    await unlocked(page);
+    expect(await traffic()).toEqual(before);
+  }
+  await scrollPage(page, 950);
+  await expect(launcher(page)).toBeVisible();
+  await launcher(page).tap();
+  await expect(dialog(page).getByRole('button', { name: '点词即查', exact: true })).toBeVisible();
+  await scrollPage(page, readingScroll);
+  await pickWord(page, 'contrition').tap();
+  await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('contrition');
+  await openSettings(page);
+  await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(dialog(page).getByRole('button', { name: '点词即查', exact: true })).toBeVisible();
+  await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('contrition');
+  expect(await traffic()).toEqual(before);
 });
 
 test('tapping a word on the original text replaces its toolbar with an anchored popup', async ({ page }) => {

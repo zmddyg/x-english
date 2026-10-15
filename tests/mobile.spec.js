@@ -171,13 +171,29 @@ test('opening settings prevents a late definition from replacing the settings fo
   await page.evaluate(() => window.__gm.respond(0));
   await termButton(page).click();
   await waitForRequests(page, 2);
-  await close(page);
-  await openHome(page);
   await openSettings(page);
   await expect(page.getByLabel('API 地址', { exact: true })).toBeVisible();
   await page.evaluate(() => window.__gm.respond(1));
   await expect(page.getByLabel('API 地址', { exact: true })).toBeVisible();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
+  await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+  await expect(dialog(page).getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
+  expect(await requestCount(page)).toBe(2);
+  const retry = dialog(page).getByRole('button', { name: '重试', exact: true });
+  await dialog(page).evaluate(node => Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  // WebKit's locator auto-scroll can scroll the page past an already visible
+  // document-plane card. Verify its real hit target, then use the iPhone touch.
+  await expect.poll(() => retry.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight &&
+      node.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node;
+  })).toBe(true);
+  const bounds = await retry.boundingBox();
+  await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  expect(await requestCount(page)).toBe(2);
 });
 
 test('AI definitions are rendered as text instead of executable HTML', async ({ page }) => {
@@ -193,13 +209,18 @@ test('AI definitions are rendered as text instead of executable HTML', async ({ 
 test('first-run settings save through GM storage and survive reload', async ({ page }) => {
   await mount(page, { config: null });
   await analyzeTweet(page);
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(dialog(page)).toContainText('请填写 API Key');
+  await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0);
+  await dialog(page).getByRole('button', { name: '检查设置', exact: true }).click();
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(0);
   await page.getByLabel('API 地址', { exact: true }).fill('https://api.example.test/v1/chat/completions');
   await page.getByLabel('模型', { exact: true }).fill('my-reading-model');
   await page.getByLabel('API Key', { exact: true }).fill('saved-test-key');
   await page.getByRole('button', { name: '保存并返回', exact: true }).click();
-  await expect(page.getByRole('button', { name: '返回阅读', exact: true })).toBeVisible();
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(dialog(page).getByRole('button', { name: '检查词汇', exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(0);
   await close(page);
   await analyzeTweet(page);
@@ -243,6 +264,7 @@ for (const width of [390, 320]) {
 test('settings stay scrollable inside a shortened visual viewport when the keyboard opens', async ({ page }) => {
   await mount(page, { config: null });
   await analyzeTweet(page);
+  await dialog(page).getByRole('button', { name: '检查设置', exact: true }).click();
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   await page.evaluate(() => {
     Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 400 });

@@ -137,19 +137,24 @@ test('closing a phrase selection resets its range when opening another tweet', a
   expect((await requests(page)).some(call => call.input.task === 'define')).toBe(false);
 });
 
-test('a first-run picker stays local and asks for API settings only on a word lookup', async ({ page }) => {
+test('a first-run lookup keeps the selected word and opens settings only by explicit action', async ({ page }) => {
   await mount(page, { config: null });
   await openPicker(page);
   expect(await requestCount(page)).toBe(0);
   await pick(page, 'apology').tap();
+  await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
+  await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0);
+  await expect(dialog(page)).toContainText('请填写 API Key');
+  await dialog(page).getByRole('button', { name: '检查设置', exact: true }).click();
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(dialog(page).getByRole('button', { name: '选词组', exact: true })).toBeVisible();
-  await expect(dialog(page).getByRole('button', { name: '查看词义', exact: true })).toHaveCount(0);
+  await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
   expect(await requestCount(page)).toBe(0);
   await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0);
-  await pick(page, 'apology').tap();
-  await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
+  await expect(dialog(page).getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
+  await expect(dialog(page).getByRole('button', { name: '检查设置', exact: true })).toBeVisible();
+  await expect(dialog(page)).toContainText('请填写 API Key');
+  await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0);
   expect(await requestCount(page)).toBe(0);
 });
 

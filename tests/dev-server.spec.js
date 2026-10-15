@@ -94,10 +94,9 @@ test('anonymous free-pool settings, directory refresh, lookup and cache remain e
   await page.getByLabel('AI 服务', { exact: true }).selectOption('kilo');
   await expect(page.getByLabel('API Key', { exact: true })).toBeHidden();
   await page.getByRole('button', { name: '保存并返回', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '英文助读', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '推文助读' })).toBeHidden();
   await expect(page.locator('html')).toHaveAttribute('data-preview-requests', '0');
   await expect(page.locator('html')).toHaveAttribute('data-preview-catalog-requests', '0');
-  await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.locator('#tweet-a').scrollIntoViewIfNeeded();
   await selectText(page, 'contrition');
   await page.getByRole('button', { name: '查询选中的 contrition', exact: true }).tap();

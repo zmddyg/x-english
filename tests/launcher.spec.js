@@ -67,7 +67,7 @@ test('ordinary menu taps reach settings and reading controls without querying pr
   expect(await requestCount(page)).toBe(0);
 });
 
-test('holding a browser pointer opens the menu and its release click cannot enter picking', async ({ page }) => {
+test('holding opens the menu without letting its release choose reading or a menu action', async ({ page }) => {
   await ready(page);
   const box = await launcher(page).boundingBox();
   // WebKit's public automation API has touch taps but no touch-hold primitive.
@@ -76,10 +76,19 @@ test('holding a browser pointer opens the menu and its release click cannot ente
   await page.mouse.down();
   await expect(launcherMenu(page)).toHaveAttribute('aria-expanded', 'true');
   await page.mouse.up();
+  // Safari can retarget a compatibility click to a newly revealed surface.
+  // The original hold must not become a Settings click just because it moved
+  // under the finger. A fresh intentional touch remains immediately usable.
+  await item(page, '设置').evaluate(node => node.dispatchEvent(new MouseEvent('click', {
+    bubbles: true, composed: true, cancelable: true, detail: 1
+  })));
   await settleMenu(page);
   await expect(menu(page)).toBeVisible();
   await expect(dialog(page)).toBeHidden();
   expect(await requestCount(page)).toBe(0);
+  await item(page, '设置').tap();
+  await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
+  await close(page);
   // A new deliberate touch must work even inside the old compatibility-click
   // suppression window; it is a different press, not the release above.
   await launcher(page).tap();

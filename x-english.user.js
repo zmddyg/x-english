@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.23.0
+// @version      0.23.1
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.23.0';
+  const VERSION = '0.23.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -646,6 +646,8 @@
   let popupFrame = null;
   let inlinePicker = null;
   let quickPicker = null;
+  let settingsReturn = null;
+  let wordReadingContext = null;
   // A reading session belongs to the open page, never its first paragraph or
   // tweet. Source identity still guards each lookup and selected phrase.
   let articleSession = null;
@@ -1700,7 +1702,8 @@
     .inline-mode .handle { display: none; }
     .inline-mode .header { padding: 2px 6px 0 14px; border: 0; gap: 4px; }
     .inline-mode h2 { font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--muted); }
-    .inline-mode .header > .button:first-of-type { display: none; }
+    .inline-mode .header > .button { min-width: 44px; min-height: 44px; flex: none; padding: 8px; border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; }
+    .inline-mode .word-bookmark { display: none; }
     .inline-mode .header > .button:last-of-type { width: 44px; height: 44px; flex: none; padding: 0; border: 0; font-size: 24px; line-height: 1; font-weight: 300; background: transparent; color: var(--muted); }
     .inline-mode .body { padding: 0 14px 12px; }
     .inline-hint { font-size: 12px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2087,6 +2090,7 @@
   let launcherAnimations = [];
   let launcherGesture = null;
   let launcherIgnoreClickUntil = 0;
+  let launcherSuppressedPointer = null;
   let launcherAutoSaving = false;
   // The dock's menu owns a reversible shared timeline, separate from content
   // feedback animations. Repeated taps reverse the current pose, never reset it.
@@ -2164,6 +2168,20 @@
     clearTimeout(launcherGesture.timer);
     launcherGesture = null;
   }
+  // A hold can reveal a menu item under the finger. Safari's compatibility
+  // click must not turn that same release into a new menu action.
+  articleDock.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || event.isPrimary === false ||
+        (launcherGesture && launcherGesture.id !== event.pointerId)) return;
+    launcherIgnoreClickUntil = 0;
+    launcherSuppressedPointer = null;
+  }, true);
+  articleDock.addEventListener('click', event => {
+    const keyboard = event.detail === 0 && !['touch', 'pen'].includes(event.pointerType);
+    if (keyboard || performance.now() >= launcherIgnoreClickUntil) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    pressedLookup = null;
+  }, true);
   launcher.addEventListener('pointerdown', event => {
     cancelLauncherPress();
     if (event.button !== 0 || event.isPrimary === false) return;
@@ -2180,10 +2198,15 @@
   document.addEventListener('pointermove', event => {
     if (launcherGesture?.id === event.pointerId && Math.hypot(event.clientX - launcherGesture.x, event.clientY - launcherGesture.y) > 8) {
       launcherIgnoreClickUntil = performance.now() + 700;
+      launcherSuppressedPointer = event.pointerId;
       cancelLauncherPress(); pressedLookup = null;
     }
   }, { passive: true, capture: true });
   document.addEventListener('pointerup', event => {
+    if (launcherSuppressedPointer === event.pointerId) {
+      launcherIgnoreClickUntil = performance.now() + 700;
+      launcherSuppressedPointer = null;
+    }
     if (launcherGesture?.id !== event.pointerId) return;
     if (launcherGesture.fired) launcherIgnoreClickUntil = performance.now() + 700;
     cancelLauncherPress();
@@ -2214,11 +2237,17 @@
     setLauncherMenu(false);
   }, true);
   document.addEventListener('touchstart', event => {
-    if (event.touches?.length > 1) { launcherIgnoreClickUntil = performance.now() + 700; cancelLauncherPress(); pressedLookup = null; }
+    if (event.touches?.length > 1) {
+      launcherSuppressedPointer = launcherGesture?.id ?? launcherSuppressedPointer;
+      launcherIgnoreClickUntil = performance.now() + 700; cancelLauncherPress(); pressedLookup = null;
+    }
   }, { passive: true, capture: true });
   document.addEventListener('touchcancel', () => { cancelLauncherPress(); pressedLookup = null; }, { passive: true, capture: true });
   document.addEventListener('scroll', () => {
-    if (launcherGesture) launcherIgnoreClickUntil = performance.now() + 700;
+    if (launcherGesture) {
+      launcherSuppressedPointer = launcherGesture.id;
+      launcherIgnoreClickUntil = performance.now() + 700;
+    }
     cancelLauncherPress(); if (launcherMenuOpen) setLauncherMenu(false);
   }, { passive: true, capture: true });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { cancelLauncherPress(); setLauncherMenu(false, { immediate: true }); } });
@@ -2735,6 +2764,7 @@
   }, true);
 
   function open(tweet, trigger, view = 'home') {
+    resetSettingsNavigation();
     cancelLauncherPress(); setLauncherMenu(false);
     cancelRequest();
     selected = tweet;
@@ -2748,12 +2778,13 @@
     syncViewport();
     closeButton.focus({ preventScroll: true });
     if (tweet && platformEnabled()) renderInlinePicker(tweet);
-    else if (view === 'settings') void showSettings();
+    else if (view === 'settings') void showSettings({ origin: 'page' });
     else if (view === 'saved') void showSavedLibrary();
     else showHome();
   }
 
   function close({ restoreFocus = true } = {}) {
+    resetSettingsNavigation();
     const pose = isOpen ? exitPose() : null;
     stopAllMotions();
     animateExit(pose);
@@ -2967,7 +2998,7 @@
         config = next;
         stopDwell(); discardStaleRequests();
         if (isOpen && currentView === 'home') {
-          if (platform.id === 'wikipedia' && !previous) {
+          if (!previous) {
             scan();
             const source = entryReadingSource();
             if (source) { open(source, launcher); syncArticleEntry(); return; }
@@ -3507,7 +3538,56 @@
     return '';
   }
 
-  async function showSettings() {
+  function resetSettingsNavigation() {
+    settingsReturn = null;
+    wordReadingContext = null;
+  }
+
+  function readingConfigIssue() {
+    return configReadFailed
+      ? '已有设置未能读取，请刷新页面后重试；原有服务和 Key 不会被覆盖。'
+      : routingConfigError(config, { pendingCatalog: true });
+  }
+
+  function captureSettingsOrigin() {
+    const page = readingPageId();
+    if (currentView === 'word' && wordReadingContext) {
+      return { view: 'word', page, ...wordReadingContext,
+        chineseExpanded: body.querySelector('.word-tools [aria-expanded="true"]') !== null,
+        exampleChineseExpanded: body.querySelector('.example [aria-expanded="true"]') !== null,
+        session: articleSession ? { ...articleSession } : null };
+    }
+    if (currentView === 'inline-picker' && inlinePicker) {
+      return { view: 'inline-picker', page, tweet: inlinePicker.tweet, mode: inlinePicker.mode,
+        chosen: inlinePicker.chosen ? { ...inlinePicker.chosen } : null,
+        recommendations: inlinePicker.recommendations };
+    }
+    return { view: currentView === 'home' ? 'home' : 'page', page };
+  }
+
+  function returnFromSettings() {
+    const origin = settingsReturn;
+    settingsReturn = null;
+    if (!origin || origin.view === 'page' || origin.page !== readingPageId()) { close(); return; }
+    if (origin.view === 'home') { showHome(); return; }
+    const fresh = refreshSource(origin.tweet);
+    if (!platformEnabled() || !fresh || fresh.node !== origin.tweet.node || fresh.text !== origin.tweet.text) { close(); return; }
+    if (origin.view === 'word') {
+      articleSession = origin.session;
+      void showWord(origin.tweet, origin.item, origin.point, origin);
+    } else {
+      renderInlinePicker(origin.tweet, origin.mode, origin.chosen);
+      if (origin.recommendations) {
+        inlinePicker.recommendations = origin.recommendations;
+        updatePickerControls(inlinePicker);
+        paintMarks();
+      }
+    }
+  }
+
+  async function showSettings({ origin: entryOrigin } = {}) {
+    if (entryOrigin === 'page') settingsReturn = { view: 'page', page: readingPageId() };
+    else if (currentView !== 'settings') settingsReturn = captureSettingsOrigin();
     cancelRequest();
     currentView = 'settings';
     panelMode(false);
@@ -3722,7 +3802,7 @@
     const save = el('button', 'button primary', '保存并返回');
     save.type = 'submit';
     actions.append(save);
-    actions.append(button('取消', () => { if (selected) renderInlinePicker(selected); else showHome(); }));
+    actions.append(button('取消', returnFromSettings));
     form.append(notice, actions);
     const backup = el('section', 'control-group config-backup');
     backup.append(el('h3', '', '更新与设置备份'),
@@ -3822,7 +3902,7 @@
       try {
         await persistConfig(next, baseline);
         applyConfig(next);
-        if (isOpen && turn === revision) showHome();
+        if (isOpen && turn === revision) returnFromSettings();
       } catch (error) {
         if (isOpen && turn === revision) textFeedback(notice, error.message || '保存失败，请稍后重试。', 'error');
       } finally { save.disabled = false; setBusy(save, false); }
@@ -4821,10 +4901,11 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     return job.result;
   }
 
-  function uiError(error, retry) {
+  function uiError(error, retry, { settingsOnly = false } = {}) {
     status(error.message, true);
     const actions = el('div', 'actions');
-    actions.append(button('重试', retry, 'button primary'), button('检查设置', () => { void showSettings(); }));
+    if (!settingsOnly) actions.append(button('重试', retry, 'button primary'));
+    actions.append(button('检查设置', () => { void showSettings(); }, settingsOnly ? 'button primary' : 'button'));
     body.append(actions);
     reveal(actions, 'content');
   }
@@ -5031,17 +5112,22 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     return row.childElementCount ? row : null;
   }
 
-  async function showWord(tweet, item, point = null) {
+  async function showWord(tweet, item, point = null, resume = null) {
     if (!platformEnabled()) { open(null, launcher); return; }
     selected = tweet;
     cancelRequest();
     const turn = revision;
+    const context = wordReadingContext = { tweet, item, point, result: resume?.result || null,
+      example: resume?.example || null };
     currentView = 'word';
     isOpen = true;
     // A recommendation opens a single contextual card. Explicit manual picking
     // continues across the feed; merely inspecting an automatic mark must not
     // turn off future automatic reading after that card scrolls offscreen.
-    if (tweet.kind === 'article' || articleSessionActive()) beginReadingSession(tweet, 'quick');
+    if (tweet.kind === 'article' || articleSessionActive()) {
+      const mode = articleSessionActive() ? articleSession.mode : 'quick';
+      beginReadingSession(tweet, mode);
+    }
     else articleSession = null;
     wordAnchor = { tweet, item, point, line: null };
     panelMode(true);
@@ -5070,7 +5156,13 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     paintMarks();
     await configReady;
     if (!isOpen || turn !== revision) return;
-    if (routingConfigError(config, { pendingCatalog: true }) || configReadFailed) { await showSettings(); return; }
+    const issue = readingConfigIssue();
+    if (!resume?.result && (issue || resume)) {
+      pending.remove(); body.removeAttribute('aria-busy');
+      uiError(new Error(issue || '查询已暂停，点重试继续。'), () => { void showWord(tweet, item, point); }, { settingsOnly: Boolean(issue) });
+      positionWordPopup();
+      return;
+    }
     if (tweet.text.length > MAX_TEXT) {
       pending.remove(); body.removeAttribute('aria-busy');
       status('这段正文太长，请先选一段 12,000 字符以内的英文。', true); return;
@@ -5080,9 +5172,10 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       occurrence: { before: tweet.text.slice(Math.max(0, start - 160), start), selected: item.term, after: tweet.text.slice(end, end + 160) },
     } : {};
     try {
-      const result = await model('define', { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence },
+      const result = resume?.result || await model('define', { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence },
         { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
       if (!isOpen || turn !== revision) return;
+      context.result = result;
       pending.remove();
       const glossHelp = createGlossHelp(turn, tweet, item.term);
       const definition = glossHelp.text(result.definition, 'entry-definition', 'definition');
@@ -5100,7 +5193,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       entry.append(definition, translation.lastElementChild);
       if (result.certainty === 'tentative') entry.append(el('p', 'hint', '仅按当前上下文推测'));
       if (result.certainty === 'unknown') entry.append(el('p', 'hint', '待确认，收藏只保留当前语境'));
-      let currentExample = null;
+      let currentExample = context.example;
       let savingBookmark = false;
       let removedBookmark = null;
       let savedFeedback = null;
@@ -5115,8 +5208,10 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         void pronunciationReady.then(async () => {
           if (!wordCurrent() || !config.showPhonetic) return;
           updateMetadata();
-          await lookupPronunciation(item.term, result.partOfSpeech || '');
-          updateMetadata();
+          if (!resume) {
+            await lookupPronunciation(item.term, result.partOfSpeech || '');
+            updateMetadata();
+          }
         }).catch(() => { /* Missing dictionary data leaves the reading blank. */ });
       }
       const snapshot = () => savedSnapshot(tweet, { ...item, start, end }, result, currentExample);
@@ -5193,6 +5288,18 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       setDisclosure(entry, true);
       reveal(definition, 'content');
       const exampleHost = el('div');
+      function displayExample(next) {
+        const card = el('div', 'example');
+        const sentence = glossHelp.text(next.example, 'example-text', 'example');
+        const chinese = foldedChinese(next.chinese, '查看例句中文', '收起例句中文');
+        card.append(el('p', 'source-label', 'ANOTHER CONTEXT'), sentence, chinese);
+        const resultHeight = exampleHost.offsetHeight;
+        exampleHost.replaceChildren(card);
+        exampleButton.hidden = true;
+        setDisclosure(exampleHost, true, { fromHeight: resultHeight });
+        if (resume?.exampleChineseExpanded) chinese.firstElementChild.click();
+        reveal(card);
+      }
       const exampleButton = button('换个语境', async () => {
         if (result.certainty !== 'clear') return;
         exampleButton.disabled = true;
@@ -5210,6 +5317,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
             { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
           if (!isOpen || turn !== revision) return;
           currentExample = next;
+          context.example = next;
           const draft = snapshot();
           void savedReady.then(async () => {
             const stored = savedFind(draft);
@@ -5219,14 +5327,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
               if (savedFind(draft)) bookmarkFeedback(error.message || '例句未能保存，请稍后再试。', true);
             }
           });
-          const card = el('div', 'example');
-          const sentence = glossHelp.text(next.example, 'example-text', 'example');
-          card.append(el('p', 'source-label', 'ANOTHER CONTEXT'), sentence, foldedChinese(next.chinese, '查看例句中文', '收起例句中文'));
-          const resultHeight = exampleHost.offsetHeight;
-          exampleHost.replaceChildren(card);
-          exampleButton.hidden = true;
-          setDisclosure(exampleHost, true, { fromHeight: resultHeight });
-          reveal(card);
+          displayExample(next);
         } catch (error) {
           if (isOpen && turn === revision) {
             const note = el('p', 'error', error.message); note.setAttribute('role', 'alert');
@@ -5251,6 +5352,8 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         body.append(why);
       }
       body.append(exampleHost, glossHelp.host);
+      if (resume?.chineseExpanded) chineseToggle.click();
+      if (currentExample) displayExample(currentExample);
       reveal(actions, 'content');
     } catch (error) {
       if (isOpen && turn === revision) { pending.remove(); uiError(error, () => { void showWord(tweet, item); }); }
@@ -5606,12 +5709,11 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     return { article, tweet, item: { term: tweet.text.slice(start, end), sense: '', kind: 'manual', start, end } };
   }
 
-  // Starting a reading session does not need an on-screen paragraph. A known
-  // Wikipedia passage can seed the mode at the masthead; only visible words
-  // receive hit targets, and entering the mode never sends a model request.
+  // A known article can seed reading at its masthead or media, before prose
+  // enters the viewport. Only visible words receive hit targets.
   function entryReadingSource() {
     const visible = getReadingSource();
-    if (visible || platform.id !== 'wikipedia') return visible;
+    if (visible) return visible;
     let heading = null;
     for (const source of longformSources) {
       const fresh = refreshSource(source);
@@ -5629,8 +5731,8 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     const term = nativeLookup?.item.term;
     const active = articleSessionActive();
     const needsEnable = Boolean(siteTrial) && !platformEnabled();
-    const unavailable = platform.id === 'wikipedia' && !needsEnable && !term && !active && !source
-      ? wikipediaArticlePage() ? '等待正文' : '此页不支持' : '';
+    const unavailable = siteTrial && !needsEnable && !term && !active && !source
+      ? platform.id === 'wikipedia' && !wikipediaArticlePage() ? '此页不支持' : '等待正文' : '';
     const nextEntry = term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : unavailable || (articleMode ? 'article' : 'feed');
     const changed = launcher.getAttribute('data-xenglish-entry') !== nextEntry;
     launcher.hidden = !reading;
@@ -5672,7 +5774,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       updateNativeSelection();
       if (articleSessionActive()) { continueArticlePicking(); return; }
       const articleSource = entryReadingSource();
-      if (!articleSource && platform.id === 'wikipedia' && platformEnabled()) return;
+      if (!articleSource && siteTrial && platformEnabled()) { syncArticleEntry(); return; }
       open(articleSource, launcher);
       syncArticleEntry();
       return;
@@ -5822,7 +5924,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     overlay.style.cssText = ''; sheet.style.cssText = ''; sheet.removeAttribute('data-placement'); sheet.removeAttribute('aria-hidden');
     sheet.setAttribute('aria-modal', 'false');
     title.textContent = '原文选词'; title.removeAttribute('lang');
-    closeButton.textContent = '×'; settingsButton.hidden = true;
+    closeButton.textContent = '×'; settingsButton.hidden = false;
     launcher.hidden = true; overlay.hidden = false;
     body.removeAttribute('aria-busy'); body.replaceChildren(); body.scrollTop = 0;
     window.getSelection()?.removeAllRanges();
@@ -5876,7 +5978,15 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     body.setAttribute('aria-busy', 'true');
     await configReady;
     if (!isOpen || currentView !== 'inline-picker' || inlinePicker !== state || turn !== revision) return;
-    if (routingConfigError(config, { pendingCatalog: true }) || configReadFailed) { await showSettings(); return; }
+    const issue = readingConfigIssue();
+    if (issue) {
+      state.pending = false; state.check.disabled = false;
+      setBusy(state.check, false); body.removeAttribute('aria-busy');
+      textFeedback(state.check, '检查词汇');
+      inlineNotice(state, issue, true);
+      state.notice.append(button('检查设置', () => { void showSettings(); }, 'button quiet'));
+      return;
+    }
     try {
       const result = await model('select', { tweet: state.tweet.text },
         { valid: () => isOpen && turn === revision && freshInlinePicker(state) });

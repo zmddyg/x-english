@@ -28,9 +28,9 @@ requiring a backend or build step just to install it.
   and `en.m.wikipedia.org`. Main Page sources are manual-only; exclude
   citations, references, infoboxes, navigation, editing and hidden sections.
   Only intercept eligible inline prose links during active word picking; keep
-  normal navigation and section controls working. After enabling Wikipedia, enter
-  original-text picking directly. An offscreen but identified article source
-  may start a Wikipedia reading session; no source must show a waiting/unsupported state,
+  normal navigation and section controls working. After enabling either pilot,
+  enter original-text picking directly when a source is identified. An offscreen article source
+  may start a Spectrum or Wikipedia reading session; no source must show a waiting/unsupported state,
   not silently open reading control. Do not auto-expand or fetch
   hidden/full articles, or widen site matching to arbitrary websites.
 - UI-only actions do not call AI. Preserve contextual caching, in-flight request
@@ -135,6 +135,14 @@ requiring a backend or build step just to install it.
   Cambridge-checked forms for spoof and peripheral, not guessed derivatives.
 
 ## Validation and delivery
+
+For the user-directed 0.23.1 UX hotfix, run `npm run check`, `git diff --check`
+and only focused existing scenarios needed to verify entry routing, cancelled
+gesture clicks, configuration feedback and returning from settings. Do not run
+the blanket UI/full suites or capture matrices for this patch, or add artificial
+tests to increase counts. Report observed behavior and remaining iPhone limits;
+test counts do not establish quality. This patch-specific scope takes precedence
+over the general suite guidance below.
 
 Install engines once: `npx playwright install --with-deps webkit chromium`.
 
