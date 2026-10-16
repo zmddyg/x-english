@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.24.0
+// @version      0.24.1
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.24.0';
+  const VERSION = '0.24.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -57,7 +57,11 @@
     openrouter: ['openrouter/free'],
     kilo: [], // Populated only from the verified public zero-price directory.
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, autoPace: 'saving', autoDailyLimit: 100, autoFallback: true, communityPool: false, mistralFreeMode: false, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, wordCardTransparency: 12, autoPace: 'saving', autoDailyLimit: 100, autoFallback: true, communityPool: false, mistralFreeMode: false, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
+  const validWordCardTransparency = value => Number.isInteger(value) && value >= 0 && value <= 60;
+  function syncWordCardAppearance() {
+    host.style.setProperty('--word-card-alpha', String(1 - config.wordCardTransparency / 100));
+  }
   function providerKind(endpoint) {
     try {
       const url = new URL(endpoint);
@@ -694,6 +698,7 @@
         if (!['saving', 'standard'].includes(config.autoPace)) config.autoPace = DEFAULTS.autoPace;
         if (![0, 30, 60, 120].includes(config.glmRetrySeconds)) config.glmRetrySeconds = DEFAULTS.glmRetrySeconds;
         if (![0, 50, 100, 200, 500].includes(config.autoDailyLimit)) config.autoDailyLimit = DEFAULTS.autoDailyLimit;
+        if (!validWordCardTransparency(config.wordCardTransparency)) config.wordCardTransparency = DEFAULTS.wordCardTransparency;
         config.serviceProfiles = serviceProfiles(config.serviceProfiles);
       }
       configState = '正常';
@@ -707,17 +712,19 @@
 
   function configBackupValue(value) {
     const invalid = () => { throw new Error('设置备份格式不完整或无效，未更改已有设置。'); };
-    if (!savedObject(value, Object.keys(DEFAULTS))) invalid();
+    // Settings backups predating this preference remain valid version 1 files.
+    if (!savedObject(value, Object.keys(DEFAULTS), Object.keys(DEFAULTS).filter(key => key !== 'wordCardTransparency'))) invalid();
     const result = {};
     for (const [key, initial] of Object.entries(DEFAULTS)) {
       if (key === 'serviceProfiles') continue;
+      if (key === 'wordCardTransparency' && !Object.prototype.hasOwnProperty.call(value, key)) { result[key] = initial; continue; }
       if (typeof value[key] !== typeof initial) invalid();
       if (typeof initial === 'string' && (value[key].length >= 4096 || /[\r\n]/.test(value[key]))) invalid();
       result[key] = value[key];
     }
     if (!Object.prototype.hasOwnProperty.call(PROFILES, result.selectionProfile) ||
         !['saving', 'standard'].includes(result.autoPace) || ![0, 50, 100, 200, 500].includes(result.autoDailyLimit) ||
-        ![0, 30, 60, 120].includes(result.glmRetrySeconds)) invalid();
+        ![0, 30, 60, 120].includes(result.glmRetrySeconds) || !validWordCardTransparency(result.wordCardTransparency)) invalid();
     const addressValid = address => {
       try { const url = new URL(address); return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash; }
       catch (_) { return false; }
@@ -780,6 +787,7 @@
   function applyConfig(next) {
     const changed = ['endpoint', 'model', 'apiKey', 'selectionProfile', 'autoFallback', 'communityPool', 'mistralFreeMode'].some(key => next[key] !== config[key]) || JSON.stringify(next.serviceProfiles) !== JSON.stringify(config.serviceProfiles);
     config = next;
+    syncWordCardAppearance();
     configReadFailed = false;
     configState = '正常';
     if (changed) {
@@ -1534,7 +1542,7 @@
       --group-border: transparent; --field-border: rgb(107 99 139 / 12%); --separator: rgb(90 90 126 / 10%);
       --control-inset: rgb(91 75 122 / 4%); --focus: #8c80b4;
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
-      --glass-panel: rgb(247 249 255 / 76%); --glass-word: rgb(249 251 255 / 58%);
+      --glass-panel: rgb(247 249 255 / 76%); --glass-word: rgb(249 251 255 / 58%); --word-card-rgb: 249 251 255;
       --glass-launcher: rgb(245 249 255 / 58%); --glass-border: rgb(113 119 146 / 9%);
       --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 8%), transparent 40%, rgb(132 148 213 / 2%));
       --glass-edge-light: rgb(255 255 255 / 38%); --glass-edge-shade: rgb(89 103 145 / 13%);
@@ -1636,6 +1644,17 @@
     input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
     .display-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 15px; cursor: pointer; }
     .display-option + .display-option { border-top: 1px solid var(--separator); }
+    .word-transparency { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--separator); }
+    .word-transparency-label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 15px; }
+    .word-transparency-value { color: var(--accent); font-variant-numeric: tabular-nums; }
+    input.word-transparency-range { width: 100%; height: 44px; min-height: 44px; padding: 0; margin: 4px 0 0; border: 0; border-radius: 0; background: transparent; accent-color: var(--switch-on); cursor: pointer; }
+    input.word-transparency-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+    .word-transparency-ends { display: flex; justify-content: space-between; margin-top: -3px; font-size: 12px; color: var(--muted); }
+    .word-opacity-preview { margin-top: 12px; padding: 12px; border-radius: 18px; background: linear-gradient(125deg, rgb(145 164 218 / 35%), transparent 55%), repeating-linear-gradient(0deg, transparent 0 10px, rgb(133 120 174 / 18%) 10px 12px, transparent 12px 22px), var(--soft); }
+    .word-opacity-sample { padding: 12px 16px; border-radius: 14px; background: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88)); color: var(--ink); }
+    .word-opacity-sample strong { display: block; font-size: 17px; }
+    .word-opacity-sample span { display: block; margin-top: 2px; font-size: 14px; }
+    .word-transparency-reset { margin-top: 4px; min-height: 44px; padding: 6px 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; }
     /* Retain the native checkbox semantics and whole-row label target. The
        thumb's position, not color alone, distinguishes the two states. */
     .display-option input { appearance: none; -webkit-appearance: none; position: relative; display: inline-block; flex: none; width: 48px; height: 28px; min-height: 28px; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 999px; background: var(--switch-track); box-shadow: inset 0 1px 2px var(--control-inset); cursor: pointer; }
@@ -1703,6 +1722,7 @@
     .overlay.word-mode, .overlay.inline-mode {
       background: transparent; pointer-events: none; display: block; padding: 0;
     }
+    .overlay.word-mode { --glass-word: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88)); }
     .overlay.word-mode { position: absolute; inset: auto; top: 0; left: 0; width: 100%; height: 0; }
     .inline-mode .sheet {
       position: absolute; pointer-events: auto; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px + var(--site-reading-bottom-inset, 0px));
@@ -1871,7 +1891,7 @@
         --action-well: rgb(170 159 233 / 9%); --switch-track: #625d76; --switch-on: #7869c2; --switch-thumb: #fbfaff;
         --control-inset: rgb(0 0 0 / 10%); --focus: #b9a7e5;
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
-        --glass-panel: rgb(27 30 43 / 80%); --glass-word: rgb(25 29 42 / 64%);
+        --glass-panel: rgb(27 30 43 / 80%); --glass-word: rgb(25 29 42 / 64%); --word-card-rgb: 25 29 42;
         --glass-launcher: rgb(29 34 50 / 64%); --glass-border: rgb(214 224 255 / 7%);
         --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 3%), transparent 40%, rgb(128 145 208 / 1%));
         --glass-edge-light: rgb(222 234 255 / 22%); --glass-edge-shade: rgb(0 0 0 / 18%);
@@ -1924,6 +1944,7 @@
         -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none;
       }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { background-color: var(--paper); }
+      .word-opacity-sample { background: var(--paper); }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { border-color: var(--muted); box-shadow: 0 4px 18px #0002; }
       .launcher:not([hidden]), .article-menu:not([hidden]) { background-color: var(--launcher-paper); border-color: var(--launcher-ink); color: var(--launcher-ink); box-shadow: 0 3px 12px #0002; }
       .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
@@ -1939,6 +1960,7 @@
         -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none;
       }
       .overlay.word-mode, .overlay.inline-mode { --paper: Canvas; --ink: CanvasText; --muted: CanvasText; --line: CanvasText; --soft: Canvas; --accent: LinkText; }
+      .word-opacity-sample { background: Canvas; color: CanvasText; }
       summary::before { background: CanvasText; forced-color-adjust: none; }
       .display-option input { border-color: ButtonText; background: Canvas; forced-color-adjust: none; }
       .display-option input:checked { background: Highlight; }
@@ -3725,6 +3747,43 @@
       displayFields[key] = input;
     }
     display.append(el('p', 'hint', '音标来自独立词典，优先美式；查询读音不占 AI 额度。词性由 AI 按当前语境提供。'));
+    const transparency = el('div', 'word-transparency');
+    const transparencyLabel = el('label', 'word-transparency-label');
+    transparencyLabel.htmlFor = 'xenglish-word-transparency';
+    const transparencyValue = el('output', 'word-transparency-value');
+    transparencyValue.setAttribute('for', 'xenglish-word-transparency');
+    transparencyValue.setAttribute('aria-hidden', 'true');
+    transparencyLabel.append(el('span', '', '词卡透明度'), transparencyValue);
+    const transparencyRange = el('input', 'word-transparency-range');
+    transparencyRange.type = 'range'; transparencyRange.id = 'xenglish-word-transparency';
+    transparencyRange.name = 'wordCardTransparency';
+    transparencyRange.min = '0'; transparencyRange.max = '60'; transparencyRange.step = '1';
+    transparencyRange.value = String(config.wordCardTransparency);
+    transparencyRange.setAttribute('aria-describedby', 'xenglish-word-transparency-hint');
+    const transparencyEnds = el('div', 'word-transparency-ends');
+    transparencyEnds.setAttribute('aria-hidden', 'true');
+    transparencyEnds.append(el('span', '', '更实'), el('span', '', '更透'));
+    const opacityPreview = el('div', 'word-opacity-preview');
+    opacityPreview.setAttribute('aria-hidden', 'true');
+    const opacitySample = el('div', 'word-opacity-sample');
+    opacitySample.append(el('strong', '', 'clarity'), el('span', '', '清晰；明晰'));
+    opacityPreview.append(opacitySample);
+    const updateTransparencyPreview = () => {
+      const value = Number(transparencyRange.value);
+      transparencyValue.textContent = `${value}%`;
+      transparencyRange.setAttribute('aria-valuetext', `透明度 ${value}%；0% 为实色`);
+      opacityPreview.style.setProperty('--word-card-alpha', String(1 - value / 100));
+    };
+    transparencyRange.addEventListener('input', updateTransparencyPreview);
+    updateTransparencyPreview();
+    const transparencyHint = el('p', 'hint', '0% 为实色。仅调整词卡和读句卡的背景，文字不变淡；保存后生效。');
+    transparencyHint.id = 'xenglish-word-transparency-hint';
+    const resetTransparency = button('恢复默认透明度', () => {
+      transparencyRange.value = String(DEFAULTS.wordCardTransparency);
+      updateTransparencyPreview();
+    }, 'button quiet word-transparency-reset');
+    transparency.append(transparencyLabel, transparencyRange, transparencyEnds, opacityPreview, transparencyHint, resetTransparency);
+    display.append(transparency);
     const connection = el('section', 'control-group');
     connection.append(el('h3', '', '连接你的 AI 服务'));
     const serviceField = el('label', 'field', 'AI 服务');
@@ -3961,7 +4020,7 @@
     form.insertBefore(backup, notice);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), wordCardTransparency: Number(transparencyRange.value), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       drafts[providerKind(next.endpoint)] = fieldValues();
       next.serviceProfiles = serviceProfiles(drafts);
       const error = routingConfigError(next, { pendingCatalog: true });
@@ -6991,6 +7050,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   });
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-testid', 'data-block', 'data-contents', 'contenteditable', 'lang', 'dir', 'class', 'style', 'hidden', 'aria-hidden', 'aria-expanded', 'inert', 'open'] });
   scan();
+  void configReady.then(syncWordCardAppearance);
   void Promise.all([configReady, cacheReady, usageReady]).then(() => { updateHomeStatus(); paintMarks(); considerCandidate(); });
   }
 })();

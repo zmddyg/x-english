@@ -24,6 +24,7 @@
 | 修改部分 | 搜索入口 |
 | --- | --- |
 | 颜色、玻璃、尺寸 | `style.textContent`、`:host`、`--glass-`、`.word-mode` |
+| 词卡透明度、设置样卡 | `wordCardTransparency`、`syncWordCardAppearance`、`.word-transparency`、`.word-opacity-sample` |
 | 弹性、淡出、切换 | `springSamples`、`reveal`、`motion`、`presentPanel` |
 | 内容展开与折叠箭头 | `setDisclosure`、`setDetailsExpanded` |
 | 词卡位置与可见性 | `positionWordPopup`、`wordAnchor` |
@@ -60,6 +61,7 @@
 
 ## 前端边界
 
+- 0.24.1 的透明度只作用于 word 模式背景，默认 12%，范围 0–60%；文字不使用 `opacity`。设置滑杆在本地样卡预览，成功保存后才更新 host 的 `--word-card-alpha`，关闭或取消不改变配置；读取及恢复设置后也同步。浅深色共用透明度，辅助功能实色规则保留优先级。旧 version 1 设置备份缺字段时补默认值，出现非法类型或范围仍拒绝导入，不更换存储版本。
 - beta.3 对文章站点使用实际边缘遮挡测量：`viewportBounds` 只检查已知页头/底栏的 fixed / sticky 宽组件，同步 pass 复用矩形；字词命中、原生点选判断和 word overlay 在同一可读区域裁剪。入口、inline toolbar 避底栏，不隐藏或代点网站控件；X 边距和文档坐标不变。
 - 维基 `snapshotText` 对行内数学写入明确 `[formula]` 和 `barriers`，真实英文 `segments` 保持 DOM 映射。`selectableSpan` 与原生 Range 都拒跨 barrier；含 barrier 来源仅手动查询，块级数学仍排除。月份缩写分句仅在后接日期时合并，原句位置与后句边界保留。
 - beta.2 的 `sentence` 是选词会话的一种模式，不新开模态或嵌套词卡。`showSentence` 复用 word 浮层和点击词的定位锚点，通过 `wordReadingContext.type` 区分内容；单独绘制原句主干高亮，不改变滚动坐标模型。设置返回识别句子视图；从词卡进入可恢复原结果。原文按钮直接查询完整句，不先发 define。
