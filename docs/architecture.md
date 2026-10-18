@@ -67,6 +67,7 @@
 
 ## 前端边界
 
+- 0.26.1 的设置提交区分连接变动与纯本地偏好。`localOnly` 必须同时核对首选服务、路由开关及补入首选后的规范化档案；仅此时允许保存尚未配置 AI 的阅读偏好。实际请求的配置校验和持久化保护保持原样。
 - 0.26.0 收藏词再次遇见：`savedEncounterIndex` 用精确保存词形和已校验可用 lemma 建本地索引；`savedEncounterMatches` 缓存词形候选，实时复核 DOM 屏障与普通链接，排除同语境文本且同 start/end 的原 occurrence。`readingEncounterMatches` / `paintSavedEncounters` 仅处理当前可见既有来源，quick 模式可点，range / sentence 让开；不扩大扫描范围或做词干 / 语义推断。
 - `showSavedEncounter` 复用 word 浮卡与当前原文锚点，旧语境通过 `savedContext(record, true)` 节选，高亮仍用精确位置。前后切换重置揭示，中文单独折叠，设置返回恢复本地状态；只有主动「查本句词义」进入 `showWord`，不继承旧 sense。`showSavedEncounters` 默认 true、独立保存于原配置，旧 version 1 备份缺字段补默认，不改 key / schema。本地显示、导航和返回不调用 AI / GET，不记录历史。详细边界见[再次遇见](reencounters.md)。
 

@@ -219,3 +219,24 @@ test('dismissing a pending import read does not restore or reopen a panel', asyn
   expect(await store(page)).toEqual(CONFIG);
   expect(await requestCount(page)).toBe(0);
 });
+
+
+test('local reading preferences save without a Key while connection changes still require a valid route', async ({ page }) => {
+  await settings(page, { config: { ...MANUAL_CONFIG, apiKey: '', showPhonetic: false } });
+  await page.getByRole('checkbox', { name: '提示再次遇到的收藏表达', exact: true }).uncheck();
+  await page.getByRole('slider', { name: '词卡透明度', exact: true }).fill('0');
+  await control(page, '保存并返回').click();
+  await expect(dialog(page).getByRole('heading', { name: '英文助读', exact: true })).toBeVisible();
+  const persisted = await store(page);
+  expect(persisted).toMatchObject({ apiKey: '', showPhonetic: false, showSavedEncounters: false, wordCardTransparency: 0 });
+  await openSettings(page);
+  await expect(page.getByRole('checkbox', { name: '提示再次遇到的收藏表达', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('slider', { name: '词卡透明度', exact: true })).toHaveValue('0');
+  await page.getByLabel('AI 服务', { exact: true }).selectOption('zhipu');
+  await control(page, '保存并返回').click();
+  await expect(dialog(page).locator('.settings-actions [role="alert"]')).not.toBeEmpty();
+  await expect(page.getByRole('heading', { name: '助读设置', exact: true })).toBeVisible();
+  expect(await store(page)).toEqual(persisted);
+  expect(await requestCount(page)).toBe(0);
+  expect(await page.evaluate(() => window.__gm.dictionaryRequests.length)).toBe(0);
+});
