@@ -31,6 +31,10 @@
 | 收藏列表、详情与局部入场 | `showSavedLibrary`、`showSavedDetail`、`savedContext`、`revealSavedList` |
 | 设置持久化与独立备份 | `persistConfig`、`applyConfig`、`configBackupValue`、`configBackupParse` |
 | 设置固定操作与慢读取反馈 | `settingsActions`、`panelProgress`、`cancelRequest`、`showSettings` |
+| 词典义项与请求共享 | `dictionarySenses`、`lookupDictionaryReference`、`boundedDictionaryReference`、`dictionaryConsumer` |
+| 词义反馈与本地筛选 | `feedbackReady`、`feedbackSet`、`feedbackHints`、`feedbackFilter`、`wordFeedbackControl`、`feedbackManagement` |
+| 用法归组与对照 | `savedUsageKey`、`savedUsageGroups`、`.saved-comparison` |
+| CSV / Anki 学习文件 | `savedStudyRows`、`savedStudyFile`、`savedStudyExport` |
 | 首页、设置和焦点 | `showHome`、`showSettings`、`panelMode`、`restorePageScroll` |
 | 统一入口、快捷菜单与长按 | `syncArticleEntry`、`activateLauncher`、`setLauncherMenu`、`cancelLauncherPress` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
@@ -62,6 +66,7 @@
 
 ## 前端边界
 
+- 0.25.0 的分组和对照保留独立 occurrence，不按 AI 猜测合并词义。相关用法位于回想的 answer 容器内，中文独立披露。标记反馈来自已经展示的词义，不沿用未核验的选词 hint；精确过滤与后续推荐提示分开，raw AI 缓存保留，手动查词不受限制。学习导出是筛选后的本地视图，完整 JSON 备份不变。
 - 0.24.2 设置操作区独立于滚动正文，但仍在同一个 `.sheet` 内，通过 `form` id 关联提交。按钮和错误常驻底部，不新增滤镜；`cancelRequest` 清理旧操作和等待提示，恢复设置时操作区与表单同时 inert。慢读取保留旧正文，以页头进度说明等待，关闭后不显示迟到结果。
 - 读句返回词义须重新核对 quick picker 模式，不把句子分析意外延续到下一次查词。收藏移除返回实际写入时的快照供撤销，不恢复详情打开时的旧数据；回想前进后返回列表通过 `revealFocusId` 补足可见项并定位，普通详情返回不改变原滚动习惯。
 - 0.24.1 的透明度只作用于 word 模式背景，默认 12%，范围 0–60%；文字不使用 `opacity`。设置滑杆在本地样卡预览，成功保存后才更新 host 的 `--word-card-alpha`，关闭或取消不改变配置；读取及恢复设置后也同步。浅深色共用透明度，辅助功能实色规则保留优先级。旧 version 1 设置备份缺字段时补默认值，出现非法类型或范围仍拒绝导入，不更换存储版本。
@@ -91,6 +96,8 @@
 | `xenglish.free-models.v1` | Kilo 公开免费目录的精简候选与核对时间，24 小时，不含 Key 或阅读原文 |
 | `xenglish.saved.v1` | 手动收藏的原文片段、所选位置、来源和释义，笔记及手动熟悉状态；不自动到期，无 Key |
 | `xenglish.pronunciation.v1` | 独立词典的精确词形、读音变体、来源和查得时间；不含 Key 或原段落 |
+| `xenglish.dictionary.v1` | 独立词典的精确词形与通用义项、来源、有效期；最多 1,000 形 / 1 MiB，不含段落或 Key |
+| `xenglish.feedback.v1` | 主动词义反馈及应用开关，最多 300 条；不自动记录查词历史，不含 Key |
 
 软件版本与缓存 revision 分开。只改外观时不要清空缓存或改 key。扩展存储没有跨标签页原子事务，本机上限是省额辅助，不是服务商硬配额。
 

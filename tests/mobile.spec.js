@@ -72,10 +72,11 @@ test('selection has no compulsory lesson; definition and same-sense example are 
   expect((await requests(page)).map(call => call.input.task)).toEqual(['select', 'define', 'example', 'define']);
   expect((await requests(page))[3].input.term).toBe('apology');
   const saved = await page.evaluate(() => window.__gm.store());
-  expect(Object.keys(saved).sort()).toEqual([CONFIG_KEY, 'xenglish.cache.v1', 'xenglish.usage.v1', 'xenglish.pronunciation.v1'].sort());
+  expect(Object.keys(saved).sort()).toEqual([CONFIG_KEY, 'xenglish.cache.v1', 'xenglish.usage.v1', 'xenglish.pronunciation.v1', 'xenglish.dictionary.v1'].sort());
   expect(JSON.stringify(saved['xenglish.cache.v1'])).not.toContain('test-key');
   expect(saved['xenglish.pronunciation.v1']).toMatchObject({ version: 1 });
   expect(JSON.stringify(saved['xenglish.pronunciation.v1'])).not.toMatch(/test-key|His apology sounded/);
+  expect(JSON.stringify(saved['xenglish.dictionary.v1'])).not.toMatch(/test-key|His apology sounded/);
 });
 
 test('empty recommendations are valid and cached without inventing definitions', async ({ page }) => {

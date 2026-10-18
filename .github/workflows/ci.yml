@@ -30,7 +30,7 @@ jobs:
       - name: Install test browsers
         run: npx playwright install --with-deps webkit chromium
       - name: Check syntax, versions and documentation links
-        run: npm run check && npm run test:queue && npm run test:saved && npm run test:pronunciation && npm run test:lemma
+        run: npm run check && npm run test:queue && npm run test:saved && npm run test:pronunciation && npm run test:lemma && npm run test:dictionary && npm run test:feedback && npm run test:study
       - name: Run browser tests with simulated API responses
         run: npm test
       - name: Save failure details

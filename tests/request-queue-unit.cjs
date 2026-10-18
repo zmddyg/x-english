@@ -10,7 +10,7 @@ const responses = source.slice(source.indexOf('  function rateLimitMessage('), s
 const ENDPOINT = 'https://example.test/api';
 const NOW = Date.parse('2026-10-06T12:00:00Z');
 
-function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, retrySeconds = 60, random = .5 } = {}) {
+function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, retrySeconds = 60, random = .5, dictionaryReference = async () => null } = {}) {
   let now = NOW;
   let timerId = 0;
   const timers = new Map();
@@ -19,7 +19,7 @@ function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, re
     static now() { return now; }
   }
   const sandbox = {
-    Date: ClockDate, URL, Math: Object.assign(Object.create(Math), { random: () => random }),
+    dictionaryReference, Date: ClockDate, URL, Math: Object.assign(Object.create(Math), { random: () => random }),
     setTimeout(callback, delay = 0) {
       const id = ++timerId;
       timers.set(id, { callback, deadline: now + Number(delay) });
@@ -34,6 +34,8 @@ function harness({ slowFlush = false, fastMode = false, autoLimit = Infinity, re
     const config = {endpoint:'${ENDPOINT}', model:'mock', glmRetrySeconds:${retrySeconds}}, location = {origin:'https://x.com', pathname:'/home'};
     const cacheReady = Promise.resolve(), usageReady = Promise.resolve(), sent = [], counted = [];
     const platformEnabled = () => true, configError = () => '';
+    const pronunciationWord = term => /^[a-z]+$/i.test(term || '') ? term.toLowerCase() : '';
+    const boundedDictionaryReference = (...args) => dictionaryReference(...args);
     const automaticBudgetReached = () => counted.filter(item => item.automatic).length >= ${autoLimit};
     let fastMode = ${fastMode};
     const glmFastEnabled = () => fastMode, document = { visibilityState: 'visible' };
@@ -532,4 +534,20 @@ for (const [label, response] of [
   h.advance(180000); await tick();
   assert.equal(h.sent.length, 1);
   assert.equal(h.timerCount(), 0);
+});
+
+
+test('cancelled dictionary preparation sends and meters no inference, while duplicate consumers share preparation', async () => {
+  let release, preparations = 0;
+  const h = harness({ dictionaryReference: () => { preparations++; return new Promise(resolve => { release = resolve; }); } });
+  let valid = true;
+  const first = submit(h, 'bank', false, () => valid);
+  const second = submit(h, 'bank', false, () => valid);
+  const results = Promise.allSettled([first, second]);
+  await tick();
+  assert.equal(preparations, 1); assert.equal(h.sent.length, 0); assert.equal(h.counted.length, 0);
+  valid = false; release(null);
+  const settled = await results;
+  assert.ok(settled.every(item => item.status === 'rejected' && item.reason.cancelled));
+  assert.equal(h.sent.length, 0); assert.equal(h.counted.length, 0);
 });
