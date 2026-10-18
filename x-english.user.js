@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.25.0
+// @version      0.26.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.25.0';
+  const VERSION = '0.26.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -57,7 +57,7 @@
     openrouter: ['openrouter/free'],
     kilo: [], // Populated only from the verified public zero-price directory.
   };
-  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, wordCardTransparency: 12, autoPace: 'saving', autoDailyLimit: 100, autoFallback: true, communityPool: false, mistralFreeMode: false, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
+  const DEFAULTS = { endpoint: SERVICES.zhipu.endpoint, model: SERVICES.zhipu.model, apiKey: '', automatic: true, selectionProfile: 'balanced', showPhonetic: true, showPartOfSpeech: true, showSavedEncounters: true, wordCardTransparency: 12, autoPace: 'saving', autoDailyLimit: 100, autoFallback: true, communityPool: false, mistralFreeMode: false, glmFastMode: false, glmRetrySeconds: 60, spectrumEnabled: false, wikipediaEnabled: false, serviceProfiles: {} };
   const validWordCardTransparency = value => Number.isInteger(value) && value >= 0 && value <= 60;
   function syncWordCardAppearance() {
     host.style.setProperty('--word-card-alpha', String(1 - config.wordCardTransparency / 100));
@@ -1043,11 +1043,11 @@
   function configBackupValue(value) {
     const invalid = () => { throw new Error('设置备份格式不完整或无效，未更改已有设置。'); };
     // Settings backups predating this preference remain valid version 1 files.
-    if (!savedObject(value, Object.keys(DEFAULTS), Object.keys(DEFAULTS).filter(key => key !== 'wordCardTransparency'))) invalid();
+    if (!savedObject(value, Object.keys(DEFAULTS), Object.keys(DEFAULTS).filter(key => !['wordCardTransparency', 'showSavedEncounters'].includes(key)))) invalid();
     const result = {};
     for (const [key, initial] of Object.entries(DEFAULTS)) {
       if (key === 'serviceProfiles') continue;
-      if (key === 'wordCardTransparency' && !Object.prototype.hasOwnProperty.call(value, key)) { result[key] = initial; continue; }
+      if (['wordCardTransparency', 'showSavedEncounters'].includes(key) && !Object.prototype.hasOwnProperty.call(value, key)) { result[key] = initial; continue; }
       if (typeof value[key] !== typeof initial) invalid();
       if (typeof initial === 'string' && (value[key].length >= 4096 || /[\r\n]/.test(value[key]))) invalid();
       result[key] = value[key];
@@ -1126,6 +1126,7 @@
       jobs.clear(); markerLayer.replaceChildren(); autoPauseReason = '';
     }
     stopDwell(); discardStaleRequests();
+    paintMarks();
   }
 
   const cacheReady = loadSavedCache();
@@ -1695,6 +1696,107 @@
       example: null, note: '', mastered: false });
   }
 
+  // Local occurrence hints only: neither lexical identity nor a match establishes a sense.
+  let savedEncounterEntries = null;
+  let savedEncounterVersion = 0;
+  let savedEncounterTrie = new Map();
+  let savedEncounterById = new Map();
+  const savedEncounterCache = new WeakMap();
+
+  function savedEncounterKey(text) { return text.replace(/[\t \u00a0]+/g, ' ').toLowerCase(); }
+
+  function savedEncounterIndex() {
+    if (savedEncounterEntries === savedState.entries) return;
+    savedEncounterEntries = savedState.entries;
+    savedEncounterVersion++;
+    savedEncounterTrie = new Map(); savedEncounterById = new Map();
+    for (const record of savedEncounterEntries) {
+      savedEncounterById.set(record.id, record);
+      // Stored lemmas have already passed the collection's validation/evidence path.
+      const alias = record.term === record.term.toLowerCase() || record.lemma === record.term ? record.lemma : '';
+      for (const term of new Set([record.term, alias].filter(Boolean))) {
+        if (term.length > 120 || !/[a-zA-Z]/.test(term)) continue;
+        let branch = savedEncounterTrie;
+        for (const character of savedEncounterKey(term)) {
+          if (!branch.has(character)) branch.set(character, new Map());
+          branch = branch.get(character);
+        }
+        if (!branch.has('')) branch.set('', []);
+        branch.get('').push({ id: record.id, term, exactCase: term !== term.toLowerCase() });
+      }
+    }
+  }
+
+  function savedEncounterMatches(source) {
+    savedEncounterIndex();
+    if (!source?.node?.isConnected || typeof source.text !== 'string' || source.text.length > MAX_TEXT || !savedEncounterById.size) return [];
+    const snapshot = snapshotText(source.node);
+    if (snapshot.text !== source.text) return [];
+    let cached = savedEncounterCache.get(source.node);
+    if (!cached || cached.text !== source.text || cached.version !== savedEncounterVersion) {
+      const text = source.text, candidates = [];
+      const word = character => Boolean(character && /[\p{L}\p{M}\p{N}_'’\-]/u.test(character));
+      const after = offset => offset < text.length ? String.fromCodePoint(text.codePointAt(offset)) : '';
+      const before = offset => {
+        if (offset <= 0) return '';
+        const last = text.charCodeAt(offset - 1);
+        return after(last >= 0xdc00 && last <= 0xdfff && offset > 1 &&
+          text.charCodeAt(offset - 2) >= 0xd800 && text.charCodeAt(offset - 2) <= 0xdbff ? offset - 2 : offset - 1);
+      };
+      for (let start = 0; start < text.length; start++) {
+        if (word(before(start))) continue;
+        let branch = savedEncounterTrie;
+        for (let end = start; end < text.length && end - start < 120;) {
+          let character = text[end++];
+          if (/[\t \u00a0]/.test(character)) {
+            while (end < text.length && /[\t \u00a0]/.test(text[end])) end++;
+            character = ' ';
+          }
+          branch = branch.get(character.toLowerCase());
+          if (!branch) break;
+          const leaves = branch.get('');
+          if (!leaves || word(after(end))) continue;
+          const term = text.slice(start, end);
+          const ids = [...new Set(leaves.filter(leaf => !leaf.exactCase ||
+            term.replace(/[\t \u00a0]+/g, ' ') === leaf.term.replace(/[\t \u00a0]+/g, ' ')).map(leaf => leaf.id))];
+          if (ids.length) candidates.push({ term, start, end, ids });
+        }
+      }
+      cached = { text, version: savedEncounterVersion, candidates };
+      savedEncounterCache.set(source.node, cached);
+    }
+    const eligible = [];
+    for (const match of cached.candidates) {
+      // Recheck live DOM barriers even when text and lexical candidates are cached.
+      if (!selectableSpan(source, match.start, match.end, snapshot)) continue;
+      const first = match.start + snapshot.leading, last = match.end + snapshot.leading;
+      if (snapshot.segments.some(segment => segment.end > first && segment.start < last &&
+        segment.node.parentElement?.closest('a,[role="link"]'))) continue;
+      const ids = match.ids.filter(id => {
+        const record = savedEncounterById.get(id);
+        return record && !(record.context === source.text && record.start === match.start && record.end === match.end);
+      });
+      if (ids.length) eligible.push({ ...match, ids });
+    }
+    // Prefer the complete longest expression when candidates overlap.
+    eligible.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
+    const matches = [], occupied = new Uint8Array(source.text.length);
+    for (const match of eligible) {
+      let overlaps = false;
+      for (let offset = match.start; offset < match.end; offset++) if (occupied[offset]) { overlaps = true; break; }
+      if (overlaps) continue;
+      occupied.fill(1, match.start, match.end); matches.push(match);
+    }
+    return matches.sort((a, b) => a.start - b.start).slice(0, 40);
+  }
+
+  function savedEncounterRecords(match) {
+    savedEncounterIndex();
+    const ids = new Set(Array.isArray(match?.ids) ? match.ids : []);
+    return savedClone([...ids].map(id => savedEncounterById.get(id)).filter(Boolean)
+      .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt));
+  }
+
   async function enrichSavedRecord(record, { alive = () => true } = {}) {
     if (!alive()) return record;
     let updated = record;
@@ -1985,11 +2087,13 @@
     .mark { appearance: none; -webkit-appearance: none; position: absolute; pointer-events: auto; padding: 0; margin: 0; border: 0; border-radius: 4px; background: var(--mark-tint); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .mark:active { background: var(--mark-hover); }
     .mark[data-active] { background: var(--mark-selected); }
+    .mark.saved-encounter-mark { background: var(--soft); border-bottom: 1px dotted var(--muted); border-radius: 2px; }
     .mark:focus-visible { outline: 2px solid #8f81ad; outline-offset: 2px; }
     .inline-hit { appearance: none; -webkit-appearance: none; position: absolute; pointer-events: auto; padding: 0; margin: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .inline-hit.inline-recommendation { background: var(--mark-tint); }
     .inline-hit[aria-pressed="true"] { background: var(--mark-selected); }
     :host([data-native-highlights]) .mark, :host([data-native-highlights]) .inline-hit { background: transparent; }
+    :host([data-native-highlights]) .saved-encounter-mark { border-bottom: 0; }
     .inline-hit:focus-visible { outline: 2px solid #8f81ad; outline-offset: 2px; }
     .entry { padding: 4px 0 16px; }
     .entry-term { font: 600 29px/1.25 Georgia, serif; color: var(--ink); overflow-wrap: anywhere; }
@@ -2202,6 +2306,20 @@
     .word-mode .example .button { min-height: 44px; }
     /* One reading surface: typography and space separate saved material.
        Only editable fields and intentional selection states need a tint. */
+    .word-mode .saved-encounter .saved-context { font-size: 15px; line-height: 1.6; margin: 5px 0; }
+    .word-mode .saved-encounter > .hint { margin: 0 0 4px; font-size: 11px; line-height: 1.5; }
+    .word-mode .saved-encounter-source-row { display: flex; align-items: center; gap: 8px; }
+    .word-mode .saved-encounter-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .floating-actions { flex: 0 0 auto; padding: 6px 18px 12px; }
+    .floating-actions .actions { margin: 0; }
+    .word-mode .saved-encounter-actions .button { min-height: 44px; padding-inline: 3px; }
+    .word-mode .saved-encounter-navigation { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 0; }
+    .word-mode .saved-encounter-navigation .button { width: 44px; min-height: 44px; padding: 0; font-size: 24px; }
+    .word-mode .saved-encounter-position { color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .word-mode .saved-encounter-provenance { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: 1; min-width: 0; min-height: 44px; padding-block: 6px; margin: 0; line-height: 16px; overflow-wrap: anywhere; }
+    .word-mode a.saved-encounter-provenance { color: var(--accent); text-decoration: none; }
+    .word-mode .saved-encounter-answer { padding-top: 8px; }
+    .word-mode .saved-encounter-note { font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
     .saved-library { display: grid; gap: 12px; min-width: 0; }
     .saved-overview { display: grid; gap: 3px; padding: 0 2px 5px; }
     .saved-list-summary { color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.5; }
@@ -2450,7 +2568,7 @@
   // thread, including beneath fixed navigation. Transparent targets only handle
   // taps. Older browsers keep the document-positioned tint as a fallback.
   const nativeHighlights = typeof Highlight === 'function' && typeof CSS !== 'undefined' && CSS.highlights
-    ? { recommended: new Highlight(), selected: new Highlight() } : null;
+    ? { recommended: new Highlight(), selected: new Highlight(), saved: new Highlight() } : null;
   const highlightRanges = new Map();
   let wantedHighlights = new Set();
   let highlightStyle = null;
@@ -2458,15 +2576,19 @@
     nativeHighlights.selected.priority = 1;
     CSS.highlights.set('xenglish-recommended', nativeHighlights.recommended);
     CSS.highlights.set('xenglish-selected', nativeHighlights.selected);
+    nativeHighlights.saved.priority = -1;
+    CSS.highlights.set('xenglish-saved', nativeHighlights.saved);
     host.setAttribute('data-native-highlights', '');
     highlightStyle = el('style');
     highlightStyle.id = 'xenglish-highlight-style';
     highlightStyle.textContent = `
       ::highlight(xenglish-recommended) { background-color: rgb(111 99 145 / 10%); }
       ::highlight(xenglish-selected) { background-color: rgb(111 99 145 / 22%); }
+      ::highlight(xenglish-saved) { background-color: rgb(111 99 145 / 6%); text-decoration: underline dotted rgb(111 99 145 / 55%); }
       @media (prefers-color-scheme: dark) {
         ::highlight(xenglish-recommended) { background-color: rgb(181 166 215 / 17%); }
         ::highlight(xenglish-selected) { background-color: rgb(181 166 215 / 30%); }
+        ::highlight(xenglish-saved) { background-color: rgb(181 166 215 / 10%); text-decoration: underline dotted rgb(181 166 215 / 65%); }
       }
     `;
     document.documentElement.append(highlightStyle);
@@ -2732,7 +2854,9 @@
   const body = el('div', 'body');
   const settingsActions = el('div', 'settings-actions');
   settingsActions.hidden = true;
-  sheet.append(el('div', 'handle'), header, body, settingsActions);
+  const floatingActions = el('div', 'floating-actions');
+  floatingActions.hidden = true;
+  sheet.append(el('div', 'handle'), header, body, settingsActions, floatingActions);
   overlay.append(sheet);
   shadow.append(overlay);
   document.documentElement.append(host);
@@ -2993,6 +3117,7 @@
     revision += 1;
     panelProgress.hidden = true; panelProgress.textContent = ''; setBusy(panelProgress, false);
     settingsActions.hidden = true; settingsActions.inert = false; settingsActions.replaceChildren();
+    floatingActions.hidden = true; floatingActions.replaceChildren();
     discardStaleRequests();
   }
 
@@ -3643,8 +3768,13 @@
   function savedContext(record, snippet = false) {
     const paragraph = el('p', snippet ? 'saved-context saved-context-snippet' : 'saved-context');
     paragraph.lang = 'en';
-    const from = snippet ? Math.max(0, record.start - 90) : 0;
-    const to = snippet ? Math.min(record.context.length, record.end + 100) : record.context.length;
+    let from = snippet ? Math.max(0, record.start - 90) : 0;
+    let to = snippet ? Math.min(record.context.length, record.end + 100) : record.context.length;
+    // Clip surrounding prose at whitespace, retaining the exact chosen range.
+    if (snippet) {
+      while (from > 0 && from < record.start && !/\s/u.test(record.context[from - 1])) from++;
+      while (to < record.context.length && to > record.end && !/\s/u.test(record.context[to])) to--;
+    }
     paragraph.append(document.createTextNode((from ? '…' : '') + record.context.slice(from, record.start)),
       el('mark', 'saved-context-mark', record.context.slice(record.start, record.end)),
       document.createTextNode(record.context.slice(record.end, to) + (to < record.context.length ? '…' : '')));
@@ -3753,9 +3883,8 @@
       const option = el('option', '', label); option.value = value; filter.append(option);
     }
     filter.value = state.filter;
-    const review = button(state.recall ? '浏览模式' : '回想模式', () => {
+    const review = button('回想模式', () => {
       state.recall = !state.recall;
-      review.textContent = state.recall ? '浏览模式' : '回想模式';
       review.setAttribute('aria-pressed', String(state.recall));
       render({ animate: true });
     }, 'button quiet saved-recall');
@@ -4290,8 +4419,9 @@
   function captureSettingsOrigin() {
     const page = readingPageId();
     if (currentView === 'word' && wordReadingContext) {
-      return { view: wordReadingContext.type === 'sentence' ? 'sentence' : 'word', page, ...wordReadingContext,
+      return { view: ['sentence', 'saved-encounter'].includes(wordReadingContext.type) ? wordReadingContext.type : 'word', page, ...wordReadingContext,
         chineseExpanded: body.querySelector('.word-tools [aria-expanded="true"]') !== null,
+        encounterChineseExpanded: body.querySelector('.saved-encounter-answer [aria-expanded="true"]') !== null,
         exampleChineseExpanded: body.querySelector('.example [aria-expanded="true"]') !== null,
         session: articleSession ? { ...articleSession } : null };
     }
@@ -4313,6 +4443,9 @@
     if (origin.view === 'sentence') {
       articleSession = origin.session;
       void showSentence(origin.tweet, origin.item, origin.point, origin);
+    } else if (origin.view === 'saved-encounter') {
+      articleSession = origin.session;
+      void showSavedEncounter(origin.tweet, origin.item, origin.point, origin);
     } else if (origin.view === 'word') {
       articleSession = origin.session;
       void showWord(origin.tweet, origin.item, origin.point, origin);
@@ -4370,6 +4503,15 @@
     const profileHint = el('p', 'hint', PROFILES[profile.value].description);
     profile.addEventListener('change', () => { textFeedback(profileHint, PROFILES[profile.value].description); });
     learning.append(preference, profileHint, el('p', 'hint', '以雅思 7.5 为起点，不是词汇量测评；没有合适表达时可以不标记。'));
+    const encountersLabel = el('label', 'display-option');
+    const encountersToggle = el('input');
+    encountersToggle.type = 'checkbox'; encountersToggle.name = 'showSavedEncounters';
+    encountersToggle.checked = config.showSavedEncounters;
+    encountersToggle.setAttribute('aria-describedby', 'xenglish-saved-encounters-hint');
+    encountersLabel.append(el('span', '', '提示再次遇到的收藏表达'), encountersToggle);
+    const encountersHint = el('p', 'hint', '仅在本机匹配收藏词，不判断本句词义，不增加AI请求。');
+    encountersHint.id = 'xenglish-saved-encounters-hint';
+    learning.append(encountersLabel, encountersHint);
     learning.append(feedbackManagement(turn));
     const savings = el('section', 'control-group');
     savings.append(el('h3', '', '把额度留给查词'));
@@ -4676,7 +4818,7 @@
     form.append(backup);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), wordCardTransparency: Number(transparencyRange.value), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
+      const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), wordCardTransparency: Number(transparencyRange.value), showSavedEncounters: encountersToggle.checked, automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       drafts[providerKind(next.endpoint)] = fieldValues();
       next.serviceProfiles = serviceProfiles(drafts);
       const error = routingConfigError(next, { pendingCatalog: true });
@@ -6058,6 +6200,137 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     return row.childElementCount ? row : null;
   }
 
+  async function showSavedEncounter(tweet, item, point = null, resume = null) {
+    if (!platformEnabled()) return;
+    const fresh = refreshSource(tweet);
+    if (!fresh || fresh.node !== tweet.node || fresh.text !== tweet.text ||
+      !Number.isInteger(item.start) || !Number.isInteger(item.end) || item.start < 0 ||
+      item.end <= item.start || item.end > tweet.text.length ||
+      tweet.text.slice(item.start, item.end) !== item.term) {
+      close({ restoreFocus: false }); return;
+    }
+    cancelRequest();
+    const turn = revision;
+    const context = wordReadingContext = { type: 'saved-encounter', tweet, item, point,
+      index: Number.isInteger(resume?.index) ? Math.max(0, resume.index) : 0,
+      revealed: Boolean(resume?.revealed), ids: [...(resume?.ids || item.ids || [])] };
+    selected = tweet; currentView = 'word'; isOpen = true;
+    if (tweet.kind === 'article' || articleSessionActive()) {
+      beginReadingSession(tweet, articleSessionActive() ? articleSession.mode : 'quick');
+    } else articleSession = null;
+    wordAnchor = { tweet, item, point, line: null };
+    panelMode(true);
+    if (tweet.node && (!quickPicker || quickPicker.mode !== 'quick' || quickPicker.tweet.node !== tweet.node || quickPicker.tweet.text !== tweet.text)) {
+      quickPicker = makePickerState(tweet, 'quick');
+    } else if (!tweet.node) quickPicker = null;
+    launcher.hidden = true; overlay.hidden = false;
+    stopDwell();
+    title.textContent = item.term; title.lang = 'en'; reveal(title, 'content');
+    settingsButton.hidden = false;
+    body.replaceChildren(); body.scrollTop = 0; body.removeAttribute('aria-busy'); body.inert = false;
+    const current = () => {
+      if (!isOpen || currentView !== 'word' || revision !== turn || wordReadingContext !== context) return false;
+      const source = refreshSource(tweet);
+      return source?.node === tweet.node && source.text === tweet.text;
+    };
+    const encounter = el('section', 'saved-encounter');
+    encounter.append(el('p', 'hint', '曾收藏过；本句词义尚未判断。'));
+    const oldUse = el('div', 'saved-encounter-use');
+    const actions = el('div', 'actions saved-encounter-actions');
+    const answerSlot = el('div', 'saved-encounter-answer-slot');
+    const navigation = el('div', 'saved-encounter-navigation');
+    const position = el('span', 'saved-encounter-position');
+    position.setAttribute('role', 'status'); position.setAttribute('aria-live', 'polite');
+    const continueReading = button('继续选词', () => {
+      if (current()) renderInlinePicker(tweet, 'quick');
+    }, 'button quiet');
+    const query = button('查本句词义', () => {
+      if (current()) void showWord(tweet, { ...item, sense: '', kind: 'manual' }, point);
+    }, 'button quiet');
+    const revealOld = button('显示旧释义', () => {
+      if (!current()) return;
+      context.revealed = !context.revealed;
+      renderOldUse();
+    }, 'button quiet');
+    const previous = button('‹', () => {
+      if (!current()) return;
+      context.index = Math.max(0, context.index - 1); context.revealed = false;
+      renderOldUse();
+    }, 'button quiet');
+    previous.setAttribute('aria-label', '上一条旧语境');
+    const next = button('›', () => {
+      if (!current()) return;
+      context.index += 1; context.revealed = false;
+      renderOldUse();
+    }, 'button quiet');
+    next.setAttribute('aria-label', '下一条旧语境');
+    navigation.append(previous, position, next);
+    revealOld.hidden = true; navigation.hidden = true; continueReading.hidden = true;
+    actions.append(revealOld, query);
+    encounter.append(oldUse, answerSlot, continueReading); body.append(encounter);
+    floatingActions.replaceChildren(actions); floatingActions.hidden = false;
+    function renderOldUse() {
+      if (!current()) return;
+      const records = savedEncounterRecords({ ...item, ids: context.ids });
+      oldUse.replaceChildren(); answerSlot.replaceChildren();
+      revealOld.hidden = !records.length; navigation.hidden = records.length < 2;
+      continueReading.hidden = Boolean(records.length);
+      if (!records.length) {
+        oldUse.append(el('p', 'hint', savedReadFailed ? '旧收藏暂时无法读取，可以继续选词或查询当前这句。' :
+          '对应收藏已移除，可以继续选词或查询当前这句。'));
+        positionWordPopup(); return;
+      }
+      context.index = Math.min(context.index, records.length - 1);
+      const record = records[context.index];
+      const provenance = record.source.kind === 'definition' ? 'AI 释义中的旧语境' :
+        record.source.kind === 'example' ? 'AI 例句中的旧语境' : '曾收藏的网页原文';
+      const sourceLabel = provenance + (record.source.parentTerm ? ' · ' + record.source.parentTerm : '');
+      const source = el(record.source.url ? 'a' : 'p', 'source-label saved-encounter-provenance',
+        sourceLabel + (record.source.url ? ' ↗' : ''));
+      if (record.source.url) {
+        source.href = record.source.url; source.target = '_blank'; source.rel = 'noopener noreferrer';
+        source.title = record.source.title || record.source.site;
+        source.setAttribute('aria-label', sourceLabel + '，打开来源页面');
+      }
+      const oldContext = savedContext(record, true);
+      oldContext.classList.remove('saved-context-snippet');
+      const sourceRow = el('div', 'saved-encounter-source-row');
+      sourceRow.append(source, navigation);
+      oldUse.append(sourceRow, oldContext);
+      if (savedCertainty(record)) oldUse.append(el('p', 'hint', '旧释义：' + savedCertainty(record)));
+      if (context.revealed) {
+        const meaning = el('section', 'saved-encounter-answer');
+        meaning.append(el('p', 'source-label', '当时保存的释义 · 不代表当前这句'));
+        const metadata = cachedWordMetadata(record.definition, record.lemma || record.term);
+        if (metadata) meaning.append(metadata);
+        if (record.definition.definition) {
+          const english = el('p', 'entry-definition', record.definition.definition); english.lang = 'en'; meaning.append(english);
+        }
+        if (record.definition.chinese || record.definition.chineseNote) {
+          const chinese = foldedChinese(record.definition.chinese,
+            '查看旧释义中文', '收起旧释义中文', { note: record.definition.chineseNote });
+          meaning.append(chinese);
+          if (resume?.encounterChineseExpanded) chinese.firstElementChild.click();
+        }
+        if (record.note) meaning.append(el('p', 'source-label', '旧笔记'), el('p', 'saved-encounter-note', record.note));
+        answerSlot.append(meaning);
+      }
+      revealOld.textContent = context.revealed ? '收起旧释义' : '显示旧释义';
+      revealOld.setAttribute('aria-expanded', String(context.revealed));
+      previous.disabled = context.index === 0;
+      next.disabled = context.index >= records.length - 1;
+      position.textContent = (context.index + 1) + ' / ' + records.length;
+      position.setAttribute('aria-label', '旧语境 ' + position.textContent);
+      reveal(oldUse, 'content'); positionWordPopup();
+      resume = null;
+    }
+    const loading = status('读取旧语境…'); setBusy(loading, true);
+    positionWordPopup(); presentPanel(); paintMarks(); closeButton.focus({ preventScroll: true });
+    await Promise.all([savedReady, configReady, pronunciationReady]);
+    if (!current()) return;
+    loading.remove(); renderOldUse();
+  }
+
   async function showSentence(tweet, item, point = null, resume = null, wordOrigin = null) {
     if (!platformEnabled()) return;
     const fresh = refreshSource(tweet);
@@ -7113,12 +7386,16 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     const toolbar = sheet.getBoundingClientRect();
     const recommendations = state.recommendations;
     const items = recommendations || state.tokens;
+    const encounters = state.mode === 'quick' ? readingEncounterMatches(state.tweet) : [];
     if (state.chosen) {
       const chosen = offsetRange(state.tweet.node, state.tweet.text, state.chosen.start, state.chosen.end, snapshot);
       if (chosen) retainHighlight(`inline-selected:${markerOwner(state)}`, chosen, 'selected');
     }
-    const marked = currentView === 'word' && state.mode !== 'sentence' ? findRouteCache('select', { tweet: state.tweet.text }, routingCandidates())?.value.items || [] : [];
+    const marked = currentView === 'word' && state.mode !== 'sentence'
+      ? feedbackFilter(findRouteCache('select', { tweet: state.tweet.text }, routingCandidates())?.value.items || [])
+        .filter(mark => !encounters.some(match => mark.start < match.end && mark.end > match.start)) : [];
     for (const item of items) {
+      if (encounters.some(match => item.start < match.end && item.end > match.start)) continue;
       // Preserve a recommendation's whole-phrase tap target while allowing
       // every unmarked word in the same post to be queried directly.
       if (marked.some(mark => item.start < mark.end && item.end > mark.start)) continue;
@@ -7389,6 +7666,53 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     }
   }
 
+  function readingEncounterMatches(source) {
+    if (!config.showSavedEncounters || !platformEnabled() || savedReadFailed || savedWriteUncertain ||
+      (articleSessionActive() && articleSession.mode !== 'quick') ||
+      (isOpen && currentView === 'inline-picker' && inlinePicker?.mode !== 'quick') ||
+      (isOpen && currentView === 'word' && wordReadingContext?.type === 'sentence')) return [];
+    return savedEncounterMatches(source);
+  }
+
+  function paintSavedEncounters(wanted) {
+    for (const old of posts) {
+      if (!visiblePost(old)) continue;
+      const source = refreshSource(old);
+      if (!source) continue;
+      const view = visiblePost(source)?.view;
+      if (!view) continue;
+      for (const match of readingEncounterMatches(source)) {
+        const range = occurrenceRange(source, match);
+        if (!range) continue;
+        const identity = `saved:${markerOwner(source.node)}:${match.start}:${match.end}`;
+        retainHighlight(identity, range, 'saved');
+        let first = true;
+        for (const [line, rect] of rangeRects(range).entries()) {
+          const left = Math.max(view.left, rect.left), right = Math.min(view.right, rect.right);
+          if (right - left < 2 || rect.bottom <= view.top || rect.top >= view.bottom || rect.height < 2) continue;
+          const key = `${identity}:${source.text}:${line}`;
+          const mark = retainMarker(key, wanted, () => button('', event => {
+            event.preventDefault(); event.stopPropagation();
+            if (moving || selectionActive() || performance.now() < suppressClickUntil) return;
+            const fresh = refreshSource(source);
+            if (!fresh || fresh.text !== source.text) { paintMarks(); return; }
+            const live = readingEncounterMatches(fresh).find(item => item.start === match.start && item.end === match.end);
+            const currentRange = live && occurrenceRange(fresh, live);
+            if (!currentRange || !currentTapHits(event, currentRange)) { paintMarks(); return; }
+            returnFocus = launcher;
+            void showSavedEncounter(fresh, live, event.detail ? { x: event.clientX, y: event.clientY } : null);
+          }, 'mark saved-encounter-mark'));
+          mark.setAttribute('data-xenglish-saved-encounter', match.term);
+          mark.setAttribute('aria-label', `回想已收藏的 ${match.term}`);
+          if (!first) { mark.tabIndex = -1; mark.setAttribute('aria-hidden', 'true'); }
+          else { mark.removeAttribute('tabindex'); mark.removeAttribute('aria-hidden'); }
+          first = false;
+          positionMarker(mark, left, rect.top - 2, right - left, rect.height + 4);
+        }
+      }
+    }
+  }
+
   function paintMarks() {
     if (paintFrame) return;
     paintFrame = requestAnimationFrame(() => {
@@ -7421,7 +7745,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       const wanted = new Set();
       if (document.visibilityState !== 'visible' || selectionActive()) { finishMarkers(wanted); return; }
       if (isOpen && currentView === 'inline-picker') {
-        paintReadingPicker(wanted, inlinePicker); finishMarkers(wanted);
+        paintSavedEncounters(wanted); paintReadingPicker(wanted, inlinePicker); finishMarkers(wanted);
         return;
       }
       if (isOpen && currentView !== 'word') { finishMarkers(wanted); return; }
@@ -7432,7 +7756,11 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         if (!post || !visiblePost(post)) continue;
         const result = findRouteCache('select', { tweet: post.text }, routingCandidates())?.value;
         if (!result) continue;
+        const encounters = readingEncounterMatches(post);
         for (const item of feedbackFilter(result.items)) {
+          const itemStart = Number.isInteger(item.start) ? item.start : post.text.indexOf(item.term);
+          const itemEnd = Number.isInteger(item.end) ? item.end : itemStart + item.term.length;
+          if (encounters.some(match => itemStart < match.end && itemEnd > match.start)) continue;
           const range = termRange(post.node, post.text, item.term);
           if (!range) continue;
           const view = visiblePost(post)?.view;
@@ -7475,6 +7803,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       }
       if (wordReadingContext?.type === 'sentence') paintSentenceFocus(wanted);
       else if (!activeIsMarked) paintActiveWord(wanted);
+      paintSavedEncounters(wanted);
       if (isOpen && currentView === 'word' && quickPicker) paintReadingPicker(wanted, quickPicker);
       finishMarkers(wanted);
     });
@@ -7637,6 +7966,15 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     const bounds = visiblePost(source);
     if (!bounds || x < bounds.view.left || x > bounds.view.right || y < bounds.view.top || y > bounds.view.bottom) return false;
     const snapshot = snapshotText(source.node);
+    if (articleSession.mode === 'quick') {
+      for (const match of readingEncounterMatches(source)) {
+        const range = offsetRange(source.node, source.text, match.start, match.end, snapshot);
+        if (range && rangeRects(range).some(rect => x >= rect.left && x <= rect.right && y >= rect.top - 2 && y <= rect.bottom + 2)) {
+          void showSavedEncounter(source, match, { x, y });
+          return true;
+        }
+      }
+    }
     const tokens = makePickerState(source, articleSession.mode).tokens;
     for (const token of tokens) {
       const range = offsetRange(source.node, source.text, token.start, token.end, snapshot);
@@ -7658,7 +7996,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       handledArticleTap = null;
       event.preventDefault(); event.stopImmediatePropagation(); return;
     }
-    const markClick = path.some(node => node instanceof Element && (node.hasAttribute('data-xenglish-mark') || node.hasAttribute('data-xenglish-pick-start')));
+    const markClick = path.some(node => node instanceof Element && (node.hasAttribute('data-xenglish-mark') || node.hasAttribute('data-xenglish-pick-start') || node.hasAttribute('data-xenglish-saved-encounter')));
     const dragClick = (touching && touchMoved) || performance.now() < suppressClickUntil;
     if (moving || dragClick) {
       // A drag can end over a different word. Suppress only our own accidental
@@ -7752,6 +8090,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   scan();
   void configReady.then(syncWordCardAppearance);
   void feedbackReady.then(() => { personalFeedbackReady = true; paintMarks(); considerCandidate(); });
+  void savedReady.then(paintMarks);
   void Promise.all([configReady, cacheReady, usageReady]).then(() => { updateHomeStatus(); paintMarks(); considerCandidate(); });
   }
 })();
