@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.26.1
+// @version      0.27.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.26.1';
+  const VERSION = '0.27.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -2329,9 +2329,9 @@
       -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='m12.7 12.7 4.1 4.1' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='m12.7 12.7 4.1 4.1' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat; }
     .saved-search input { margin: 0; padding-left: 41px; border-color: transparent; border-radius: 14px; }
-    .saved-toolbar { flex-wrap: wrap; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-    .saved-toolbar select { min-width: 0; max-width: 100%; flex: 0 1 132px; width: auto; min-height: 44px; margin: 0; border-color: transparent; border-radius: 12px; padding-top: 9px; padding-bottom: 9px; }
-    .saved-toolbar > .button { flex: 0 0 auto; color: var(--accent); font-weight: 500; padding-inline: 13px; }
+    .saved-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-width: 0; }
+    .saved-toolbar select { min-width: 0; max-width: 100%; width: 100%; min-height: 44px; margin: 0; border-color: transparent; border-radius: 12px; padding-top: 9px; padding-bottom: 9px; padding-left: 10px; padding-right: 28px; background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; }
+    .saved-toolbar > .button { flex: 0 0 auto; color: var(--accent); font-weight: 500; padding-inline: 9px; }
     .saved-library .button[aria-pressed="true"] { background: var(--action-well); }
     .saved-status, .saved-feedback { color: var(--muted); font-size: 12px; line-height: 1.55; }
     .saved-feedback:empty { display: none; }
@@ -3873,7 +3873,7 @@
     overview.append(summary, modeHint);
     const searchField = el('div', 'saved-search');
     const search = el('input');
-    search.type = 'search'; search.value = state.search; search.placeholder = '搜索词语、词义或笔记';
+    search.type = 'search'; search.setAttribute('enterkeyhint', 'search'); search.value = state.search; search.placeholder = '搜索词语、词义或笔记';
     search.setAttribute('aria-label', '搜索收藏');
     searchField.append(search);
     const toolbar = el('div', 'saved-toolbar');
@@ -4005,6 +4005,13 @@
       state.search = search.value; state.limit = 50; state.scrollTop = 0;
       clearTimeout(searchTimer);
       searchTimer = setTimeout(render, 100);
+    });
+    search.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      clearTimeout(searchTimer);
+      state.search = search.value; state.limit = 50; state.scrollTop = 0;
+      render(); search.blur();
     });
     filter.addEventListener('change', () => {
       state.filter = filter.value; state.limit = 50; state.scrollTop = 0; render({ animate: true });
@@ -4159,7 +4166,8 @@
     title.textContent = headword; title.lang = 'en';
     const detail = el('div', 'saved-detail');
     const navigation = el('div', 'saved-detail-nav');
-    navigation.append(button('返回收藏', () => { void showSavedLibrary(state); }, 'button quiet saved-back'));
+    const back = button('返回收藏', () => { void returnToLibrary(); }, 'button quiet saved-back');
+    navigation.append(back);
     const feedback = el('p', 'saved-feedback');
     feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite');
     function report(message, error = false) {
@@ -4299,17 +4307,54 @@
     note.setAttribute('aria-label', '我的笔记'); note.maxLength = 500;
     note.placeholder = '记下这个用法与你已有词汇的区别…'; note.value = record.note;
     let syncNextLabel = () => {};
+    let finishedBack = null;
+    const syncNoteActions = () => {
+      const dirty = note.value !== record.note;
+      back.textContent = dirty ? '保存笔记并返回' : '返回收藏';
+      if (finishedBack) finishedBack.textContent = dirty ? '保存笔记并返回收藏' : '本轮结束，返回收藏';
+      syncNextLabel();
+    };
+    note.addEventListener('input', syncNoteActions);
+    async function saveCurrentNote() {
+      if (note.value === record.note) return current();
+      const updated = await savedUpdate(id, { note: note.value });
+      if (!updated) throw new Error('这条收藏已被移除，笔记未能保存；请先保留笔记再返回收藏。');
+      if (!current()) return false;
+      record = updated; syncNoteActions();
+      return true;
+    }
+    async function returnToLibrary(trigger = back) {
+      if (saveNote.disabled) return;
+      back.disabled = true; note.disabled = true; saveNote.disabled = true;
+      if (finishedBack) finishedBack.disabled = true;
+      setBusy(trigger, true);
+      try {
+        if (!await saveCurrentNote()) return;
+        await showSavedLibrary(state);
+      } catch (error) { report(error.message || '笔记未能保存，已停留在当前收藏。', true); }
+      finally {
+        if (current()) {
+          back.disabled = false; note.disabled = false; saveNote.disabled = false;
+          if (finishedBack) finishedBack.disabled = false;
+          setBusy(trigger, false); syncNoteActions();
+        }
+      }
+    }
     noteField.append(note);
     const actions = el('div', 'saved-actions saved-detail-actions');
     const saveNote = button('保存笔记', async () => {
-      saveNote.disabled = true; setBusy(saveNote, true);
-      const text = note.value;
+      if (saveNote.disabled) return;
+      saveNote.disabled = true; back.disabled = true; note.disabled = true;
+      if (finishedBack) finishedBack.disabled = true;
+      setBusy(saveNote, true);
       try {
-        const updated = await savedUpdate(id, { note: text });
-        if (!updated) throw new Error('这条收藏已被移除，笔记没有另存为新词条。');
-        if (current()) { record = updated; syncNextLabel(); report('笔记已保存。'); }
+        if (await saveCurrentNote()) report('笔记已保存。');
       } catch (error) { report(error.message || '笔记未能保存，请稍后重试。', true); }
-      finally { if (current()) { saveNote.disabled = false; setBusy(saveNote, false); } }
+      finally { if (current()) {
+        saveNote.disabled = false; back.disabled = false; note.disabled = false;
+        if (finishedBack) finishedBack.disabled = false;
+        setBusy(saveNote, false);
+      } }
     }, 'button quiet saved-note-save');
     const mastered = button(record.mastered ? '继续巩固' : '标记熟悉', async () => {
       mastered.disabled = true; setBusy(mastered, true);
@@ -4355,13 +4400,10 @@
     if (state.recall && recall) {
       const nextActions = answerControls;
       const next = button('下一条', async () => {
-        next.disabled = true; note.disabled = true; setBusy(next, true);
+        if (saveNote.disabled) return;
+        next.disabled = true; note.disabled = true; back.disabled = true; saveNote.disabled = true; setBusy(next, true);
         try {
-          if (note.value !== record.note) {
-            const updated = await savedUpdate(id, { note: note.value });
-            if (!updated) throw new Error('这条收藏已被移除，笔记未能保存；请先保留笔记再返回收藏。');
-            record = updated;
-          }
+          if (!await saveCurrentNote()) return;
           await savedRefresh();
           if (!current()) return;
           const records = new Map(savedEntries().map(item => [item.id, item]));
@@ -4376,15 +4418,14 @@
           } else {
             next.hidden = true;
             const finished = el('p', 'hint', '这一轮已看完。');
-            const back = button('本轮结束，返回收藏', () => { void showSavedLibrary(state); }, 'button quiet');
-            nextActions.append(finished, back);
+            finishedBack = button('本轮结束，返回收藏', () => { void returnToLibrary(finishedBack); }, 'button quiet');
+            nextActions.append(finished, finishedBack);
             report('这一轮已看完，可返回收藏。');
           }
         } catch (error) { report(error.message || '笔记未能保存，已停留在当前收藏。', true); }
-        finally { if (current()) { next.disabled = false; note.disabled = false; setBusy(next, false); syncNextLabel(); } }
+        finally { if (current()) { next.disabled = false; note.disabled = false; back.disabled = false; saveNote.disabled = false; setBusy(next, false); syncNoteActions(); } }
       }, 'button quiet');
       syncNextLabel = () => { next.textContent = note.value !== record.note ? '保存笔记并继续' : '下一条'; };
-      note.addEventListener('input', syncNextLabel);
       nextActions.append(next);
     }
     body.replaceChildren(detail);
@@ -4416,10 +4457,24 @@
       : routingConfigError(config, { pendingCatalog: true });
   }
 
+  function restoreReadingScroll(origin, valid) {
+    if (!Number.isFinite(origin?.wordBodyScrollTop) || !valid()) return;
+    // Returning to known content restores its final layout, without replaying
+    // height disclosures that could clamp or shift the saved reading position.
+    for (const [node, state] of [...disclosures]) {
+      if (!body.contains(node)) continue;
+      stopMotion(node); finishDisclosure(node, state);
+    }
+    if (!valid()) return;
+    positionWordPopup();
+    body.scrollTop = Math.max(0, origin.wordBodyScrollTop);
+  }
+
   function captureSettingsOrigin() {
     const page = readingPageId();
     if (currentView === 'word' && wordReadingContext) {
       return { view: ['sentence', 'saved-encounter'].includes(wordReadingContext.type) ? wordReadingContext.type : 'word', page, ...wordReadingContext,
+        wordBodyScrollTop: body.scrollTop,
         chineseExpanded: body.querySelector('.word-tools [aria-expanded="true"]') !== null,
         encounterChineseExpanded: body.querySelector('.saved-encounter-answer [aria-expanded="true"]') !== null,
         exampleChineseExpanded: body.querySelector('.example [aria-expanded="true"]') !== null,
@@ -5996,6 +6051,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       // Keep the one shared aid directly below its source, even when an example
       // makes the card scroll. Moving this node never creates a nested card.
       word.closest('p')?.after(host);
+      let readOnlyCache = false;
       function display(message, retry = false, busy = false, result = null) {
         const text = el('div', 'gloss-help-text');
         text.setAttribute('role', 'status');
@@ -6114,7 +6170,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           void pronunciationReady.then(async () => {
             if (!current(request)) return;
             updateMetadata();
-            if (config.showPhonetic && pronunciationWord(shownTerm)) {
+            if (!readOnlyCache && config.showPhonetic && pronunciationWord(shownTerm)) {
               await lookupPronunciation(shownTerm, result.partOfSpeech || '', { valid: () => current(request) });
               updateMetadata();
             }
@@ -6129,10 +6185,15 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       display('查询中…', false, true);
       const end = start + term.length;
       try {
-        const result = await model('gloss', {
-          context, term, start, end,
-          occurrence: { before: context.slice(0, start), selected: term, after: context.slice(end) },
-        }, { valid: () => current(request) });
+        const data = { context, term, start, end,
+          occurrence: { before: context.slice(0, start), selected: term, after: context.slice(end) } };
+        await cacheReady;
+        if (!current(request)) return;
+        const cached = cache.get(cacheKey('gloss', data));
+        const issue = readingConfigIssue();
+        readOnlyCache = Boolean(cached && issue);
+        if (!cached && issue) throw new Error(issue);
+        const result = cached || await model('gloss', data, { valid: () => current(request) });
         if (!current(request)) return;
         display(result.certainty === 'tentative' ? `此处可能指：${result.chinese}` : result.chinese, false, false, result);
       } catch (error) {
@@ -6328,6 +6389,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       position.textContent = (context.index + 1) + ' / ' + records.length;
       position.setAttribute('aria-label', '旧语境 ' + position.textContent);
       reveal(oldUse, 'content'); positionWordPopup();
+      restoreReadingScroll(resume, current);
       resume = null;
     }
     const loading = status('读取旧语境…'); setBusy(loading, true);
@@ -6382,13 +6444,16 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       paintMarks();
       await configReady;
       if (!current()) return;
+      if (!resume?.result) await cacheReady;
+      if (!current()) return;
+      const cached = !resume?.result && cache.get(cacheKey('sentence', context.data));
       const issue = readingConfigIssue();
-      if (!resume?.result && (issue || resume)) {
+      if (!resume?.result && !cached && (issue || resume)) {
         pending.remove();
         uiError(new Error(issue || '句子查询已暂停，点重试继续。'), () => { void showSentence(tweet, item, point, null, context.wordOrigin); }, { settingsOnly: Boolean(issue) });
         return;
       }
-      const result = resume?.result || await model('sentence', context.data, { valid: current });
+      const result = resume?.result || cached || await model('sentence', context.data, { valid: current });
       if (!current()) return;
       context.result = result;
       pending.remove();
@@ -6423,7 +6488,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       if (!context.data || !selectableSpan(tweet, context.data.start, context.data.end, null, 1200)) status(error.message, true);
       else uiError(error, () => { void showSentence(tweet, item, point, null, context.wordOrigin); });
     } finally {
-      if (current()) { body.removeAttribute('aria-busy'); positionWordPopup(); }
+      if (current()) { body.removeAttribute('aria-busy'); positionWordPopup(); restoreReadingScroll(resume, current); }
     }
   }
 
@@ -6471,13 +6536,6 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     paintMarks();
     await configReady;
     if (!isOpen || turn !== revision) return;
-    const issue = readingConfigIssue();
-    if (!resume?.result && (issue || resume)) {
-      pending.remove(); body.removeAttribute('aria-busy');
-      uiError(new Error(issue || '查询已暂停，点重试继续。'), () => { void showWord(tweet, item, point); }, { settingsOnly: Boolean(issue) });
-      positionWordPopup();
-      return;
-    }
     if (tweet.text.length > MAX_TEXT) {
       pending.remove(); body.removeAttribute('aria-busy');
       status('这段正文太长，请先选一段 12,000 字符以内的英文。', true); return;
@@ -6487,7 +6545,19 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       occurrence: { before: tweet.text.slice(Math.max(0, start - 160), start), selected: item.term, after: tweet.text.slice(end, end + 160) },
     } : {};
     try {
-      const result = resume?.result || await model('define', { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence },
+      const data = { tweet: tweet.text, term: item.term, sense: item.sense, ...occurrence };
+      if (!resume?.result) await cacheReady;
+      if (!isOpen || turn !== revision) return;
+      // Reading an existing exact route/context result needs no usable Key.
+      const cached = !resume?.result && cache.get(cacheKey('define', data));
+      const issue = readingConfigIssue();
+      const readOnlyCache = Boolean(cached && issue);
+      if (!resume?.result && !cached && (issue || resume)) {
+        pending.remove(); body.removeAttribute('aria-busy');
+        uiError(new Error(issue || '查询已暂停，点重试继续。'), () => { void showWord(tweet, item, point); }, { settingsOnly: Boolean(issue) });
+        positionWordPopup(); return;
+      }
+      const result = resume?.result || cached || await model('define', data,
         { valid: () => isOpen && turn === revision && refreshSource(tweet)?.text === tweet.text });
       if (!isOpen || turn !== revision) return;
       context.result = result;
@@ -6546,7 +6616,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         void pronunciationReady.then(async () => {
           if (!wordCurrent() || !config.showPhonetic) return;
           updateMetadata();
-          if (!resume) {
+          if (!resume && !readOnlyCache) {
             await lookupPronunciation(item.term, result.partOfSpeech || '', { valid: wordCurrent });
             updateMetadata();
           }
@@ -6701,7 +6771,12 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       reveal(actions, 'content');
     } catch (error) {
       if (isOpen && turn === revision) { pending.remove(); uiError(error, () => { void showWord(tweet, item); }); }
-    } finally { if (turn === revision) { body.removeAttribute('aria-busy'); positionWordPopup(); } }
+    } finally {
+      if (turn === revision) {
+        body.removeAttribute('aria-busy'); positionWordPopup();
+        restoreReadingScroll(resume, () => isOpen && currentView === 'word' && turn === revision);
+      }
+    }
   }
 
   function readTweet(article) {
@@ -7416,7 +7491,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         const key = `inline:${markerOwner(state)}:${recommendations ? item.term : item.start}:${line}`;
         const hit = retainMarker(key, wanted, () => button('', event => {
           event.preventDefault(); event.stopPropagation();
-          if (moving || performance.now() < suppressClickUntil) return;
+          if (readingMarkerClickBlocked(event)) return;
           if ((inlinePicker !== state && quickPicker !== state && articlePickers.get(state.tweet.node) !== state) || !freshInlinePicker(state)) {
             if (articleSessionActive()) paintMarks(); else close({ restoreFocus: false });
             return;
@@ -7608,6 +7683,15 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     highlightRanges.set(key, { range, kind });
   }
 
+  function readingKeyboardClick(event) {
+    return event.detail === 0 && event.clientX === 0 && event.clientY === 0 && !['touch', 'pen'].includes(event.pointerType);
+  }
+
+  function readingMarkerClickBlocked(event) {
+    return selectionActive() || (!readingKeyboardClick(event) &&
+      (moving || performance.now() < suppressClickUntil));
+  }
+
   function currentTapHits(event, range) {
     // Keyboard activation has no screen position. Some touch-generated clicks
     // also have detail=0, but their nonzero coordinates must still be checked.
@@ -7699,7 +7783,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           const key = `${identity}:${source.text}:${line}`;
           const mark = retainMarker(key, wanted, () => button('', event => {
             event.preventDefault(); event.stopPropagation();
-            if (moving || selectionActive() || performance.now() < suppressClickUntil) return;
+            if (readingMarkerClickBlocked(event)) return;
             const fresh = refreshSource(source);
             if (!fresh || fresh.text !== source.text) { paintMarks(); return; }
             const live = readingEncounterMatches(fresh).find(item => item.start === match.start && item.end === match.end);
@@ -7783,7 +7867,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
             const key = `mark:${markerOwner(post.node)}:${post.text}:${item.term}:${line}`;
             const mark = retainMarker(key, wanted, () => button('', event => {
               event.preventDefault(); event.stopPropagation();
-              if (moving || performance.now() < suppressClickUntil) return;
+              if (readingMarkerClickBlocked(event)) return;
               const fresh = refreshSource(old);
               if (!fresh || fresh.text !== post.text) { paintMarks(); return; }
               const currentRange = termRange(fresh.node, fresh.text, item.term);
@@ -8003,11 +8087,12 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       event.preventDefault(); event.stopImmediatePropagation(); return;
     }
     const markClick = path.some(node => node instanceof Element && (node.hasAttribute('data-xenglish-mark') || node.hasAttribute('data-xenglish-pick-start') || node.hasAttribute('data-xenglish-saved-encounter')));
+    if (markClick && selectionActive()) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     const dragClick = (touching && touchMoved) || performance.now() < suppressClickUntil;
     if (moving || dragClick) {
       // A drag can end over a different word. Suppress only our own accidental
       // hit, and let ordinary page events retain their native behaviour.
-      if (markClick) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+      if (markClick && readingMarkerClickBlocked(event)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
       if (dragClick && !path.includes(sheet)) return;
     }
     if (isOpen && (currentView === 'word' || currentView === 'inline-picker')) {
@@ -8052,7 +8137,9 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     const press = readingPress;
     readingPress = null;
     touching = false; lastMotion = performance.now();
-    if (touchMoved || event.type === 'touchcancel') suppressClickUntil = performance.now() + 350;
+    if (touchMoved || event.type === 'touchcancel' || (press && performance.now() - press.at >= 600)) {
+      suppressClickUntil = performance.now() + 350;
+    }
     const point = event.changedTouches?.[0];
     if (press && point) lastReadingTouch = { x: point.clientX, y: point.clientY, at: performance.now() };
     if (event.type === 'touchend' && articleSessionActive() && press?.direct && point && !touchMoved &&
