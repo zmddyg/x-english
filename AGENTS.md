@@ -128,6 +128,7 @@ requiring a backend or build step just to install it.
   to force a headword. Display the headword with the original form available.
   Existing entries may be enriched only through an explicit user action using
   dictionary evidence, not an automatic AI batch or unverified stemming.
+- From 0.26.0, saved encounters match only exact saved forms or validated usable lemmas in existing visible reading sources. Exclude an original occurrence only when context text and offsets both match; never infer same sense. Skip ordinary links and let range/sentence selection win. Local recall, navigation and settings return make no AI/dictionary requests or history writes; only explicit current-context lookup queries. Preserve the default-on independent toggle and version 1 config migration.
 - Keep the favorite control quiet and at least 44 px, available once a definition
   is ready. Collection access belongs in the launcher and reading control. Recall
   begins with the original context and reveals the saved meaning on demand; no
@@ -174,6 +175,11 @@ answers. Study exports use current filtering, exact occurrence highlights and
 trusted cached IPA only, with CSV formula protection and escaped Anki HTML.
 JSON restoration backups retain their existing behavior; feedback backup is
 separate, credential-free and additive.
+
+Re-encounter primary actions stay in the sheet's `floatingActions`, outside its
+scrolling body, with no additional backdrop. `cancelRequest` must clear this
+area when leaving the local card. Keep source/navigation visible above the old
+context, and clip snippets at whitespace without altering the selected range.
 
 The user explicitly requests only necessary validation. Run `npm run check`,
 `git diff --check` and the smallest meaningful scenarios for the changed paths.

@@ -6,7 +6,7 @@ const GLM = { endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
 const GROQ = { endpoint: MANUAL_CONFIG.endpoint, model: MANUAL_CONFIG.model, apiKey: 'fixture-groq-key' };
 const MISTRAL = { endpoint: 'https://api.mistral.ai/v1/chat/completions', model: 'mistral-small-latest', apiKey: 'fixture-mistral-key' };
 const OPENROUTER = { endpoint: 'https://openrouter.ai/api/v1/chat/completions', model: 'openrouter/free', apiKey: 'fixture-router-key' };
-const CONFIG = { ...MANUAL_CONFIG, ...GROQ, showPhonetic: false, showPartOfSpeech: true, wordCardTransparency: 12, autoFallback: true,
+const CONFIG = { ...MANUAL_CONFIG, ...GROQ, showPhonetic: false, showPartOfSpeech: true, showSavedEncounters: true, wordCardTransparency: 12, autoFallback: true,
   communityPool: false, mistralFreeMode: true, glmFastMode: false, glmRetrySeconds: 120,
   spectrumEnabled: true, wikipediaEnabled: true, serviceProfiles: { zhipu: GLM, groq: GROQ, mistral: MISTRAL, openrouter: OPENROUTER } };
 const store = page => page.evaluate(key => window.__gm.store()[key], CONFIG_KEY);
@@ -29,7 +29,7 @@ async function chooseBackup(page, value) {
 
 test('legacy settings backups gain the default transparency while invalid new values never overwrite keys', async ({ page }) => {
   await settings(page);
-  const { wordCardTransparency, ...legacy } = CONFIG;
+  const { wordCardTransparency, showSavedEncounters, ...legacy } = CONFIG;
   await chooseBackup(page, portable(legacy));
   await control(page, '恢复这份设置').click();
   await expect(feedback(page)).toContainText('已恢复全部服务');
@@ -37,6 +37,13 @@ test('legacy settings backups gain the default transparency while invalid new va
   await expect(page.getByRole('slider', { name: '词卡透明度', exact: true })).toHaveValue('12');
   for (const invalid of [-1, 61, '20', null]) {
     await chooseBackup(page, portable({ ...CONFIG, wordCardTransparency: invalid }));
+    await expect(feedback(page)).toContainText('格式不完整');
+    await expect(control(page, '恢复这份设置')).toBeHidden();
+    expect(await store(page)).toEqual(CONFIG);
+  }
+  await expect(page.getByRole('checkbox', { name: '提示再次遇到的收藏表达', exact: true })).toBeChecked();
+  for (const invalid of ['true', 1, null]) {
+    await chooseBackup(page, portable({ ...CONFIG, showSavedEncounters: invalid }));
     await expect(feedback(page)).toContainText('格式不完整');
     await expect(control(page, '恢复这份设置')).toBeHidden();
     expect(await store(page)).toEqual(CONFIG);

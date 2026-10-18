@@ -28,6 +28,7 @@
 | 弹性、淡出、切换 | `springSamples`、`reveal`、`motion`、`presentPanel` |
 | 内容展开与折叠箭头 | `setDisclosure`、`setDetailsExpanded` |
 | 词卡位置与可见性 | `positionWordPopup`、`wordAnchor` |
+| 重遇浮卡固定操作区 | `floatingActions`、`cancelRequest`、`.floating-actions` |
 | 收藏列表、详情与局部入场 | `showSavedLibrary`、`showSavedDetail`、`savedContext`、`revealSavedList` |
 | 设置持久化与独立备份 | `persistConfig`、`applyConfig`、`configBackupValue`、`configBackupParse` |
 | 设置固定操作与慢读取反馈 | `settingsActions`、`panelProgress`、`cancelRequest`、`showSettings` |
@@ -65,6 +66,9 @@
 词卡和选词工具条非模态，原文继续可操作。首页、设置与收藏页是模态：锁定滚动、暂时设置页面 body 的 inert，退出时恢复原值。`setModalPageBody` 按实际元素记录状态；X 更换 body 时恢复旧元素，再接管新元素。Shadow host 是 html 的直接子节点，不属于被隔离的 body；移动宿主前要重验这个约定。
 
 ## 前端边界
+
+- 0.26.0 收藏词再次遇见：`savedEncounterIndex` 用精确保存词形和已校验可用 lemma 建本地索引；`savedEncounterMatches` 缓存词形候选，实时复核 DOM 屏障与普通链接，排除同语境文本且同 start/end 的原 occurrence。`readingEncounterMatches` / `paintSavedEncounters` 仅处理当前可见既有来源，quick 模式可点，range / sentence 让开；不扩大扫描范围或做词干 / 语义推断。
+- `showSavedEncounter` 复用 word 浮卡与当前原文锚点，旧语境通过 `savedContext(record, true)` 节选，高亮仍用精确位置。前后切换重置揭示，中文单独折叠，设置返回恢复本地状态；只有主动「查本句词义」进入 `showWord`，不继承旧 sense。`showSavedEncounters` 默认 true、独立保存于原配置，旧 version 1 备份缺字段补默认，不改 key / schema。本地显示、导航和返回不调用 AI / GET，不记录历史。详细边界见[再次遇见](reencounters.md)。
 
 - 0.25.0 的分组和对照保留独立 occurrence，不按 AI 猜测合并词义。相关用法位于回想的 answer 容器内，中文独立披露。标记反馈来自已经展示的词义，不沿用未核验的选词 hint；精确过滤与后续推荐提示分开，raw AI 缓存保留，手动查词不受限制。学习导出是筛选后的本地视图，完整 JSON 备份不变。
 - 0.24.2 设置操作区独立于滚动正文，但仍在同一个 `.sheet` 内，通过 `form` id 关联提交。按钮和错误常驻底部，不新增滤镜；`cancelRequest` 清理旧操作和等待提示，恢复设置时操作区与表单同时 inert。慢读取保留旧正文，以页头进度说明等待，关闭后不显示迟到结果。
