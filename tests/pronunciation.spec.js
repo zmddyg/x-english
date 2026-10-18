@@ -16,11 +16,11 @@ const dictionaryStatus = (page, word) => page.evaluate(({ key, word }) =>
   window.__gm.store()[key]?.entries?.find(entry => entry.word === word)?.status, { key: PRONUNCIATION_KEY, word });
 const ipa = page => dialog(page).locator('.word-phonetic');
 
-async function setup(page, { text = TEXT, dictionary = {}, cambridge = {}, autoDictionary = true,
+async function setup(page, { text = TEXT, dictionary = {}, cambridge = {}, autoDictionary = true, cambridgeDelay = 10,
   config = MANUAL_CONFIG, response = { ...DEFINITION, phonetic: '/wrong/', partOfSpeech: 'noun' }, beforeInject } = {}) {
   await mount(page, { config, responses: { define: response }, beforeInject: async currentPage => {
     await currentPage.locator('#tweet-a [data-testid="tweetText"]').evaluate((node, value) => { node.textContent = value; }, text);
-    await currentPage.evaluate(({ dictionary, cambridge, autoDictionary }) => {
+    await currentPage.evaluate(({ dictionary, cambridge, autoDictionary, cambridgeDelay }) => {
       const original = window.GM.xmlHttpRequest;
       const pending = [];
       const recorded = [];
@@ -35,12 +35,13 @@ async function setup(page, { text = TEXT, dictionary = {}, cambridge = {}, autoD
       window.__pronunciationMock = { requests: recorded, cambridgeRequests, respond: settle };
       window.GM.xmlHttpRequest = options => {
         if (options.method === 'GET' && options.url.startsWith('https://dictionary.cambridge.org/')) {
-          cambridgeRequests.push({ url: options.url, headers: options.headers, data: options.data });
+          const recordedCambridge = { url: options.url, headers: options.headers, data: options.data, completed: false };
+          cambridgeRequests.push(recordedCambridge);
           const word = decodeURIComponent(new URL(options.url).pathname.split('/').at(-1));
           const response = Object.prototype.hasOwnProperty.call(cambridge, word)
             ? { status: 200, responseText: cambridge[word] }
             : { status: 404, responseText: 'Dictionary entry unavailable in this fixture.' };
-          const promise = new Promise(resolve => setTimeout(() => { options.onload?.(response); resolve(response); }, 10));
+          const promise = new Promise(resolve => setTimeout(() => { options.onload?.(response); recordedCambridge.completed = true; resolve(response); }, cambridgeDelay));
           promise.abort = () => {};
           return promise;
         }
@@ -55,7 +56,7 @@ async function setup(page, { text = TEXT, dictionary = {}, cambridge = {}, autoD
           ? dictionary[word] : { status: 404, responseText: '{"title":"No Definitions Found"}' }), 10);
         return promise;
       };
-    }, { dictionary, cambridge, autoDictionary });
+    }, { dictionary, cambridge, autoDictionary, cambridgeDelay });
     if (beforeInject) await beforeInject(currentPage);
   } });
 }
@@ -68,13 +69,13 @@ async function lookup(page, term = 'paradigm', options = {}) {
 
 test.beforeEach(async ({ page }) => { await page.emulateMedia({ reducedMotion: 'reduce' }); });
 
-test('a checked peripheral keeps its correct stress without trusting generated IPA or querying a dictionary', async ({ page }) => {
+test('a checked peripheral keeps its correct stress while lexical references use the exact word', async ({ page }) => {
   await setup(page, { text: 'This remains a peripheral concern for the study.',
     response: { ...DEFINITION, phonetic: '/ˈperɪfərəl/', partOfSpeech: 'adjective' } });
   await lookup(page, 'peripheral');
   await expect(ipa(page)).toHaveText('/pəˈrɪf.ɚ.əl/');
   await expect(dialog(page).locator('.word-pronunciation')).toHaveAttribute('title', /Cambridge/);
-  expect(await allDictionaryCalls(page)).toHaveLength(0);
+  expect(await allDictionaryCalls(page)).toHaveLength(2);
   expect(await requestCount(page)).toBe(1);
 });
 
@@ -175,15 +176,15 @@ test('ambiguous read variants are omitted instead of using generated contextual 
   await expect(dialog(page).locator('.word-pos')).toHaveText('v.');
 });
 
-test('phrase lookups and an off display setting make no dictionary requests', async ({ page }) => {
+test('phonetics off still permits lexical grounding, while phrase lookups start no dictionary requests', async ({ page }) => {
   await setup(page, { config: { ...MANUAL_CONFIG, showPhonetic: false } });
   await lookup(page);
   await expect(ipa(page)).toHaveCount(0);
-  expect(await allDictionaryCalls(page)).toHaveLength(0);
+  expect(await allDictionaryCalls(page)).toHaveLength(2);
   await close(page);
   await lookup(page, 'paradigm changes');
   await expect(ipa(page)).toHaveCount(0);
-  expect(await allDictionaryCalls(page)).toHaveLength(0);
+  expect(await allDictionaryCalls(page)).toHaveLength(2);
   expect(await requestCount(page)).toBe(2);
 });
 
@@ -297,5 +298,51 @@ test('a hung dictionary request stops without blocking successful definitions or
   await expect.poll(async () => (await dictionaryCalls(page))[0].aborted, { timeout: 6000 }).toBe(true);
   await expect(ipa(page)).toHaveCount(0);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect(await requestCount(page)).toBe(1);
+});
+
+test('dictionary grounding keeps exact-headword senses as same-call references and excludes nested phrase definitions', async ({ page }) => {
+  const html = '<div class="dictionary" data-id="cald4"><div class="entry-body__el">'
+    + '<div class="pos-header dpos-h"><span class="hw dhw">paradigm</span><span class="pos dpos">noun</span>'
+    + '<span class="us dpron-i"><span class="region dreg">us</span><span class="ipa">ˈper.ə.daɪm</span></span></div>'
+    + '<div class="def ddef_d">A typical example.</div><div class="def ddef_d">A model for understanding something.</div>'
+    + '<div class="phrase-block"><div class="def ddef_d">Unrelated nested phrase sense.</div></div></div>'
+    + '<div class="entry-body__el"><div class="pos-header dpos-h"><span class="hw dhw">other</span><span class="pos dpos">noun</span></div>'
+    + '<div class="def ddef_d">Redirected headword.</div></div></div>';
+  await setup(page, { cambridge: { paradigm: html } });
+  await lookup(page);
+  const calls = await requests(page);
+  expect(calls.map(call => call.input.task)).toEqual(['define']);
+  expect(calls[0].input.dictionaryReference).toEqual({ headword: 'paradigm', provider: 'cambridge', senses: [
+    { partOfSpeech: 'noun', definition: 'A typical example.' },
+    { partOfSpeech: 'noun', definition: 'A model for understanding something.' },
+  ] });
+  const disclosure = dialog(page).locator('.dictionary-reference');
+  await expect(disclosure).toBeVisible();
+  await disclosure.locator('summary').tap();
+  await expect(disclosure).toContainText('A model for understanding something.');
+  await expect(disclosure).not.toContainText('nested phrase');
+  expect(await allDictionaryCalls(page)).toHaveLength(1);
+  await close(page); await lookup(page);
+  expect(await requestCount(page)).toBe(1);
+  expect(await allDictionaryCalls(page)).toHaveLength(1);
+  await page.reload();
+  await page.locator('#tweet-a [data-testid="tweetText"]').evaluate((node, text) => { node.textContent = text; }, TEXT);
+  await inject(page); await lookup(page);
+  await expect(disclosure).toBeVisible();
+  expect(await requestCount(page)).toBe(0);
+  expect(await allDictionaryCalls(page)).toHaveLength(0);
+});
+
+
+test('closing after bounded grounding wait prevents a delayed Cambridge failure from starting a fallback GET', async ({ page }) => {
+  await setup(page, { cambridgeDelay: 1400, config: { ...MANUAL_CONFIG, showPhonetic: false } });
+  await lookup(page);
+  expect(await requestCount(page)).toBe(1);
+  expect(await dictionaryCalls(page)).toHaveLength(0);
+  await close(page);
+  await expect.poll(() => page.evaluate(() => window.__pronunciationMock.cambridgeRequests[0]?.completed)).toBe(true);
+  expect(await allDictionaryCalls(page)).toHaveLength(1);
+  expect(await dictionaryCalls(page)).toHaveLength(0);
   expect(await requestCount(page)).toBe(1);
 });

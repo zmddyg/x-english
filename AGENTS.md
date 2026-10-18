@@ -164,6 +164,17 @@ requiring a backend or build step just to install it.
 
 ## Validation and delivery
 
+From 0.25.0, dictionary senses may ground new explicit define/gloss requests in
+the same completion. Preserve exact headwords, bounded preparation, shared GETs
+and live-consumer fallback; lexical reference never verifies contextual meaning
+or supplies AI IPA. Personal feedback belongs to displayed result.sense, not the
+unverified selection hint; do not suppress every meaning of a known word or
+invalidate raw caches to recalibrate. Related uses remain hidden with recall
+answers. Study exports use current filtering, exact occurrence highlights and
+trusted cached IPA only, with CSV formula protection and escaped Anki HTML.
+JSON restoration backups retain their existing behavior; feedback backup is
+separate, credential-free and additive.
+
 The user explicitly requests only necessary validation. Run `npm run check`,
 `git diff --check` and the smallest meaningful scenarios for the changed paths.
 For the 0.24.0 article work, focus on inline formula boundaries/offsets and manual-only behavior,
