@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.26.0
+// @version      0.26.1
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.26.0';
+  const VERSION = '0.26.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -4821,7 +4821,13 @@
       const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), wordCardTransparency: Number(transparencyRange.value), showSavedEncounters: encountersToggle.checked, automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
       drafts[providerKind(next.endpoint)] = fieldValues();
       next.serviceProfiles = serviceProfiles(drafts);
-      const error = routingConfigError(next, { pendingCatalog: true });
+      // Opening the editor adds the active primary to its profile drafts. Compare
+      // the same normalized baseline so local preferences need no working route.
+      const currentProfiles = serviceProfiles({ ...config.serviceProfiles,
+        [providerKind(config.endpoint)]: { endpoint: config.endpoint, model: config.model, apiKey: config.apiKey } });
+      const localOnly = ['endpoint', 'model', 'apiKey', 'autoFallback', 'communityPool', 'mistralFreeMode']
+        .every(key => next[key] === config[key]) && JSON.stringify(next.serviceProfiles) === JSON.stringify(currentProfiles);
+      const error = localOnly ? '' : routingConfigError(next, { pendingCatalog: true });
       if (error) { textFeedback(notice, error, 'error'); return; }
       save.disabled = true;
       setBusy(save, true);
