@@ -106,6 +106,13 @@ test('a word card reads its sentence in the same shell and restores ready meanin
   await action(page, '读原句').tap();
   await expect(dialog(page).locator('.sentence-main')).toHaveCount(2);
   expect((await requests(page)).map(call => call.input.task)).toEqual(['define', 'sentence']);
+  await action(page, '返回词义').tap();
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  await pick(page, 'editors').tap();
+  await expect(dialog(page).getByRole('heading', { name: 'editors', exact: true })).toBeVisible();
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  await expect(dialog(page).locator('.sentence-main')).toHaveCount(0);
+  expect((await requests(page)).map(call => call.input.task)).toEqual(['define', 'sentence', 'define']);
 });
 
 test('pending sentence switches and closing reject stale output while unknown structure stays cached without retries', async ({ page }) => {

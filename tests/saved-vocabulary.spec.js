@@ -535,6 +535,8 @@ test('continuous recall saves notes before advancing, stays on write failure, an
   await expect(dialog(page).getByText('这一轮已看完。', { exact: true })).toBeVisible();
   await dialog(page).getByRole('button', { name: '本轮结束，返回收藏', exact: true }).tap();
   await expect(dialog(page).getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
+  await expect(row(page, 'word52')).toBeFocused();
+  await expect(row(page, 'word52')).toBeInViewport();
   expect(await requestCount(page)).toBe(0);
 });
 
@@ -543,13 +545,18 @@ test('removing a collection entry can be undone with its notes and original time
   await mountSaved(page, [original]);
   await library(page);
   await detail(page);
+  const latest = { ...original, note: 'Updated in another reading tab.', mastered: false,
+    updatedAt: original.updatedAt + 1000 };
+  await page.evaluate(async ({ key, latest }) => {
+    await window.GM.setValue(key, { version: 1, entries: [latest] });
+  }, { key: SAVED_KEY, latest });
   await dialog(page).getByRole('button', { name: '移除收藏', exact: true }).tap();
   await expect.poll(async () => (await saved(page)).entries.length).toBe(0);
   await dialog(page).getByRole('button', { name: '撤销移除', exact: true }).tap();
   await expect.poll(async () => (await saved(page)).entries.length).toBe(1);
   const restored = (await saved(page)).entries[0];
-  expect(restored).toMatchObject({ id: original.id, term: original.term, note: original.note,
-    mastered: original.mastered, createdAt: original.createdAt, example: EXAMPLE });
+  expect(restored).toMatchObject({ id: latest.id, term: latest.term, note: latest.note,
+    mastered: latest.mastered, createdAt: latest.createdAt, updatedAt: latest.updatedAt, example: EXAMPLE });
   expect(await requestCount(page)).toBe(0);
 });
 

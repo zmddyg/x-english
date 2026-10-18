@@ -30,6 +30,7 @@
 | 词卡位置与可见性 | `positionWordPopup`、`wordAnchor` |
 | 收藏列表、详情与局部入场 | `showSavedLibrary`、`showSavedDetail`、`savedContext`、`revealSavedList` |
 | 设置持久化与独立备份 | `persistConfig`、`applyConfig`、`configBackupValue`、`configBackupParse` |
+| 设置固定操作与慢读取反馈 | `settingsActions`、`panelProgress`、`cancelRequest`、`showSettings` |
 | 首页、设置和焦点 | `showHome`、`showSettings`、`panelMode`、`restorePageScroll` |
 | 统一入口、快捷菜单与长按 | `syncArticleEntry`、`activateLauncher`、`setLauncherMenu`、`cancelLauncherPress` |
 | 释义、读音标签与提示 | `showWord`、`foldedChinese`、`wordMetadata`、`createGlossHelp` |
@@ -61,6 +62,8 @@
 
 ## 前端边界
 
+- 0.24.2 设置操作区独立于滚动正文，但仍在同一个 `.sheet` 内，通过 `form` id 关联提交。按钮和错误常驻底部，不新增滤镜；`cancelRequest` 清理旧操作和等待提示，恢复设置时操作区与表单同时 inert。慢读取保留旧正文，以页头进度说明等待，关闭后不显示迟到结果。
+- 读句返回词义须重新核对 quick picker 模式，不把句子分析意外延续到下一次查词。收藏移除返回实际写入时的快照供撤销，不恢复详情打开时的旧数据；回想前进后返回列表通过 `revealFocusId` 补足可见项并定位，普通详情返回不改变原滚动习惯。
 - 0.24.1 的透明度只作用于 word 模式背景，默认 12%，范围 0–60%；文字不使用 `opacity`。设置滑杆在本地样卡预览，成功保存后才更新 host 的 `--word-card-alpha`，关闭或取消不改变配置；读取及恢复设置后也同步。浅深色共用透明度，辅助功能实色规则保留优先级。旧 version 1 设置备份缺字段时补默认值，出现非法类型或范围仍拒绝导入，不更换存储版本。
 - beta.3 对文章站点使用实际边缘遮挡测量：`viewportBounds` 只检查已知页头/底栏的 fixed / sticky 宽组件，同步 pass 复用矩形；字词命中、原生点选判断和 word overlay 在同一可读区域裁剪。入口、inline toolbar 避底栏，不隐藏或代点网站控件；X 边距和文档坐标不变。
 - 维基 `snapshotText` 对行内数学写入明确 `[formula]` 和 `barriers`，真实英文 `segments` 保持 DOM 映射。`selectableSpan` 与原生 Range 都拒跨 barrier；含 barrier 来源仅手动查询，块级数学仍排除。月份缩写分句仅在后接日期时合并，原句位置与后句边界保留。
