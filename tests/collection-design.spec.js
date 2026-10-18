@@ -293,3 +293,61 @@ test('an empty search keeps recovery and backup actions available without replac
   expect(await page.evaluate(key => window.__gm.store()[key].entries.length, SAVED_KEY)).toBe(1);
   expect(await network(page)).toEqual({ inference: 0, dictionary: 0 });
 });
+
+
+test('dirty notes return only after durable save and preserve input on failure', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openLibrary(page, [record()], { beforeInject: current => current.evaluate(() => {
+    const write = GM.setValue;
+    window.__allowNoteReturnWrite = false;
+    GM.setValue = (key, value) => key === 'xenglish.saved.v1' && !window.__allowNoteReturnWrite
+      ? Promise.reject(new Error('fixture write failure')) : write(key, value);
+  }) });
+  await row(page, 'contrition').click();
+  const note = dialog(page).getByLabel('我的笔记', { exact: true });
+  await note.fill('Keep this distinction.');
+  const back = action(page, '保存笔记并返回');
+  await back.click();
+  await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
+  await expect(note).toHaveValue('Keep this distinction.');
+  await expect(back).toBeEnabled();
+  await expect(dialog(page).locator('.saved-feedback')).toHaveAttribute('role', 'alert');
+  await page.evaluate(() => { window.__allowNoteReturnWrite = true; });
+  await back.click();
+  await expect(dialog(page).getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
+  await row(page, 'contrition').click();
+  await expect(note).toHaveValue('Keep this distinction.');
+  await expect(action(page, '返回收藏')).toBeVisible();
+  expect(await network(page)).toEqual({ inference: 0, dictionary: 0 });
+});
+
+test('narrow library keeps its toolbar on one row and search Enter respects composition', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openLibrary(page, [record(), record(1)]);
+  const toolbar = dialog(page).locator('.saved-toolbar');
+  await dialog(page).getByLabel('收藏状态', { exact: true }).selectOption('mastered');
+  const dimensions = await toolbar.evaluate(node => ({
+    width: node.clientWidth, scrollWidth: node.scrollWidth,
+    boxes: [...node.children].map(child => {
+      const box = child.getBoundingClientRect(); return { top: box.top, height: box.height, width: box.width };
+    })
+  }));
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
+  expect(Math.max(...dimensions.boxes.map(box => box.top)) - Math.min(...dimensions.boxes.map(box => box.top))).toBeLessThan(1);
+  for (const box of dimensions.boxes) expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(dimensions.boxes[0].width).toBeGreaterThanOrEqual(86);
+  await dialog(page).getByLabel('收藏状态', { exact: true }).selectOption('all');
+  const search = dialog(page).getByLabel('搜索收藏', { exact: true });
+  await expect(search).toHaveAttribute('enterkeyhint', 'search');
+  await search.fill('contrition');
+  await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  expect(await search.evaluate(node => node.getRootNode().activeElement === node)).toBe(true);
+  await search.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 });
+  expect(await search.evaluate(node => node.getRootNode().activeElement === node)).toBe(true);
+  await search.press('Enter');
+  expect(await search.evaluate(node => node.getRootNode().activeElement === node)).toBe(false);
+  await expect(dialog(page).locator('.saved-row-main')).toHaveCount(1);
+  await expect(row(page, 'contrition')).toBeVisible();
+  expect(await network(page)).toEqual({ inference: 0, dictionary: 0 });
+});

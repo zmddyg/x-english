@@ -4,9 +4,9 @@
 
 用于 **iPhone Safari** 的个人英语学习 userscript。在 X 阅读时发现低频词、熟词新义和有用搭配，也能直接点原文查词；另提供 **IEEE Spectrum 和英文维基百科试用**。释义贴近原词显示，英文优先，中文与新例句按需展开；值得积累的表达可连同原文语境手动收藏，离线回想。
 
-**[下载 iPhone 安装包 · 0.26.1](https://github.com/zmddyg/x-english/releases/download/v0.26.1/x-english-0.26.1.zip)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
+**[下载 iPhone 安装包 · 0.27.0](https://github.com/zmddyg/x-english/releases/download/v0.27.0/x-english-0.27.0.zip)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
 
-**0.26.1** 加入收藏词「再次遇见」：读到保存过的精确词形或已校验原形时，先在原文位置回想旧语境，需要时再查本句。提示只说明曾收藏，不判断新句同义；设置中可独立关闭，普通链接照常点击。保留原有 Key、收藏、缓存与学习功能。[再次遇见：用法与边界](docs/reencounters.md) · [0.25.0 个人用法库](docs/learning-toolkit.md) · [维基 / IEEE 适配核对](docs/article-adaptation-beta3.md)
+**0.27.0** 打磨阅读返回和收藏操作：有改动的笔记保存成功后才返回，窄屏搜索按回车应用并移开焦点，长按不再误触查词；设置或读句返回时保留词卡内阅读位置。缺少 Key 时可读取当前首选服务、模型和语境精确匹配的已有结果，未命中仍需配置，不代表整站离线可用。[阅读流程说明](docs/reading-improvements.md#0270阅读流程打磨) · [收藏词再次遇见](docs/reencounters.md) · [个人用法库](docs/learning-toolkit.md)
 
 没有配置 Key 时，也能在保持连接设置不变的情况下保存透明度、收藏提示等本地阅读偏好。
 
@@ -19,12 +19,12 @@
 仓库为私有；下载前先在 Safari 登录你的 GitHub 账号。
 
 1. 安装并打开 [Userscripts](https://apps.apple.com/app/userscripts/id1463298887)，选择存放脚本的文件夹。
-2. [下载安装包](https://github.com/zmddyg/x-english/releases/download/v0.26.1/x-english-0.26.1.zip)，在「文件」App 的下载位置轻点 ZIP 解压。长按解出的 `x-english.user.js`，选「移动」放进上述文件夹；更新时直接选「替换」，不要先删旧文件，也不要保留带版本号或 `(1)` 的新副本；无需修改后缀。
+2. [下载安装包](https://github.com/zmddyg/x-english/releases/download/v0.27.0/x-english-0.27.0.zip)，在「文件」App 的下载位置轻点 ZIP 解压。长按解出的 `x-english.user.js`，选「移动」放进上述文件夹；更新时直接选「替换」，不要先删旧文件，也不要保留带版本号或 `(1)` 的新副本；无需修改后缀。
 3. 在「设置 → App → Safari → 扩展」启用 Userscripts，允许访问 `x.com`。部分 iOS 版本省略「App」这一层。
 4. 用 Safari 打开 X，从页面菜单打开 Userscripts 弹窗，等脚本列表加载后刷新网页。
-5. 点左下角「⋯ → 设置」填写 AI 配置；在「⋯ → 阅读控制 → 运行状态」确认 **0.26.1**。入口和选词模式无需 Key；查词可用自己的服务账号，也可选择免 Key 备用池。
+5. 点左下角「⋯ → 设置」填写 AI 配置；在「⋯ → 阅读控制 → 运行状态」确认 **0.27.0**。入口和选词模式无需 Key；查词可用自己的服务账号，也可选择免 Key 备用池。
 
-**这次更新仍用同名文件替换；装好 0.26.1 后，可用 Userscripts 自带的检查更新功能。** 脚本已提供固定更新地址，扩展可直接更新原文件，无需每次删除再放入新文件。私有仓库可能限制扩展访问更新地址；检查失败时仍可用 ZIP 同名替换。旧文件曾改过名时，保留原来的名字，具体见下面的更新说明。
+**这次更新仍用同名文件替换；装好 0.27.0 后，可用 Userscripts 自带的检查更新功能。** 脚本已提供固定更新地址，扩展可直接更新原文件，无需每次删除再放入新文件。私有仓库可能限制扩展访问更新地址；检查失败时仍可用 ZIP 同名替换。旧文件曾改过名时，保留原来的名字，具体见下面的更新说明。
 
 已经配过多家服务时，可从「设置 → 更新与设置备份」导出全部设置。更换文件或设备后，导入这一个 JSON 即可恢复各家 Key 和偏好；备份包含密钥，只保存在自己的「文件」里。[更新时保留配置](docs/usage.md#更新与设置备份)
 

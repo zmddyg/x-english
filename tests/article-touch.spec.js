@@ -52,8 +52,8 @@ async function readyToPick(page, id = 'p-contrition', extra = {}) {
 // Playwright exposes real touch taps, but no portable mobile drag API. This
 // helper supplies browser TouchEvent lifecycle data to test the script's
 // movement threshold; it does not claim to simulate an iOS native gesture.
-async function gestureAtText(page, point, dx, dy, { scroll = 0, click = true } = {}) {
-  return page.evaluate(async ({ point, dx, dy, scroll, click }) => {
+async function gestureAtText(page, point, dx, dy, { scroll = 0, click = true, hold = 0 } = {}) {
+  return page.evaluate(async ({ point, dx, dy, scroll, click, hold }) => {
     const target = document.elementFromPoint(point.x, point.y);
     if (!target) throw new Error('No original text touch target');
     const dispatch = (type, x, y, ended = false) => {
@@ -68,10 +68,11 @@ async function gestureAtText(page, point, dx, dy, { scroll = 0, click = true } =
     dispatch('touchmove', point.x + dx, point.y + dy);
     if (scroll) window.scrollBy(0, scroll);
     await new Promise(resolve => requestAnimationFrame(resolve));
+    if (hold) await new Promise(resolve => setTimeout(resolve, hold));
     dispatch('touchend', point.x + dx, point.y + dy, true);
     if (click) target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1,
       clientX: point.x + dx, clientY: point.y + dy }));
-  }, { point, dx, dy, scroll, click });
+  }, { point, dx, dy, scroll, click, hold });
 }
 
 test('article original-text touch finds a word across spans without a transparent hit target', async ({ page }) => {
@@ -145,4 +146,14 @@ test('article inner-scroller movement updates word geometry and direct touch con
   await page.touchscreen.tap(point.x, point.y);
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   expect((await requests(page))[0].input).toMatchObject({ term: 'contrition', tweet: SENTENCE, start: point.start });
+});
+
+test('long press on original article text does not query through its compatibility click', async ({ page }) => {
+  await readyToPick(page);
+  const point = await textPoint(page, '#p-contrition', 'contrition');
+  await gestureAtText(page, point, 0, 0, { hold: 650 });
+  expect(await requestCount(page)).toBe(0);
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await gestureAtText(page, point, 0, 0);
+  await expect.poll(() => requestCount(page)).toBe(1);
 });

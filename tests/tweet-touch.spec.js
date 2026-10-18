@@ -11,8 +11,8 @@ async function ready(page, phrase = false) {
 
 // Browser TouchEvent data exercises movement and Safari's compatibility-click
 // retargeting. This is not a device-level simulation of an iOS gesture.
-async function gesture(page, term, { dx = 0, dy = 0, blank = false, cancel = false, recommended = false } = {}) {
-  await (recommended ? termButton(page, term) : pickWord(page, term)).evaluate((hit, { dx, dy, blank, cancel }) => {
+async function gesture(page, term, { dx = 0, dy = 0, blank = false, cancel = false, recommended = false, hold = 0, keyboard = false } = {}) {
+  await (recommended ? termButton(page, term) : pickWord(page, term)).evaluate(async (hit, { dx, dy, blank, cancel, hold, keyboard }) => {
     const box = hit.getBoundingClientRect();
     const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const point = blank ? { x: 6, y: center.y } : center;
@@ -28,10 +28,11 @@ async function gesture(page, term, { dx = 0, dy = 0, blank = false, cancel = fal
     };
     dispatch('touchstart', point.x, point.y);
     if (dx || dy) dispatch('touchmove', point.x + dx, point.y + dy);
+    if (hold) await new Promise(resolve => setTimeout(resolve, hold));
     dispatch(cancel ? 'touchcancel' : 'touchend', point.x + dx, point.y + dy, true);
-    hit.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true, detail: 1,
-      clientX: blank ? center.x : point.x + dx, clientY: blank ? center.y : point.y + dy }));
-  }, { dx, dy, blank, cancel });
+    hit.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true, detail: keyboard ? 0 : 1,
+      clientX: keyboard ? 0 : blank ? center.x : point.x + dx, clientY: keyboard ? 0 : blank ? center.y : point.y + dy }));
+  }, { dx, dy, blank, cancel, hold, keyboard });
 }
 
 test('a tweet word tap tolerates small finger jitter without issuing duplicate requests', async ({ page }) => {
@@ -81,3 +82,35 @@ for (const [name, input] of [['drag', { dy: 25 }], ['cancelled touch', { cancel:
     await expect(dialog(page)).toHaveClass(/inline-mode/);
   });
 }
+
+for (const phrase of [false, true]) {
+  test(`long press compatibility click cannot ${phrase ? 'change a phrase' : 'query a word'}; a fresh tap still works`, async ({ page }) => {
+    await ready(page, phrase);
+    await gesture(page, 'contrition', { hold: 650 });
+    expect(await requestCount(page)).toBe(0);
+    await expect(dialog(page)).toHaveClass(/inline-mode/);
+    if (phrase) await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('还没有选词');
+    await gesture(page, 'contrition');
+    if (phrase) await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('contrition');
+    else await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  });
+}
+
+test('keyboard marker activation still works during long press suppression', async ({ page }) => {
+  await ready(page);
+  await gesture(page, 'contrition', { hold: 650, keyboard: true });
+  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  expect((await requests(page)).map(call => call.input.term)).toEqual(['contrition']);
+});
+
+test('a native selection takes priority over a marker compatibility click', async ({ page }) => {
+  await ready(page, true);
+  await pickWord(page, 'contrition').evaluate(hit => {
+    const source = document.querySelector('#tweet-a');
+    const range = document.createRange(); range.selectNodeContents(source);
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    hit.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+  });
+  expect(await requestCount(page)).toBe(0);
+  await expect(dialog(page).locator('[data-picker-selection]')).toHaveText('还没有选词');
+});
