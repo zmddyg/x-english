@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.24.1
+// @version      0.24.2
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.24.1';
+  const VERSION = '0.24.2';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -1184,9 +1184,11 @@
   async function savedRemove(id) {
     if (typeof id !== 'string' || !SAVED_ID.test(id)) throw new Error('找不到这条收藏。');
     return savedMutation(async entries => {
+      const removed = entries.find(entry => entry.id === id);
       const next = entries.filter(entry => entry.id !== id);
-      if (next.length !== entries.length) await savedCommit(next);
+      if (removed) await savedCommit(next);
       else savedState = { version: 1, entries };
+      return removed ? savedClone(removed) : null;
     });
   }
 
@@ -1542,7 +1544,7 @@
       --group-border: transparent; --field-border: rgb(107 99 139 / 12%); --separator: rgb(90 90 126 / 10%);
       --control-inset: rgb(91 75 122 / 4%); --focus: #8c80b4;
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
-      --glass-panel: rgb(247 249 255 / 76%); --glass-word: rgb(249 251 255 / 58%); --word-card-rgb: 249 251 255;
+      --glass-panel: rgb(247 249 255 / 92%); --glass-word: rgb(249 251 255 / 58%); --word-card-rgb: 249 251 255;
       --glass-launcher: rgb(245 249 255 / 58%); --glass-border: rgb(113 119 146 / 9%);
       --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 8%), transparent 40%, rgb(132 148 213 / 2%));
       --glass-edge-light: rgb(255 255 255 / 38%); --glass-edge-shade: rgb(89 103 145 / 13%);
@@ -1565,6 +1567,7 @@
     .handle { flex: none; width: 32px; height: 4px; border-radius: 3px; background: var(--line); margin: 10px auto 0; }
     .header { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
     .heading { flex: 1; min-width: 0; }
+    .panel-progress { margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
     h2 { font-size: 19px; line-height: 1.35; margin: 0; font-weight: 700; }
     h3 { font-size: 14px; margin: 0 0 10px; color: var(--accent); }
     p { margin: 0; }
@@ -1708,9 +1711,11 @@
     .control-group > h3 + .hint { margin: -3px 0 16px; }
     .control-group details { margin-top: 12px; padding-top: 2px; }
     .control-group details .hint { margin: 0 0 2px; }
-    .control-form > .error:empty { display: none; }
-    .control-form .form-actions { margin-top: 2px; }
-    .control-form .form-actions .primary { flex: 1; }
+    .settings-actions { flex: none; padding: 12px 18px 16px; border-top: 1px solid var(--separator); }
+    .settings-actions .form-actions { margin: 0; flex-wrap: nowrap; }
+    .settings-actions .primary { flex: 1; }
+    .settings-actions .error { margin: 0 0 10px; font-size: 13px; max-height: 18vh; overflow-y: auto; }
+    .settings-actions .error:empty { display: none; }
     .config-backup-actions { gap: 4px 12px; }
     .config-backup-actions > .button { padding-inline: 2px; font-size: 13px; font-weight: 500; color: var(--accent); }
     .config-backup-feedback:empty { display: none; }
@@ -1891,7 +1896,7 @@
         --action-well: rgb(170 159 233 / 9%); --switch-track: #625d76; --switch-on: #7869c2; --switch-thumb: #fbfaff;
         --control-inset: rgb(0 0 0 / 10%); --focus: #b9a7e5;
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
-        --glass-panel: rgb(27 30 43 / 80%); --glass-word: rgb(25 29 42 / 64%); --word-card-rgb: 25 29 42;
+        --glass-panel: rgb(27 30 43 / 92%); --glass-word: rgb(25 29 42 / 64%); --word-card-rgb: 25 29 42;
         --glass-launcher: rgb(29 34 50 / 64%); --glass-border: rgb(214 224 255 / 7%);
         --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 3%), transparent 40%, rgb(128 145 208 / 1%));
         --glass-edge-light: rgb(222 234 255 / 22%); --glass-edge-shade: rgb(0 0 0 / 18%);
@@ -2301,7 +2306,10 @@
   const header = el('header', 'header');
   const heading = el('div', 'heading');
   const title = el('h2', '', '英文助读');
-  heading.append(title);
+  const panelProgress = el('p', 'panel-progress');
+  panelProgress.hidden = true; panelProgress.setAttribute('role', 'status');
+  panelProgress.setAttribute('aria-live', 'polite');
+  heading.append(title, panelProgress);
   const settingsButton = button('设置', () => { void showSettings(); }, 'button quiet');
   let bookmarkAction = null;
   const bookmarkButton = button('', () => { void bookmarkAction?.(); }, 'button quiet word-bookmark');
@@ -2320,7 +2328,9 @@
   closeButton.setAttribute('aria-label', '关闭');
   header.append(heading, settingsButton, bookmarkButton, closeButton);
   const body = el('div', 'body');
-  sheet.append(el('div', 'handle'), header, body);
+  const settingsActions = el('div', 'settings-actions');
+  settingsActions.hidden = true;
+  sheet.append(el('div', 'handle'), header, body, settingsActions);
   overlay.append(sheet);
   shadow.append(overlay);
   document.documentElement.append(host);
@@ -2579,6 +2589,8 @@
   function cancelRequest() {
     // In-flight work may finish into the cache; only the current panel may render it.
     revision += 1;
+    panelProgress.hidden = true; panelProgress.textContent = ''; setBusy(panelProgress, false);
+    settingsActions.hidden = true; settingsActions.inert = false; settingsActions.replaceChildren();
     discardStaleRequests();
   }
 
@@ -3234,6 +3246,10 @@
       if (!current()) return;
       const all = savedEntries().sort((a, b) => b.createdAt - a.createdAt);
       const matching = all.filter(record => savedMatches(record, state));
+      if (state.revealFocusId) {
+        const index = matching.findIndex(record => record.id === state.revealFocusId);
+        if (index >= 0) state.limit = Math.max(state.limit, index + 1);
+      }
       summary.textContent = '共 ' + all.length + ' 个用法' +
         (matching.length !== all.length ? ' · 找到 ' + matching.length + ' 个' : '');
       modeHint.textContent = state.recall ? '先看原句回想，再点开释义。' : '保存原语境，回看不消耗额度。';
@@ -3399,6 +3415,10 @@
     presentPanel();
     revealSavedList(list);
     returnTarget?.focus({ preventScroll: true });
+    if (state.revealFocusId) {
+      returnTarget?.scrollIntoView({ block: 'nearest' });
+      delete state.revealFocusId;
+    }
   }
 
   async function showSavedDetail(id, state = savedLibraryState, recall = null) {
@@ -3553,12 +3573,14 @@
     mastered.setAttribute('aria-pressed', String(record.mastered));
     const remove = button('移除收藏', async () => {
       remove.disabled = true;
-      const removed = record;
       try {
-        await savedRemove(id);
+        const removed = await savedRemove(id);
         if (!current()) return;
-        await showSavedLibrary(state);
+        const returning = showSavedLibrary(state);
         const restoreTurn = revision;
+        await returning;
+        if (!isOpen || currentView !== 'saved' || revision !== restoreTurn) return;
+        if (!removed) return;
         const undo = button('撤销移除', async () => {
           undo.disabled = true;
           try {
@@ -3594,6 +3616,7 @@
           });
           if (nextId) {
             state.focusId = nextId;
+            state.revealFocusId = nextId;
             await showSavedDetail(nextId, state, recall);
           } else {
             next.hidden = true;
@@ -3691,16 +3714,22 @@
     // loading-height collapse. Old controls are inert while the header stays usable.
     body.inert = true; body.setAttribute('aria-busy', 'true');
     const pending = setTimeout(() => {
-      if (current() && !body.childElementCount) { body.inert = false; setBusy(status('正在读取设置…'), true); presentPanel(); }
+      if (!current()) return;
+      if (!body.childElementCount) { body.inert = false; setBusy(status('正在读取设置…'), true); presentPanel(); }
+      else {
+        panelProgress.textContent = '正在读取设置…'; panelProgress.hidden = false; setBusy(panelProgress, true);
+      }
     }, 140);
     await Promise.all([configReady, freeCatalogReady]);
     clearTimeout(pending);
     if (!current()) return;
+    panelProgress.hidden = true; panelProgress.textContent = ''; setBusy(panelProgress, false);
     const baseline = configStorageSnapshot;
     body.inert = false; body.removeAttribute('aria-busy');
     body.replaceChildren();
     body.scrollTop = 0;
     const form = el('form', 'control-form');
+    form.id = 'xenglish-settings-form';
     const learning = el('section', 'control-group');
     learning.append(el('h3', '', '发现值得学的表达'));
     const preference = el('label', 'field', '标记偏好');
@@ -3930,9 +3959,9 @@
     const actions = el('div', 'actions form-actions');
     const save = el('button', 'button primary', '保存并返回');
     save.type = 'submit';
+    save.setAttribute('form', form.id);
     actions.append(save);
     actions.append(button('取消', returnFromSettings));
-    form.append(notice, actions);
     const backup = el('section', 'control-group config-backup');
     backup.append(el('h3', '', '更新与设置备份'),
       el('p', 'hint', '后续可在 Userscripts 扩展中检查更新。手动更新请替换原来的同名文件，不要改名或保留带编号的副本；设置按文件名保存。'),
@@ -3977,7 +4006,7 @@
     const restoreConfig = button('恢复这份设置', async () => {
       if (!importedConfig) return;
       const next = importedConfig;
-      restoreConfig.disabled = true; form.inert = true; setBusy(restoreConfig, true);
+      restoreConfig.disabled = true; form.inert = true; settingsActions.inert = true; setBusy(restoreConfig, true);
       try {
         await persistConfig(next, baseline);
         applyConfig(next);
@@ -3989,7 +4018,7 @@
           if (feedback) textFeedback(feedback, '已恢复全部服务、Key 和偏好。收藏与查询缓存保持原样。');
         }
       } catch (error) { reportBackup(error.message || '设置未能恢复，原数据未被替换。', true); }
-      finally { form.inert = false; if (current()) { restoreConfig.disabled = false; setBusy(restoreConfig, false); } }
+      finally { form.inert = false; if (current()) { settingsActions.inert = false; restoreConfig.disabled = false; setBusy(restoreConfig, false); } }
     }, 'button primary');
     restoreConfig.hidden = true;
     importConfigFile.addEventListener('change', async () => {
@@ -4017,7 +4046,7 @@
     });
     backupActions.append(exportConfig, importConfig, importConfigFile);
     backup.append(backupActions, backupFeedback, restoreConfig);
-    form.insertBefore(backup, notice);
+    form.append(backup);
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const next = { ...fieldValues(), ...Object.fromEntries(Object.entries(displayFields).map(([key, input]) => [key, input.checked])), wordCardTransparency: Number(transparencyRange.value), automatic: config.automatic, spectrumEnabled: config.spectrumEnabled, wikipediaEnabled: config.wikipediaEnabled, autoFallback: fallback.checked, communityPool: community.checked, mistralFreeMode: mistralFree.checked, glmFastMode: config.glmFastMode, glmRetrySeconds: config.glmRetrySeconds, selectionProfile: profile.value, autoPace: pace.value, autoDailyLimit: Number(dailyLimit.value) };
@@ -4037,6 +4066,7 @@
       } finally { save.disabled = false; setBusy(save, false); }
     });
     body.append(form);
+    settingsActions.replaceChildren(notice, actions); settingsActions.hidden = false;
     presentPanel();
   }
 
@@ -5242,8 +5272,9 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
               await savedRefresh();
               const previous = savedFind(draft);
               if (previous) {
-                await savedRemove(previous.id);
-                removedBookmarks.set(identity, previous);
+                const removed = await savedRemove(previous.id);
+                if (removed) removedBookmarks.set(identity, removed);
+                else removedBookmarks.delete(identity);
               } else if (removedBookmarks.has(identity)) {
                 await savedImport(JSON.stringify({ format: 'x-english-saved', version: 1,
                   exportedAt: new Date().toISOString(), entries: [removedBookmarks.get(identity)] }));
@@ -5495,7 +5526,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     else articleSession = null;
     wordAnchor = { tweet, item, point, line: null };
     panelMode(true);
-    if (tweet.node && (!quickPicker || quickPicker.tweet.node !== tweet.node || quickPicker.tweet.text !== tweet.text)) {
+    if (tweet.node && (!quickPicker || quickPicker.mode !== 'quick' || quickPicker.tweet.node !== tweet.node || quickPicker.tweet.text !== tweet.text)) {
       quickPicker = makePickerState(tweet, 'quick');
     } else if (!tweet.node) quickPicker = null;
     launcher.hidden = true; overlay.hidden = false;
@@ -5612,7 +5643,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           // another tab since this word card was opened.
           await savedRefresh();
           const previous = savedFind(draft);
-          if (previous) { await savedRemove(previous.id); removedBookmark = previous; }
+          if (previous) removedBookmark = await savedRemove(previous.id);
           else {
             let stored;
             if (removedBookmark) {

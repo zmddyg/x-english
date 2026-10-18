@@ -454,8 +454,10 @@ test('notes and mastery validate atomically and removing another tab deleted ent
   await assert.rejects(h.savedUpdate('test-record-0', { mastered: 'yes' }), /格式/);
   await assert.rejects(h.savedUpdate('test-record-0', { apiKey: 'DUMMY' }), /格式/);
   assert.equal(h.writes.length, 0);
-  await h.savedRemove('missing-id'); assert.equal(h.writes.length, 0);
-  await h.savedRemove('test-record-0'); assert.equal(h.persisted().entries.length, 0);
+  assert.equal(await h.savedRemove('missing-id'), null); assert.equal(h.writes.length, 0);
+  const removed = await h.savedRemove('test-record-0');
+  assert.equal(removed.id, 'test-record-0');
+  assert.equal(h.persisted().entries.length, 0);
 });
 
 test('portable export reads latest store and includes only learning entries', async () => {
