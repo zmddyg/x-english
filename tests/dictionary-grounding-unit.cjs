@@ -101,3 +101,52 @@ test('lexical fallback fills absent Cambridge senses while preserving its indepe
   assert.equal(reading.dialect, 'UK');
   assert.equal(h.requests.length, 2);
 });
+
+test('legacy missing IPA does not suppress an independent lexical lookup', async () => {
+  const now = Date.now();
+  const h = harness({ 'xenglish.pronunciation.v1': { version: 1, entries: [{
+    word: 'bank', provider: 'dictionaryapi', checkedAt: now, expiresAt: now + 86400000,
+    status: 'missing', variants: [],
+  }] } }, { senses: [{ partOfSpeech: 'noun', definition: 'Land beside a river.' }], variants: [] });
+  const reference = h.lookupDictionaryReference('bank'); await tick();
+  assert.equal(h.requests.length, 1);
+  h.requests[0].onload({ status: 200, responseText: '<cambridge>' }); await tick();
+  h.requests[1].onload({ status: 404 });
+  assert.equal((await reference).senses[0].definition, 'Land beside a river.');
+});
+
+test('a second lexical consumer joins fallback despite an interim empty Cambridge record', async () => {
+  const h = harness({}, { senses: [], variants: [{ phonetic: '/bæŋk/', dialect: 'UK', partsOfSpeech: ['noun'] }] });
+  const first = h.lookupDictionaryReference('bank'); await tick();
+  h.requests[0].onload({ status: 200, responseText: '<cambridge>' }); await tick();
+  assert.equal(h.requests.length, 2);
+  const second = h.lookupDictionaryReference('bank'); await tick();
+  h.requests[1].onload({ status: 200, responseText: JSON.stringify(entry()) });
+  assert.equal((await first).senses.length, 3);
+  assert.equal((await second).senses.length, 3);
+  assert.equal(h.requests.length, 2);
+});
+
+test('only legacy empty lexical records expire on migration; current negatives back off and explicit retry shares requests', async () => {
+  const now = Date.now();
+  const empty = { word: 'bank', provider: 'cambridge', checkedAt: now, expiresAt: now + 300000, senses: [] };
+  const legacy = harness({ 'xenglish.dictionary.v1': { version: 1, entries: [empty] } });
+  assert.equal(legacy.dictionaryRecord(empty), null);
+  const pending = legacy.lookupDictionaryReference('bank'); await tick();
+  assert.equal(legacy.requests.length, 1);
+  legacy.requests[0].onerror(); await tick(); legacy.requests[1].onerror(); await pending;
+  await tick();
+  const persisted = legacy.writes.filter(item => item.key === 'xenglish.dictionary.v1').at(-1).value;
+  assert.equal(persisted.entries[0].emptyRevision, 1);
+  const h = harness({ 'xenglish.dictionary.v1': persisted });
+  assert.equal(await h.lookupDictionaryReference('bank'), null);
+  assert.equal(h.requests.length, 0);
+  const retry = h.lookupDictionaryReference('bank', () => true, { retryEmpty: true }); await tick();
+  const shared = h.lookupDictionaryReference('bank', () => true, { retryEmpty: true }); await tick();
+  assert.equal(h.requests.length, 1);
+  h.requests[0].onload({ status: 404 }); await tick();
+  h.requests[1].onload({ status: 200, responseText: JSON.stringify(entry()) });
+  assert.equal((await retry).senses.length, 3); assert.equal((await shared).senses.length, 3);
+  assert.equal((await h.lookupDictionaryReference('bank', () => true, { retryEmpty: true })).senses.length, 3);
+  assert.equal(h.requests.length, 2);
+});

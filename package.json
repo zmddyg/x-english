@@ -1,6 +1,6 @@
 {
   "name": "x-english-userscript",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "private": true,
   "description": "Personal iPhone Safari English reader for X, with IEEE Spectrum and English Wikipedia pilots.",
   "scripts": {
