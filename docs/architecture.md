@@ -17,6 +17,18 @@
 | `docs/assets/` | 选入 Git 的少量示意图及来源说明 |
 | `artifacts/`、`releases/` | Git 忽略的本地产物和历史归档 |
 
+## 0.28.0 紧凑入口与翻译操作
+
+左下角入口改为 54 px 圆形 Aa：轻点直接选词，长按展开阅读控制、设置、自动标记和收藏四项菜单。菜单共用线条图标与短标签；选词细环、暂停徽标和选区准星都不增加入口宽度。键盘可聚焦「更多」，或用 Shift+F10 / contextmenu 打开菜单；「更多」仅在键盘聚焦时出现。展开后同一个圆形入口由 Aa 变为「×」，轻点它或外侧即可收起菜单。保留长按取消、兼容点击抑制、减少动态效果和原生选区优先。
+
+中文披露统一使用翻译图标与小箭头，保留操作名称、展开状态和至少 44 px 触控区域。词卡、例句、收藏和旧释义各自控制中文；`foldedChinese` 复用相同控件。词内 gloss 先以完整行宽显示英文，再放音标 / 词性等元信息和中文；翻译、收藏、关闭集中在底部操作行，仍只有一个提示，不嵌套词卡。旧中文缓存不补发英文查询。
+
+Spectrum 只排除 `.feature_post_full:not(.current_post)`，允许当前 `.feature_post_full.current_post` 中的已显示正文；推荐、隐藏内容和图注继续排除。用户反馈的独居石文章是此次漏识别的核对入口，不扩大站点或整页扫描范围。
+
+主词卡新增默认折叠的「词典义」，独立于 AI 语境释义，显示词典英文定义、词典词性与精确词条来源。主动展开才按需读取 lexical cache 或请求当前精确单词（Cambridge 优先、Free Dictionary API 备用），不需要 Key、不发语境、不调用 AI；重复展开遵守缓存和失败等待。无资料保留不可用提示与来源链接；设置 / 读句返回仅恢复缓存，不发 GET。关闭音标不关闭词典义，短语或不支持的缩写不伪造通用原意，不生成词典中文或最早词源。
+
+这些改动不增加 AI 请求，不改文件名、存储 key、schema 或缓存身份。桌面模拟与公开页面结构核对不能证明 iPhone Safari 手势、原生 Liquid Glass 或真机帧率。
+
 ## 正式脚本入口
 
 按函数或选择器搜索，不依赖会变化的行号：
@@ -85,7 +97,7 @@
 - gloss 可附 `expression`，用原句完整前后文本定位，验证包含被点 occurrence、完整词边界和长度；规范化结果可再次从旧版同 key 缓存载入。非法扩展降 unknown；合法扩展同时改变提示、多词高亮与收藏 term/start/end。没有扩展的旧缓存保持原单词结果，不改全局缓存 revision。
 - 0.24.0-beta.1 预览复用已有 gloss 英文结果，中文单独披露；中文-only 旧缓存继续使用，不改提示与缓存 revision。词内提示仍只保留一处，内部没有新的查询目标。收藏列表优先英文短义，详情词义与例句译文各自折叠。
 - 收藏连续回想通过 `savedMatches` 复用搜索筛选逻辑，进入详情时快照全部匹配 ID 与筛选条件；前进前重读存储，跳过已删除和不再匹配的记录。每条重新建立未揭示的答案视图，原有列表滚动和返回状态继续保留。笔记修改时按钮明确表示保存后继续，写入失败不前进；普通返回不扩大成自动保存。此路径不调用模型、词典或免费目录。
-- 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点进入当前正文的选词会话；长按或 `⋯` 展开快捷菜单。原生选区优先查词，Spectrum 与英文维基未启用时先显示各自启用引导。0.23.1 的入口与设置返回约定见下节。
+- 推文与文章共用一个固定入口，不向原网页逐条插入选词按钮。轻点圆形 Aa 进入当前正文的选词会话；长按、键盘「更多」或 Shift+F10 / contextmenu 展开快捷菜单。原生选区优先查词，Spectrum 与英文维基未启用时先显示各自启用引导。0.23.1 的入口与设置返回约定见下节。
 - 快捷菜单的四个选项与主按钮共用 456 ms 的 WAAPI 时间轴，选项错开 18 ms 起步但同时停稳；中途反向使用当前播放位置，不创建另一套从头开始的动画。拖动、多指、滚动、pointercancel、关闭与切后台会取消长按计时。减少动态效果时直接完成状态切换。
 - 词卡与原文共享文档滚动坐标。上方词卡用底边锚定，展开时向上长；同一词不随滑动反复翻边。
 - `--anchor-x` 只负责缩放中心。没有尖角，但保留所查词高亮和约 10px 间距。
@@ -137,7 +149,7 @@ Spectrum 结构根据 2026-10-06 读取的两篇公开 SSR HTML 核对：[生成
 
 再次核对用户给定的[人工耳蜗文章](https://spectrum.ieee.org/fully-implantable-cochlear-implant?itm_source=homepage)及[AI 安全文章](https://spectrum.ieee.org/ai-agent-security)：桌面 SSR 有 `.article_post--body-and-tags`，Chromium 使用 iPhone 13 UA 获取的公开移动页面没有该外壳，旧选择器因此命中零个正文根。Spectrum 精确主机适配现在补充 `article .js-listicle-body:not(.js-update-url) > .body-description`，仍不回退为任意网页或任意 `article p`。
 
-移动页面水合会在正文后插入多个同名容器的推荐摘要，须排除 `.js-update-url`、`.infinite_scroll`、`.feature_post_full` 和 `.after_main_article_content`，以及广告、图注和推荐列表。`spectrumTitle` 只关联相同 `elid` 的分离标题；标题可手动查词，`autoEligible` 为 false。`refreshSource` 重验正文归属和标题编号，不能沿用被移动或更换归属的旧节点。
+移动页面水合会在正文后插入多个同名容器的推荐摘要，须排除 `.js-update-url`、`.infinite_scroll`、`.feature_post_full:not(.current_post)` 和 `.after_main_article_content`，以及广告、图注和推荐列表。`spectrumTitle` 只关联相同 `elid` 的分离标题；标题可手动查词，`autoEligible` 为 false。`refreshSource` 重验正文归属和标题编号，不能沿用被移动或更换归属的旧节点。
 
 `spectrum-structure.spec.js` 覆盖无桌面外壳、分离标题、推荐后加载、隐藏正文重新显示、编号变更和 opt-in；`feed-session.spec.js` 覆盖统一入口后的信息流连续选词。fixture 不保存公开文章全文，实页 HTML 仅用于本地结构核对。公开移动浏览器观察不是 iPhone Safari 实机验收。
 

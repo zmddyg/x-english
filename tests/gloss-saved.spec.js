@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { MANUAL_CONFIG, DEFINITION, EXAMPLE, SENTENCE, mount, dialog, launcherMenu, selectText, requestCount, requests, close } = require('./helpers');
+const { MANUAL_CONFIG, DEFINITION, EXAMPLE, SENTENCE, mount, dialog, openLauncherMenu, selectText, requestCount, requests, close } = require('./helpers');
 
 const SAVED_KEY = 'xenglish.saved.v1';
 const config = { ...MANUAL_CONFIG, showPhonetic: false };
@@ -203,7 +203,7 @@ test('saving an inflected gloss prepares exact headword IPA while library browsi
   const dictionaryBefore = await page.evaluate(() => window.__gm.dictionaryRequests.length);
   expect(await requestCount(page)).toBe(2);
   await close(page);
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   const savedRow = dialog(page).getByRole('button', { name: '查看收藏 methods', exact: true });
   await expect(savedRow.locator('.saved-row-head strong')).toHaveText('method');

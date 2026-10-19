@@ -4,9 +4,9 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { chromium, webkit, devices, expect } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, MANUAL_CONFIG, launcherMenu } = require('./helpers');
+const { mount, MANUAL_CONFIG, launcher, launcherMenu } = require('./helpers');
 
-const destination = path.join(__dirname, '..', 'artifacts', 'launcher-review');
+const destination = process.env.XENGLISH_LAUNCHER_OUTPUT || path.join(__dirname, '..', 'artifacts', 'launcher-review');
 const temporary = path.join(destination, '.video');
 const sourcePath = process.env.XENGLISH_TEST_SCRIPT || path.join(__dirname, '..', 'x-english.user.js');
 const source = fs.readFileSync(sourcePath);
@@ -54,7 +54,7 @@ async function prepare(context, spectrum = false) {
       await page.addStyleTag({content:'#ad,#caption,#recommendation,#editor,#code,#author,#comment,#related{display:none}'});
     }
   } : { config: MANUAL_CONFIG, beforeInject: decorate });
-  await expect(launcherMenu(page)).toBeVisible();
+  await expect(launcher(page)).toBeVisible();
   await page.waitForTimeout(550);
   return page;
 }
@@ -85,7 +85,7 @@ async function capture(browser, browserName, width, colorScheme, spectrum = fals
     deviceScaleFactor:1,colorScheme,reducedMotion:'no-preference' });
   try {
     const page = await prepare(context, spectrum);
-    await launcherMenu(page).tap(); await settled(page);
+    await launcher(page).focus(); await page.keyboard.press('Shift+F10'); await settled(page);
     const state = await inspect(page);
     for (const { bounds } of state.options) {
       if (bounds.x < -1 || bounds.y < -1 || bounds.right > width + 1 || bounds.bottom > 701 || bounds.height < 44) throw new Error(`Menu layout invalid: ${JSON.stringify(state)}`);
@@ -127,10 +127,11 @@ async function record(browser, colorScheme) {
     });
     requestAnimationFrame(frame);
   });
-  const bounds = await launcherMenu(page).boundingBox();
-  const tap = () => page.touchscreen.tap(bounds.x + bounds.width/2,bounds.y + bounds.height/2);
-  // Coordinate taps do not wait for animated targets to become stable. This
-  // ensures the second and third touches really reverse an in-flight surface.
+  const tap = async () => {
+    await launcherMenu(page).focus(); await page.keyboard.press('Enter');
+  };
+  // The keyboard alternative can reverse an in-flight surface without waiting
+  // for animation stability. Touch users open the round control by holding it.
   const menuHidden = () => page.locator('.launcher-menu').evaluate(node=>node.hidden);
   await page.waitForTimeout(350); await tap(); await page.waitForTimeout(900);
   await tap(); await page.waitForTimeout(650); expect(await menuHidden(),'Ordinary closing must stay closed').toBe(true);

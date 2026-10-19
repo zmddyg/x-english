@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { mount, dialog, launcherMenu, DEFINITION } = require('./helpers');
+const { mount, dialog, openLauncherMenu, DEFINITION } = require('./helpers');
 
 function usage(id, term, partOfSpeech, extra = {}) {
   const context = `Readers ${term} the original report carefully in passage ${id}.`;
@@ -13,7 +13,7 @@ function usage(id, term, partOfSpeech, extra = {}) {
 async function open(page, entries) {
   await mount(page, { beforeInject: current => current.evaluate(entries =>
     window.GM.setValue('xenglish.saved.v1', { version: 1, entries }), entries) });
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await expect(dialog(page).getByLabel('搜索收藏', { exact: true })).toBeVisible();
 }

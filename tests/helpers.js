@@ -87,7 +87,7 @@ async function mount(page, { config = MANUAL_CONFIG, autoRespond = true, respons
       store: readStore
     };
     window.GM = {
-      info: { script: { name: 'X English', version: '0.27.0' } },
+      info: { script: { name: 'X English', version: '0.28.0' } },
       async getValue(name, fallback) {
         const values = readStore();
         return Object.prototype.hasOwnProperty.call(values, name) ? values[name] : fallback;
@@ -122,8 +122,12 @@ async function inject(page) {
 }
 const launcher = page => page.locator('#xenglish-root .launcher');
 const launcherMenu = page => page.locator('#xenglish-root .article-menu');
+async function openLauncherMenu(page) {
+  await launcher(page).focus();
+  await page.keyboard.press('Shift+F10');
+}
 async function openHome(page) {
-  await launcherMenu(page).click();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '阅读控制', exact: true }).click();
 }
 async function enterPicking(page, id = 'tweet-a') {
@@ -234,4 +238,4 @@ async function scrollPage(page, y) {
   }), y);
 }
 
-module.exports = { CONFIG_KEY, DEFAULT_CONFIG, MANUAL_CONFIG, SENTENCE, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, inject, enterPicking, openHome, dialog, launcher, launcherMenu, termButton, marks, requestCount, requests, close, selectText, analyzeTweet, openSettings, recommendationTerms, pickWord, gestureScroll, scrollPage };
+module.exports = { CONFIG_KEY, DEFAULT_CONFIG, MANUAL_CONFIG, SENTENCE, SELECTION, DEFINITION, EXAMPLE, ZERO, mount, inject, enterPicking, openHome, openLauncherMenu, dialog, launcher, launcherMenu, termButton, marks, requestCount, requests, close, selectText, analyzeTweet, openSettings, recommendationTerms, pickWord, gestureScroll, scrollPage };

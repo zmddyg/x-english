@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const {
-  SENTENCE, DEFINITION, EXAMPLE, mount, dialog, launcherMenu,
+  SENTENCE, DEFINITION, EXAMPLE, mount, dialog, openLauncherMenu,
   selectText, requestCount, close
 } = require('./helpers');
 
@@ -26,7 +26,7 @@ async function openLibrary(page, entries = [record()], options = {}) {
     await current.evaluate(async ({ key, entries }) => window.GM.setValue(key, { version: 1, entries }), { key: SAVED_KEY, entries });
     if (options.beforeInject) await options.beforeInject(current);
   } });
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await expect(dialog(page).getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
   await expect(dialog(page).getByLabel('搜索收藏', { exact: true })).toBeVisible();
@@ -185,7 +185,7 @@ test('quick detail and back reversals keep only the current view and cannot leav
   await expect(dialog(page)).toBeHidden();
   await expect(page.locator('#xenglish-root .motion-exit')).toHaveCount(0);
   expect(await page.evaluate(() => document.body.inert)).toBe(false);
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await expect(dialog(page).locator('.saved-library')).toHaveCount(1);
   await expect(dialog(page).locator('.saved-detail')).toHaveCount(0);
@@ -222,7 +222,7 @@ test('a delayed local return keeps the current surface sized and closing prevent
   await settle(page);
   await expect(dialog(page)).toBeHidden();
   expect(await page.evaluate(() => document.body.inert)).toBe(false);
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await expect(row(page, 'contrition')).toBeVisible();
   expect(await network(page)).toEqual({ inference: 0, dictionary: 0 });

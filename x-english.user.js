@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.27.0
+// @version      0.28.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.27.0';
+  const VERSION = '0.28.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -823,17 +823,24 @@
 
   async function requestDictionaryPronunciation(word) {
     let result = await requestPronunciationProvider(word, 'cambridge');
-    if (result.status !== 'found') {
+    const needsLexicalFallback = dictionaryWanted.has(word) && !cachedDictionaryReference(word);
+    if (result.status !== 'found' || needsLexicalFallback) {
       // Issued responses may populate caches, but a retired consumer must not
       // start the next provider. A still-live shared IPA lookup keeps the chain.
-      if (!dictionaryHasConsumer(word)) return null;
-      const lemmas = result.lemmas;
-      const fallback = await requestPronunciationProvider(word, 'dictionaryapi');
-      result = fallback.status === 'found' ? fallback : {
-        status: result.status === 'missing' && fallback.status === 'missing' ? 'missing' : 'temporary',
-        variants: [], provider: 'dictionaryapi',
-      };
-      if (lemmas?.length) result = { ...result, lemmas };
+      if (!dictionaryHasConsumer(word)) {
+        if (result.status !== 'found') return null;
+      } else {
+        const lemmas = result.lemmas;
+        const fallback = await requestPronunciationProvider(word, 'dictionaryapi');
+        // A lexical fallback must not replace Cambridge's verified reading.
+        if (result.status !== 'found') {
+          result = fallback.status === 'found' ? fallback : {
+            status: result.status === 'missing' && fallback.status === 'missing' ? 'missing' : 'temporary',
+            variants: [], provider: 'dictionaryapi',
+          };
+          if (lemmas?.length) result = { ...result, lemmas };
+        }
+      }
     }
     const checkedAt = Date.now();
     const ttl = result.status === 'found' ? PRONUNCIATION_TTL : result.status === 'missing' ? PRONUNCIATION_MISSING_TTL : PRONUNCIATION_FAILURE_TTL;
@@ -903,7 +910,7 @@
   // Host-specific discovery is deliberately narrow. New sites require their own
   // reviewed adapter and metadata permission; no generic whole-page fallback.
   const SPECTRUM_BODY = '.current_post_content .article_post--body-and-tags article .body-description, article .js-listicle-body:not(.js-update-url) > .body-description';
-  const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.photo-caption,.minibios-group,.snark-line,[class^="rblad-"],[class*=" rblad-"],.around-the-web,.article__comments,.post-author-list,.read_also_posts,.js-update-url,.infinite_scroll,.feature_post_full,.after_main_article_content,aside,footer,header';
+  const SPECTRUM_EXCLUDED = '.shortcode-media,.media-caption,.media-photo-credit,.photo-caption,.minibios-group,.snark-line,[class^="rblad-"],[class*=" rblad-"],.around-the-web,.article__comments,.post-author-list,.read_also_posts,.js-update-url,.infinite_scroll,.feature_post_full:not(.current_post),.after_main_article_content,aside,footer,header';
   const WIKIPEDIA_BODY = '#mw-content-text .mw-parser-output';
   const WIKIPEDIA_MAIN_PROSE = '#mp-tfa,#mp-dyk,#mp-itn,#mp-otd,#mp-tfl';
   const WIKIPEDIA_MAIN_EXCLUDED = '.hlist,.tfa-recent,.tfl-recent,.itn-footer,.thumbinner,.thumbcaption,[role="figure"],#mp-tfa-img,#mp-tfl-img,#mp-otd-img,.dyk-img,.itn-img';
@@ -946,6 +953,7 @@
   let personalFeedbackReady = false;
   let selected = null;
   let revision = 0;
+  let translationSequence = 0;
   let configEpoch = 0;
   const jobs = new Map();
   const requestQueue = [];
@@ -2110,12 +2118,13 @@
     .gloss-word.gloss-expression-active { background: var(--mark-selected); }
     .gloss-word[aria-pressed="true"] { background: var(--mark-selected); }
     .gloss-word:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
-    .gloss-help { display: flex; align-items: flex-start; gap: 6px; border-top: 1px solid var(--separator); margin-top: 7px; padding-top: 6px; }
-    .gloss-help-text { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; padding: 5px 0; }
+    .gloss-help { border-top: 1px solid var(--separator); margin-top: 7px; padding-top: 6px; }
+    .gloss-help-text { min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; padding: 5px 0 0; }
     .gloss-help-meaning, .gloss-help-chinese { margin: 0; }
+    .gloss-help-chinese { margin-top: 6px; }
     .gloss-help-note { display: block; margin-top: 4px; font-size: 12px; }
-    .gloss-chinese-toggle { appearance: none; -webkit-appearance: none; display: block; min-height: 44px; min-width: 44px; padding: 6px 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; touch-action: manipulation; }
-    .gloss-chinese-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .gloss-controls { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin: 1px -6px -4px 0; }
+    .gloss-controls > .gloss-retry { margin-right: auto; }
     .gloss-help-term { color: var(--ink); font-weight: 600; }
     .gloss-dismiss, .gloss-retry { appearance: none; -webkit-appearance: none; flex: none; font: inherit; color: var(--muted); border: 0; border-radius: 6px; background: transparent; min-height: 44px; padding: 5px; cursor: pointer; touch-action: manipulation; }
     .gloss-dismiss { min-width: 44px; font-size: 19px; line-height: 1; }
@@ -2126,6 +2135,13 @@
     .gloss-metadata { margin-top: 4px; }
     .gloss-metadata .word-metadata { gap: 5px; margin: 0; font-size: 12px; }
     .gloss-metadata .word-pos { font-size: 10px; padding: 0; }
+    .dictionary-origin { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+    .dictionary-origin a, .dictionary-empty-links a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; text-decoration-color: var(--separator); text-underline-offset: 3px; }
+    .dictionary-origin a:focus-visible, .dictionary-empty-links a:focus-visible { color: var(--accent); outline: 2px solid var(--focus); outline-offset: 2px; }
+    .dictionary-senses { padding-left: 20px; margin: 0 0 8px; color: var(--ink); font-size: 14px; line-height: 1.55; }
+    .dictionary-senses li { padding: 4px 0 7px 2px; }
+    .dictionary-senses .dictionary-pos { margin-right: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
+    .dictionary-empty-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
     .gloss-bookmark-feedback:not(.error) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .gloss-bookmark-feedback.error { display: block; font-size: 12px; line-height: 1.5; margin: 4px 0 0; }
 
@@ -2293,6 +2309,11 @@
     .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 8px; padding: 2px; border: 1px solid transparent; border-radius: 13px; background: transparent; }
     .word-mode .word-tools > .button { flex: 1 1 auto; min-width: 44px; padding: 8px 6px; border-radius: 10px; white-space: nowrap; }
     .word-mode .word-tools > .button[aria-expanded="true"] { background: var(--action-well); }
+    .sheet .button.translation-toggle { display: inline-flex; justify-content: center; align-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; gap: 3px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--muted); vertical-align: middle; }
+    .sheet .translation-toggle[aria-expanded="true"] { background: var(--action-well); color: var(--accent); }
+    .translation-symbol { display: block; width: 19px; height: 19px; }
+    .translation-chevron { display: block; width: 6px; height: 4px; transition: transform .22s cubic-bezier(.2,.75,.2,1); }
+    .translation-toggle[aria-expanded="true"] .translation-chevron { transform: rotate(180deg); }
     .word-mode .status { padding: 4px 0 12px; font-size: 14px; }
     .word-mode .error { font-size: 14px; margin: 4px 0 8px; }
     .word-mode details { margin-top: 0; padding-top: 0; border: 0; }
@@ -2528,26 +2549,33 @@
     @media (prefers-reduced-motion: reduce) {
       /* Match the switch rule's specificity so reduced motion also disables
          its thumb transition immediately, including keyboard reversals. */
-      .sheet .button, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, .word-bookmark path, .saved-row-main, summary, summary::before, input, .display-option input::before, textarea, select { transition: none; }
+      .sheet .button, .translation-chevron, .launcher, .article-menu, .gloss-word, .gloss-dismiss, .gloss-retry, .word-bookmark path, .saved-row-main, summary, summary::before, input, .display-option input::before, textarea, select { transition: none; }
       .sheet .button:active, .launcher:active, .article-menu:active, .gloss-dismiss:active, .gloss-retry:active, summary:active { transform: none; }
       [data-loading], [data-loading]::before { animation: none !important; }
     }
   `.replace(/\.sheet\b/g, ':is(.sheet, .motion-echo)').replace(/\.overlay\b/g, ':is(.overlay, .motion-exit)');
   style.textContent += `
-    /* One connected control, with its menu surfaces sharing the same material. */
-    .article-dock { height: 48px; gap: 0; max-width: calc(100vw - 28px); isolation: isolate; }
-    .launcher-core { position: relative; display: flex; align-items: stretch; height: 48px; max-width: calc(100vw - 28px); border-radius: 26px; pointer-events: auto; background: var(--launcher-paper); color: var(--launcher-ink); border: 1px solid var(--launcher-line); box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; }
+    /* A stable round home surface; labels belong to the expanded flyout. */
+    .article-dock { height: 54px; gap: 0; max-width: calc(100vw - 28px); isolation: isolate; }
+    .launcher-core { position: relative; display: flex; align-items: stretch; width: 54px; height: 54px; border-radius: 50%; pointer-events: auto; background: var(--launcher-paper); color: var(--launcher-ink); border: 1px solid var(--launcher-line); box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; }
     .article-dock .launcher, .article-dock .article-menu { position: relative; left: auto; bottom: auto; min-height: 46px; height: 46px; background: transparent; background-image: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-    .article-dock .launcher { padding: 8px 13px; min-width: 104px; max-width: calc(100vw - 76px); border-radius: 25px 0 0 25px; }
-    .article-dock .article-menu { width: 44px; min-width: 44px; border-radius: 0 25px 25px 0; }
+    .article-dock .launcher { padding: 0; width: 52px; min-width: 52px; height: 52px; min-height: 52px; justify-content: center; border-radius: 50%; }
+    .article-dock .launcher[data-paused]::after { content: ''; position: absolute; right: 8px; bottom: 8px; width: 6px; height: 7px; box-sizing: border-box; border-inline: 2px solid currentColor; opacity: .7; }
+    .article-dock .launcher[data-reading-active] { box-shadow: inset 0 0 0 2px var(--accent); }
+    .article-dock .launcher[data-xenglish-selection]::after { display: none; }
+    .article-dock[data-expanded] .launcher[data-paused]::after { display: none; }
+    .article-dock .article-menu { position: absolute; left: 62px; top: 4px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 50%; opacity: 0; pointer-events: none; background: var(--launcher-paper); }
+    .article-dock .article-menu:focus-visible { opacity: 1; pointer-events: auto; }
     .article-dock .launcher::before, .article-dock .article-menu::before { display: none; }
-    .article-dock .article-menu::after { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--launcher-ink); opacity: .12; pointer-events: none; }
+    .article-dock .article-menu::after { display: none; }
     .article-dock .launcher:active, .article-dock .article-menu:active { transform: none; background: rgb(127 115 170 / 12%); }
     .launcher-menu { position: absolute; left: 0; bottom: 60px; display: flex; flex-direction: column-reverse; gap: 10px; width: 190px; max-width: calc(100vw - 28px); pointer-events: none; }
     .launcher-option { position: relative; display: flex; align-items: center; justify-content: flex-start; min-height: 48px; width: 100%; padding: 11px 19px; border-radius: 25px; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 550 15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; transform-origin: 24px 50%; box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; -webkit-tap-highlight-color: transparent; }
     .launcher-menu[inert] .launcher-option { pointer-events: none; }
     .launcher-option:active { background-color: var(--soft); }
     .launcher-option:disabled { opacity: .55; cursor: default; }
+    .launcher-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .launcher-option { gap: 12px; }
     .launcher-option:focus-visible, .article-dock button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
     @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
       .launcher-core, .launcher-option { background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: transparent; -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); }
@@ -2595,7 +2623,10 @@
   }
   const launcher = button('', activateLauncher, 'launcher');
   launcher.setAttribute('aria-label', '打开英文助读');
-  launcher.append(el('span', 'launcher-mark', 'Aa'), el('span', '', '助读'));
+  launcher.append(el('span', 'launcher-mark', 'Aa'));
+  launcher.setAttribute('aria-description', '轻点在原文中选词；长按展开阅读操作。键盘可按 Shift+F10。');
+  launcher.setAttribute('aria-haspopup', 'menu');
+  launcher.setAttribute('aria-expanded', 'false');
   // iOS may collapse the native selection when a control takes focus. Snapshot
   // only this deliberate press; no page-wide touch/click interception is used.
   launcher.addEventListener('pointerdown', () => {
@@ -2604,7 +2635,8 @@
   });
   launcher.addEventListener('pointercancel', () => { pressedLookup = null; });
   launcher.addEventListener('touchcancel', () => { pressedLookup = null; }, { passive: true });
-  const articleMenu = button('⋯', () => { pressedLookup = null; setLauncherMenu(!launcherMenuOpen, { focus: true }); }, 'article-menu');
+  const articleMenu = button('', () => { pressedLookup = null; setLauncherMenu(!launcherMenuOpen, { focus: true }); }, 'article-menu');
+  articleMenu.append(launcherIcon('M5 12h.01 M12 12h.01 M19 12h.01'));
   articleMenu.setAttribute('aria-label', '更多阅读操作');
   articleMenu.setAttribute('aria-haspopup', 'menu');
   articleMenu.setAttribute('aria-expanded', 'false');
@@ -2617,6 +2649,17 @@
   launcherMenu.setAttribute('aria-label', '阅读快捷操作');
   launcherMenu.hidden = true; launcherMenu.inert = true;
   articleMenu.setAttribute('aria-controls', launcherMenu.id);
+  launcher.setAttribute('aria-controls', launcherMenu.id);
+  function launcherIcon(path) {
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('class', 'launcher-icon'); icon.setAttribute('aria-hidden', 'true');
+    const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    shape.setAttribute('d', path); icon.append(shape); return icon;
+  }
+  function launcherOptionLabel(option, label, path) {
+    option.replaceChildren(launcherIcon(path), el('span', '', label));
+    option.setAttribute('aria-label', label); option.title = label;
+  }
   const menuHome = button('阅读控制', () => { setLauncherMenu(false); open(null, articleMenu); }, 'launcher-option');
   const menuSettings = button('设置', () => { setLauncherMenu(false); open(null, articleMenu, 'settings'); }, 'launcher-option');
   const menuSaved = button('收藏', () => { setLauncherMenu(false); open(null, articleMenu, 'saved'); }, 'launcher-option');
@@ -2654,6 +2697,9 @@
     }
   }, 'launcher-option');
   for (const option of [menuHome, menuSettings, menuAutomatic, menuSaved]) { option.setAttribute('role', 'menuitem'); launcherMenu.append(option); }
+  launcherOptionLabel(menuHome, '阅读控制', 'M4 5h6a3 3 0 0 1 3 3v12a4 4 0 0 0-4-2H4z M13 8a3 3 0 0 1 3-3h4v13h-4a3 3 0 0 0-3 2');
+  launcherOptionLabel(menuSettings, '设置', 'M5 4v16 M12 4v16 M19 4v16 M2 8h6 M9 16h6 M16 9h6');
+  launcherOptionLabel(menuSaved, '收藏', 'M6 4h12v17l-6-4-6 4z');
   articleDock.append(launcherCore, launcherMenu);
   shadow.append(articleDock);
   let launcherMenuOpen = false;
@@ -2665,7 +2711,8 @@
   // The dock's menu owns a reversible shared timeline, separate from content
   // feedback animations. Repeated taps reverse the current pose, never reset it.
   function syncLauncherMenuLabel() {
-    menuAutomatic.textContent = !config.automatic || autoPauseReason ? '恢复自动标记' : '暂停自动标记';
+    const paused = !config.automatic || autoPauseReason;
+    launcherOptionLabel(menuAutomatic, paused ? '恢复自动标记' : '暂停自动标记', paused ? 'M8 5l11 7-11 7z' : 'M8 5v14 M16 5v14');
     menuAutomatic.disabled = launcherAutoSaving || configReadFailed || !platformEnabled();
   }
   function finishLauncherMenu() {
@@ -2681,6 +2728,8 @@
     launcherMenu.inert = !open;
     launcherMenu.setAttribute('aria-hidden', String(!open));
     articleMenu.setAttribute('aria-expanded', String(open));
+    articleMenu.title = '更多阅读操作';
+    launcher.setAttribute('aria-expanded', String(open));
     articleDock.toggleAttribute('data-expanded', open);
     if (open) {
       pressedLookup = null; stopDwell(); syncLauncherMenuLabel();
@@ -2731,6 +2780,7 @@
       else if (!open) finishLauncherMenu();
     }
     if (focus) (open ? menuHome : articleMenu).focus({ preventScroll: true });
+    syncArticleEntry();
     if (!open) { lastMotion = performance.now(); considerCandidate(); }
   }
   function cancelLauncherPress() {
@@ -2782,8 +2832,15 @@
     cancelLauncherPress();
   }, { passive: true, capture: true });
   document.addEventListener('pointercancel', () => { cancelLauncherPress(); pressedLookup = null; }, { passive: true, capture: true });
-  launcher.addEventListener('contextmenu', event => event.preventDefault());
+  launcher.addEventListener('contextmenu', event => {
+    event.preventDefault(); cancelLauncherPress(); pressedLookup = null;
+    setLauncherMenu(true, { focus: true });
+  });
   articleDock.addEventListener('keydown', event => {
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      event.preventDefault(); event.stopPropagation(); cancelLauncherPress();
+      setLauncherMenu(true, { focus: true }); return;
+    }
     if (event.key === 'Tab') {
       // Touch focus can briefly leave the shadow root before its synthetic
       // click. Only keyboard departure should close a menu on focus change.
@@ -3431,7 +3488,7 @@
     const wikipediaHome = platform.id === 'wikipedia' && wikipediaMainPage();
     if (hint) textFeedback(hint, !platformEnabled() ? '此站点尚未启用，启用后即可原文查词。' : !articleCount && !detectedCount ? platform.id === 'wikipedia' ? '等待正文加载；折叠的章节需先展开。' : '还没找到正文。页面加载后可重新识别。' : routingConfigError(config, { pendingCatalog: true }) ? '先在设置中连接 AI 服务。' : wikipediaHome ? '首页支持原文点词，正文链接也能查。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
     const readingHint = body.querySelector('.reading-hint');
-    if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点左下角「选词」后直接点原文，滚动后可继续选。');
+    if (readingHint) textFeedback(readingHint, articleCount ? '轻点左下角圆形 Aa 查单词；「选词组」可选一段表达。' : '轻点左下角圆形 Aa 后直接点原文，滚动后可继续选。');
     const diagnostics = body.querySelector('.diagnostics');
     if (diagnostics) textFeedback(diagnostics, diagnosticText());
     const pilotToggle = siteTrial && body.querySelector(`[data-${platform.id}-toggle]`);
@@ -4476,6 +4533,7 @@
       return { view: ['sentence', 'saved-encounter'].includes(wordReadingContext.type) ? wordReadingContext.type : 'word', page, ...wordReadingContext,
         wordBodyScrollTop: body.scrollTop,
         chineseExpanded: body.querySelector('.word-tools [aria-expanded="true"]') !== null,
+        dictionaryExpanded: body.querySelector('.dictionary-reference[data-expanded="true"], .dictionary-reference[open]:not([data-expanded="false"])') !== null,
         encounterChineseExpanded: body.querySelector('.saved-encounter-answer [aria-expanded="true"]') !== null,
         exampleChineseExpanded: body.querySelector('.example [aria-expanded="true"]') !== null,
         session: articleSession ? { ...articleSession } : null };
@@ -6068,18 +6126,17 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         meaning.lang = english ? 'en' : 'zh-CN';
         meaning.append(label, document.createTextNode(english || message));
         text.append(meaning);
+        const metadata = result ? el('div', 'gloss-metadata') : null;
+        if (metadata) { metadata.hidden = true; text.append(metadata); }
+        const controls = el('div', 'gloss-controls');
         if (english) {
-          const chinese = el('p', 'gloss-help-chinese', result.chinese); chinese.lang = 'zh-CN'; chinese.hidden = true;
-          const toggle = button('中文', () => {
-            chinese.hidden = !chinese.hidden;
-            toggle.textContent = chinese.hidden ? '中文' : '收起中文';
-            toggle.setAttribute('aria-expanded', String(!chinese.hidden));
-            toggle.setAttribute('aria-label', `${chinese.hidden ? '查看' : '收起'} ${shownTerm} 的中文提示`);
-            positionWordPopup();
-          }, 'gloss-chinese-toggle');
-          toggle.lang = 'zh-CN'; toggle.setAttribute('aria-expanded', 'false');
-          toggle.setAttribute('aria-label', `查看 ${shownTerm} 的中文提示`);
-          text.append(toggle, chinese);
+          const translation = foldedChinese(result.chinese, `查看 ${shownTerm} 的中文提示`, `收起 ${shownTerm} 的中文提示`);
+          const toggle = translation.firstElementChild;
+          toggle.classList.add('gloss-chinese-toggle');
+          const chinese = translation.lastElementChild;
+          chinese.className = 'gloss-help-chinese';
+          controls.append(toggle);
+          text.append(chinese);
         }
         if (result?.certainty === 'tentative' || (result && !english && result.certainty !== 'unknown')) {
           const note = el('span', 'gloss-help-note', [result.certainty === 'tentative' ? '仅按这句话推测' : '', !english ? '此条仅有中文提示' : ''].filter(Boolean).join(' · '));
@@ -6088,12 +6145,9 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         const dismiss = button('×', clear, 'gloss-dismiss');
         dismiss.setAttribute('aria-label', '收起词内提示');
         const fromHeight = host.offsetHeight;
-        host.replaceChildren(text);
-        if (retry) host.append(button('重试', () => { void lookup(context, term, start, word, origin); }, 'gloss-retry'));
+        host.replaceChildren(text, controls);
+        if (retry) controls.append(button('重试', () => { void lookup(context, term, start, word, origin); }, 'gloss-retry'));
         if (result) {
-          const metadata = el('div', 'gloss-metadata');
-          metadata.hidden = true;
-          text.append(metadata);
           const updateMetadata = () => {
             if (!current(request) || !metadata.isConnected) return;
             const row = cachedWordMetadata(result, shownTerm);
@@ -6154,7 +6208,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
             save.setAttribute('aria-label', `${stored ? '取消收藏' : '收藏'}词内查询的 ${shownTerm}`);
             save.title = stored ? '取消收藏这个词内用法' : '收藏这个词内用法';
           }
-          host.append(save);
+          controls.append(save);
           void savedReady.then(async () => {
             if (!current(request)) return;
             try {
@@ -6176,7 +6230,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
             }
           }).catch(() => { /* A failed dictionary lookup never blocks this aid or saving. */ });
         }
-        host.append(dismiss);
+        controls.append(dismiss);
         setBusy(text, busy);
         setDisclosure(host, true, { fromHeight });
         positionWordPopup();
@@ -6232,13 +6286,34 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     } else content.textContent = text;
     content.lang = 'zh-CN';
     content.hidden = true;
-    const toggle = button(label, () => {
+    content.id = `xenglish-translation-${++translationSequence}`;
+    const toggle = button('', () => {
       const expanded = content.dataset.expanded !== 'true';
-      toggle.textContent = expanded ? closeLabel : label;
+      toggle.setAttribute('aria-label', expanded ? closeLabel : label);
+      toggle.title = expanded ? closeLabel : label;
       toggle.setAttribute('aria-expanded', String(expanded));
       setDisclosure(content, expanded);
-    }, 'button quiet');
+    }, 'button quiet translation-toggle');
+    toggle.lang = 'zh-CN';
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
     toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', content.id);
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('class', 'translation-symbol');
+    const chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    chevron.setAttribute('viewBox', '0 0 6 4');
+    chevron.setAttribute('class', 'translation-chevron');
+    for (const [svg, shape] of [[icon, 'M3 5h11M8.5 3v2M5 5c.8 4.5 3.2 7.5 6.5 9.5M12 5c-1.1 5.5-4.1 8.7-8.5 11M12 21l5-12 5 12M14 17h6'], [chevron, 'M.75 1L3 3.25 5.25 1']]) {
+      svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+      svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', svg === icon ? '1.5' : '1.2');
+      svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', shape); svg.append(path);
+    }
+    toggle.append(icon, chevron);
     group.append(toggle, content);
     return group;
   }
@@ -6578,22 +6653,78 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       entry.append(definition, translation.lastElementChild);
       const referenceSlot = el('div', 'dictionary-reference-slot');
       referenceSlot.hidden = true; entry.append(referenceSlot);
-      function updateReference() {
-        if (!isOpen || currentView !== 'word' || turn !== revision || !entry.isConnected || referenceSlot.childElementCount) return;
-        const reference = cachedDictionaryReference(item.term);
-        if (!reference) return;
-        const details = el('details', 'hint dictionary-reference');
-        details.append(el('summary', '', '词典义项参考'), el('p', '', '以下是通用词典义项，当前语境中的解释仍由 AI 判断。'));
-        const link = el('a', '', reference.provider === 'cambridge' ? 'Cambridge Dictionary' : 'Free Dictionary API');
-        link.href = reference.provider === 'cambridge' ? CAMBRIDGE_PRONUNCIATION_BASE + encodeURIComponent(reference.word) : 'https://dictionaryapi.dev/';
+      const dictionaryWord = pronunciationWord(item.term);
+      const referenceDetails = dictionaryWord ? el('details', 'hint dictionary-reference') : null;
+      const referenceContent = el('div', 'dictionary-content');
+      let displayedReference = null, referenceLoading = false;
+      const referenceCurrent = () => isOpen && currentView === 'word' && turn === revision && referenceSlot.isConnected;
+      const referenceExpanded = () => referenceDetails && (referenceDetails.dataset.expanded === 'true' ||
+        (referenceDetails.open && referenceDetails.dataset.expanded !== 'false'));
+      function dictionaryLink(provider) {
+        const link = el('a', '', provider === 'cambridge' ? 'Cambridge Dictionary' : 'Free Dictionary API');
+        link.href = (provider === 'cambridge' ? CAMBRIDGE_PRONUNCIATION_BASE : PRONUNCIATION_BASE) + encodeURIComponent(dictionaryWord);
         link.target = '_blank'; link.rel = 'noopener noreferrer';
-        details.append(link);
-        for (const sense of reference.senses) {
-          const line = el('p', '', `${sense.partOfSpeech}: ${sense.definition}`); line.lang = 'en'; details.append(line);
-        }
-        details.addEventListener('toggle', positionWordPopup);
-        referenceSlot.append(details); referenceSlot.hidden = false;
+        return link;
+      }
+      function replaceReference(...nodes) {
+        const disclosure = referenceContent.parentElement?.classList.contains('motion-disclosure') ? referenceContent.parentElement : null;
+        const fromHeight = disclosure && referenceExpanded() ? disclosure.getBoundingClientRect().height : null;
+        referenceContent.replaceChildren(...nodes);
+        if (fromHeight !== null) setDisclosure(disclosure, true, { fromHeight });
         positionWordPopup();
+      }
+      function updateReference() {
+        if (!referenceCurrent() || !referenceDetails) return;
+        const reference = cachedDictionaryReference(item.term);
+        if (!reference || reference === displayedReference) return;
+        displayedReference = reference;
+        const origin = el('div', 'dictionary-origin');
+        const headword = el('strong', '', reference.word); headword.lang = 'en';
+        origin.append(headword, dictionaryLink(reference.provider));
+        const senses = el('ol', 'dictionary-senses'); senses.lang = 'en';
+        for (const sense of reference.senses) {
+          const line = el('li');
+          const part = el('span', 'dictionary-pos', PARTS_OF_SPEECH[sense.partOfSpeech][0]);
+          part.setAttribute('aria-label', `${PARTS_OF_SPEECH[sense.partOfSpeech][1]}，来源于词典`);
+          line.append(part, document.createTextNode(sense.definition)); senses.append(line);
+        }
+        replaceReference(el('p', 'hint', '通用义项，不限定本句。'), origin, senses);
+      }
+      async function readReference() {
+        if (!referenceCurrent() || referenceLoading || !referenceDetails) return;
+        referenceLoading = true;
+        try {
+          await loadDictionaryCache();
+          if (!referenceCurrent() || !referenceExpanded()) return;
+          updateReference();
+          if (displayedReference) return;
+          const loading = el('p', 'hint', '读取词典义…'); loading.setAttribute('role', 'status');
+          replaceReference(loading); setBusy(loading, true);
+          await lookupDictionaryReference(item.term, () => referenceCurrent() && referenceExpanded());
+          if (!referenceCurrent() || !referenceExpanded()) return;
+          updateReference();
+          if (!displayedReference) {
+            const links = el('div', 'dictionary-empty-links');
+            links.append(dictionaryLink('cambridge'), dictionaryLink('dictionaryapi'));
+            replaceReference(el('p', 'hint', '暂未取得这个词形的词典义，可打开原词条查看。'), links);
+          }
+        } catch (_) {
+          if (referenceCurrent() && referenceExpanded()) replaceReference(el('p', 'hint', '词典暂时不可用，请稍后重新展开。'), dictionaryLink('cambridge'));
+        } finally { referenceLoading = false; if (referenceCurrent()) positionWordPopup(); }
+      }
+      if (referenceDetails) {
+        const summary = el('summary', '', '词典义');
+        referenceContent.append(el('p', 'hint', '通用词典定义，与当前语境义分开查看。'));
+        referenceDetails.append(summary, referenceContent);
+        summary.addEventListener('click', () => {
+          // The shared body handler commits the disclosure after this target
+          // listener. Start in the next task so even a warm cache sees the
+          // actual open intent; a quick collapse/retired card starts no GET.
+          if (!referenceExpanded()) setTimeout(() => { if (referenceExpanded()) void readReference(); }, 0);
+        });
+        referenceDetails.addEventListener('toggle', positionWordPopup);
+        referenceDetails.open = Boolean(resume?.dictionaryExpanded);
+        referenceSlot.append(referenceDetails); referenceSlot.hidden = false;
       }
       // Read local evidence even on an old AI cache hit; this starts no GET.
       void loadDictionaryCache().then(updateReference);
@@ -7166,22 +7297,28 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
     const needsEnable = Boolean(siteTrial) && !platformEnabled();
     const unavailable = siteTrial && !needsEnable && !term && !active && !source
       ? platform.id === 'wikipedia' && !wikipediaArticlePage() ? '此页不支持' : '等待正文' : '';
-    const nextEntry = term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : unavailable || (articleMode ? 'article' : 'feed');
+    const nextEntry = launcherMenuOpen ? 'menu' : term ? `selection:${term}` : needsEnable ? 'enable' : active ? 'reading-active' : unavailable || (articleMode ? 'article' : 'feed');
     const changed = launcher.getAttribute('data-xenglish-entry') !== nextEntry;
     launcher.hidden = !reading;
     launcherCore.hidden = !reading;
-    launcher.disabled = Boolean(unavailable);
+    // Keep the hold/menu path available even while article prose is loading.
+    launcher.setAttribute('aria-disabled', String(Boolean(unavailable) && !launcherMenuOpen));
     articleDock.hidden = !reading && launcherMenu.hidden;
     articleDock.toggleAttribute('data-article', articleMode);
-    launcher.setAttribute('aria-label', term ? `查询选中的 ${term}` : needsEnable ? (platform.id === 'wikipedia' ? '启用维基百科助读' : '启用 IEEE Spectrum 助读') : active ? '继续原文选词' : unavailable || (articleMode ? '在文章原文中选词' : '在原文中选词'));
+    launcher.setAttribute('aria-label', launcherMenuOpen ? '收起阅读操作' : term ? `查询选中的 ${term}` : needsEnable ? (platform.id === 'wikipedia' ? '启用维基百科助读' : '启用 IEEE Spectrum 助读') : active ? '继续原文选词' : unavailable || (articleMode ? '在文章原文中选词' : '在原文中选词'));
+    launcher.title = `${launcher.getAttribute('aria-label')} · 长按展开操作`;
+    launcher.toggleAttribute('data-reading-active', active && !launcherMenuOpen);
     if (changed) {
       launcher.setAttribute('data-xenglish-entry', nextEntry);
-      if (term) {
+      if (launcherMenuOpen) {
+        launcher.removeAttribute('data-xenglish-selection');
+        launcher.replaceChildren(launcherIcon('M6 6l12 12 M18 6L6 18'));
+      } else if (term) {
         launcher.setAttribute('data-xenglish-selection', term);
-        launcher.replaceChildren(el('span', '', '查词'), el('span', 'launcher-selection', `· ${term}`));
+        launcher.replaceChildren(launcherIcon('M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M9 12h6 M12 9v6'));
       } else {
         launcher.removeAttribute('data-xenglish-selection');
-        launcher.replaceChildren(el('span', 'launcher-mark', 'Aa'), el('span', '', needsEnable ? '启用助读' : active ? '选词中' : unavailable || '选词'));
+        launcher.replaceChildren(unavailable ? launcherIcon('M12 7v5 M12 16h.01 M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18') : el('span', 'launcher-mark', 'Aa'));
       }
       if (!launcherMenuOpen && !launcherAnimations.length) reveal(launcher, 'feedback');
     }
@@ -7196,6 +7333,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
 
   function activateLauncher() {
     if (performance.now() < launcherIgnoreClickUntil) { launcherIgnoreClickUntil = 0; pressedLookup = null; return; }
+    if (launcherMenuOpen) { pressedLookup = null; setLauncherMenu(false); return; }
     setLauncherMenu(false);
     const pressed = pressedLookup && performance.now() - pressedLookup.at < 1500 ? pressedLookup.lookup : null;
     const lookup = pressed || nativeLookup;

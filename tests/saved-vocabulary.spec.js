@@ -3,7 +3,7 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const {
   MANUAL_CONFIG, SENTENCE, DEFINITION, EXAMPLE, mount, inject, dialog,
-  launcherMenu, openHome, selectText, scrollPage, requestCount, requests, close
+  openLauncherMenu, openHome, selectText, scrollPage, requestCount, requests, close
 } = require('./helpers');
 
 const SAVED_KEY = 'xenglish.saved.v1';
@@ -46,7 +46,7 @@ async function mountSaved(page, entries = [], options = {}) {
 
 async function library(page) {
   if (await dialog(page).isVisible()) await close(page);
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await expect(dialog(page).getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
 }
