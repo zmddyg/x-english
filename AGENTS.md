@@ -166,6 +166,20 @@ requiring a backend or build step just to install it.
 
 ## Validation and delivery
 
+From 0.28.1, capture viewport/root/body offsets before the first modal scroll
+lock, retain that snapshot through nested modal views and restore on leaving
+modal mode. Keep original overflow axes/priorities. A body/full-URL change,
+reopening or user input retires delayed restoration; never impose an old
+article position on a new destination. Focus wrapping may scroll only the
+modal's own body, without moving the source page.
+
+Cambridge's `.pr.dsense` is ordinary dictionary content, not a phrase barrier;
+retain exact headword and explicit phrase/idiom/runon exclusions. Missing IPA
+must not block lexical meanings. Empty lexical cache must join live requests;
+ignore only unmarked legacy empty records, preserving positive records and
+all AI/config cache identities. Failure-only manual retry may bypass an empty
+lexical record, never a positive cache or active shared request. No auto-retry.
+
 From 0.28.0, keep the launcher a stable 54 px circle. Tap enters picking;
 hold opens its icon-and-label menu, and the same circle becomes × to dismiss.
 Keep keyboard/context-menu access and hold-release click suppression. Translation

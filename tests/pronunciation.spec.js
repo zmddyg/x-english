@@ -32,7 +32,8 @@ async function setup(page, { text = TEXT, dictionary = {}, cambridge = {}, autoD
         const response = value?.status ? value : { status: 200, responseText: JSON.stringify(value) };
         request.options.onload?.(response); request.resolve(response);
       };
-      window.__pronunciationMock = { requests: recorded, cambridgeRequests, respond: settle };
+      window.__pronunciationMock = { requests: recorded, cambridgeRequests, respond: settle,
+        setCambridge: (word, html) => { cambridge[word] = html; } };
       window.GM.xmlHttpRequest = options => {
         if (options.method === 'GET' && options.url.startsWith('https://dictionary.cambridge.org/')) {
           const recordedCambridge = { url: options.url, headers: options.headers, data: options.data, completed: false };
@@ -305,7 +306,9 @@ test('dictionary grounding keeps exact-headword senses as same-call references a
   const html = '<div class="dictionary" data-id="cald4"><div class="entry-body__el">'
     + '<div class="pos-header dpos-h"><span class="hw dhw">paradigm</span><span class="pos dpos">noun</span>'
     + '<span class="us dpron-i"><span class="region dreg">us</span><span class="ipa">ˈper.ə.daɪm</span></span></div>'
-    + '<div class="def ddef_d">A typical example.</div><div class="def ddef_d">A model for understanding something.</div>'
+    + '<div class="pr dsense dsense-noh"><div class="sense-body dsense_b"><div class="def-block ddef_block">'
+    + '<div class="ddef_h"><div class="def ddef_d">A typical example.</div></div>'
+    + '<div class="ddef_h"><div class="def ddef_d">A model for understanding something.</div></div></div></div></div>'
     + '<div class="phrase-block"><div class="def ddef_d">Unrelated nested phrase sense.</div></div></div>'
     + '<div class="entry-body__el"><div class="pos-header dpos-h"><span class="hw dhw">other</span><span class="pos dpos">noun</span></div>'
     + '<div class="def ddef_d">Redirected headword.</div></div></div>';
@@ -416,5 +419,37 @@ test('collapsing an explicit dictionary lookup retires its delayed provider fall
   await expect(disclosure).not.toHaveAttribute('open', '');
   await expect.poll(() => page.evaluate(() => window.__pronunciationMock.cambridgeRequests[0]?.completed)).toBe(true);
   expect(await dictionaryCalls(page)).toHaveLength(0);
+  expect(await requestCount(page)).toBe(0);
+});
+
+test('a failed explicit dictionary lookup retries Cambridge senses without another AI request', async ({ page }) => {
+  const config = { ...MANUAL_CONFIG, showPhonetic: false };
+  await setup(page, { config });
+  await lookup(page);
+  await close(page);
+  await setup(page, { config, beforeInject: async currentPage => {
+    await currentPage.evaluate(async () => {
+      await window.GM.setValue('xenglish.dictionary.v1', null);
+      await window.GM.setValue('xenglish.pronunciation.v1', null);
+    });
+  } });
+  await lookup(page);
+  const disclosure = dialog(page).locator('.dictionary-reference');
+  await disclosure.locator('summary').tap();
+  const retry = disclosure.locator('.dictionary-retry');
+  await expect(retry).toBeVisible();
+  expect(await allDictionaryCalls(page)).toHaveLength(2);
+  await page.evaluate(() => window.__pronunciationMock.setCambridge('paradigm',
+    '<div class="dictionary" data-id="cald4"><div class="entry-body__el">'
+    + '<div class="pos-header dpos-h"><span class="hw dhw">paradigm</span><span class="pos dpos">noun</span>'
+    + '<span class="us dpron-i"><span class="region dreg">us</span><span class="ipa">ˈper.ə.daɪm</span></span></div>'
+    + '<div class="pr dsense dsense-noh"><div class="sense-body dsense_b"><div class="def-block ddef_block">'
+    + '<div class="ddef_h"><div class="def ddef_d">A model or typical example.</div></div></div></div></div></div></div>'));
+  await retry.tap();
+  await expect(disclosure).toContainText('A model or typical example.');
+  await expect(disclosure.getByRole('link', { name: 'Cambridge Dictionary', exact: true })).toHaveAttribute('href', 'https://dictionary.cambridge.org/dictionary/english/paradigm');
+  await expect(retry).toHaveCount(0);
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect(await allDictionaryCalls(page)).toHaveLength(3);
   expect(await requestCount(page)).toBe(0);
 });

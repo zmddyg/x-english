@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.28.0
+// @version      0.28.1
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.28.0';
+  const VERSION = '0.28.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -423,6 +423,7 @@
 
   // Lexical references are independent of IPA and contextual AI result caches.
   const DICTIONARY_KEY = 'xenglish.dictionary.v1';
+  const DICTIONARY_EMPTY_REVISION = 1;
   const dictionaryCache = new Map();
   let dictionaryReady = null, dictionaryWriteQueue = Promise.resolve();
   const dictionaryWanted = new Set();
@@ -473,7 +474,8 @@
         const part = header.querySelector('.pos.dpos')?.textContent.trim().toLowerCase() || '';
         // Exclude nested phrase/idiom headwords: their definitions are not this word's senses.
         for (const definition of entry.querySelectorAll('.def.ddef_d')) {
-          if (definition.closest('.pr, .phrase-block, .idiom-block, .runon, .entry-body__el') !== entry) continue;
+          // Cambridge also puts ordinary senses in `.pr.dsense` containers.
+          if (definition.closest('.phrase-block, .idiom-block, .runon, .entry-body__el') !== entry) continue;
           add(part, definition.textContent);
         }
       }
@@ -487,11 +489,12 @@
       !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= now || value.expiresAt <= value.checkedAt ||
       !Array.isArray(value.senses) || value.senses.length > 12) return null;
     const ttl = value.senses.length ? PRONUNCIATION_TTL : PRONUNCIATION_FAILURE_TTL;
-    if (value.expiresAt - value.checkedAt > ttl) return null;
+    if (value.expiresAt - value.checkedAt > ttl || (!value.senses.length && value.emptyRevision !== DICTIONARY_EMPTY_REVISION)) return null;
     const senses = dictionarySenses(value.word, 'dictionaryapi', [{ word: value.word, meanings: value.senses.map(item =>
       ({ partOfSpeech: item?.partOfSpeech, definitions: [{ definition: item?.definition }] })) }]);
     if (JSON.stringify(senses) !== JSON.stringify(value.senses)) return null;
-    return { word: value.word, provider: value.provider, checkedAt: value.checkedAt, expiresAt: value.expiresAt, senses };
+    return { word: value.word, provider: value.provider, checkedAt: value.checkedAt, expiresAt: value.expiresAt, senses,
+      ...(!senses.length ? { emptyRevision: DICTIONARY_EMPTY_REVISION } : {}) };
   }
 
   function loadDictionaryCache() {
@@ -528,18 +531,17 @@
     return record?.expiresAt > Date.now() && record.senses.length ? record : null;
   }
 
-  async function lookupDictionaryReference(term, valid = () => true) {
+  async function lookupDictionaryReference(term, valid = () => true, { retryEmpty = false } = {}) {
     const word = pronunciationWord(term);
     if (!word || !valid()) return null;
     await loadDictionaryCache();
     if (!valid()) return null;
     const cached = dictionaryCache.get(word);
-    if (cached?.expiresAt > Date.now()) return cached.senses.length ? cached : null;
+    if (cached?.expiresAt > Date.now() && (cached.senses.length || (!retryEmpty && !pronunciationPending.has(word)))) return cached.senses.length ? cached : null;
     await pronunciationReady;
     if (!valid()) return null;
-    // Existing pronunciation failures still impose their backoff, even on old caches.
-    const previous = pronunciationCache.get(word);
-    if (previous?.expiresAt > Date.now() && previous.status !== 'found') return null;
+    // IPA absence does not establish missing lexical senses. This lookup uses
+    // its own cached failure backoff while sharing an already active GET chain.
     dictionaryWanted.add(word);
     const release = dictionaryConsumer(word, valid);
     let pending = pronunciationPending.get(word);
@@ -800,7 +802,8 @@
           const previous = cachedDictionaryReference(word);
           if (senses.length || !previous) {
             const checkedAt = Date.now();
-            dictionaryCache.set(word, { word, provider, checkedAt, expiresAt: checkedAt + (senses.length ? PRONUNCIATION_TTL : PRONUNCIATION_FAILURE_TTL), senses });
+            dictionaryCache.set(word, { word, provider, checkedAt, expiresAt: checkedAt + (senses.length ? PRONUNCIATION_TTL : PRONUNCIATION_FAILURE_TTL), senses,
+              ...(!senses.length ? { emptyRevision: DICTIONARY_EMPTY_REVISION } : {}) });
             saveDictionaryCache();
           }
         }
@@ -846,8 +849,9 @@
     const ttl = result.status === 'found' ? PRONUNCIATION_TTL : result.status === 'missing' ? PRONUNCIATION_MISSING_TTL : PRONUNCIATION_FAILURE_TTL;
     const entry = { word, checkedAt, expiresAt: checkedAt + ttl, ...result };
     pronunciationCache.set(word, entry); void savePronunciationCache();
-    if (dictionaryWanted.has(word) && !dictionaryCache.has(word)) {
-      dictionaryCache.set(word, { word, provider: result.provider, checkedAt, expiresAt: checkedAt + PRONUNCIATION_FAILURE_TTL, senses: [] });
+    if (dictionaryWanted.has(word) && !cachedDictionaryReference(word)) {
+      dictionaryCache.set(word, { word, provider: result.provider, checkedAt, expiresAt: checkedAt + PRONUNCIATION_FAILURE_TTL,
+        senses: [], emptyRevision: DICTIONARY_EMPTY_REVISION });
       saveDictionaryCache();
     }
     return entry;
@@ -977,8 +981,10 @@
   const DWELL_MS = 1200;
   let isOpen = false;
   let returnFocus = null;
-  let previousOverflow = null;
+  let modalPageState = null;
   let modalBodyState = null;
+  let pageRestoreFrame = null;
+  let pageRestoreEpoch = 0;
   let detectedCount = 0;
   let currentView = 'home';
   let configState = '正在读取';
@@ -2142,6 +2148,7 @@
     .dictionary-senses li { padding: 4px 0 7px 2px; }
     .dictionary-senses .dictionary-pos { margin-right: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
     .dictionary-empty-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
+    .dictionary-empty-links > .dictionary-retry { min-width: 44px; }
     .gloss-bookmark-feedback:not(.error) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .gloss-bookmark-feedback.error { display: block; font-size: 12px; line-height: 1.5; margin: 4px 0 0; }
 
@@ -3158,15 +3165,26 @@
   window.visualViewport?.addEventListener('scroll', syncViewport);
 
   overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  function focusModalControl(target) {
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    // Keep keyboard wrapping visible inside the modal without asking Safari
+    // to reveal the html-level host by scrolling the underlying article.
+    if (!body.contains(target)) return;
+    const viewport = body.getBoundingClientRect(), bounds = target.getBoundingClientRect();
+    const delta = bounds.top < viewport.top ? bounds.top - viewport.top :
+      bounds.bottom > viewport.bottom ? bounds.bottom - viewport.bottom : 0;
+    if (delta) body.scrollTo({ top: body.scrollTop + delta, behavior: 'instant' });
+  }
   shadow.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); close(); }
     if (event.key !== 'Tab' || !isOpen || currentView === 'word' || currentView === 'inline-picker') return;
     const focusables = [...sheet.querySelectorAll('button, input, textarea, select, summary, a[href]')].filter(node => !node.disabled && node.tabIndex >= 0 && !node.closest('[hidden], [inert]') && node.getClientRects().length);
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    if (!focusables.includes(shadow.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus({ preventScroll: true }); }
-    else if (event.shiftKey && shadow.activeElement === first) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && shadow.activeElement === last) { event.preventDefault(); first?.focus(); }
+    if (!focusables.includes(shadow.activeElement)) { event.preventDefault(); focusModalControl(event.shiftKey ? last : first); }
+    else if (event.shiftKey && shadow.activeElement === first) { event.preventDefault(); focusModalControl(last); }
+    else if (!event.shiftKey && shadow.activeElement === last) { event.preventDefault(); focusModalControl(first); }
   });
 
   function cancelRequest() {
@@ -3178,22 +3196,75 @@
     discardStaleRequests();
   }
 
+  function overflowState(node) {
+    // Preserve explicitly declared axes and priorities, including !important;
+    // assigning the shorthand alone discards that original relationship.
+    return [...node.style].filter(name => /^overflow(?:-[xy])?$/.test(name))
+      .map(name => [name, node.style.getPropertyValue(name), node.style.getPropertyPriority(name)]);
+  }
+
+  function restoreOverflow(node, declarations) {
+    node.style.removeProperty('overflow');
+    for (const [name, value, priority] of declarations) node.style.setProperty(name, value, priority);
+  }
+
+  function cancelPageRestore() {
+    pageRestoreEpoch += 1;
+    if (pageRestoreFrame !== null) cancelAnimationFrame(pageRestoreFrame);
+    pageRestoreFrame = null;
+  }
+
+  function pagePosition() {
+    return { href: location.href, root: document.documentElement, node: document.body,
+      x: window.scrollX, y: window.scrollY,
+      scrollers: [...new Set([document.documentElement, document.body, document.scrollingElement])].filter(Boolean)
+        .map(node => ({ node, x: node.scrollLeft, y: node.scrollTop })) };
+  }
+
+  function samePagePosition(position) {
+    return position && position.href === location.href && position.root === document.documentElement && position.node === document.body;
+  }
+
+  function applyPagePosition(position) {
+    // The viewport and body can be different scrolling surfaces on mobile
+    // sites. Restore both without inheriting the site's smooth-scroll CSS.
+    for (const { node, x, y } of position.scrollers) node.scrollTo({ left: x, top: y, behavior: 'instant' });
+    window.scrollTo({ left: position.x, top: position.y, behavior: 'instant' });
+  }
+
   function setModalPageBody(node) {
     if (modalBodyState?.node === node) return;
+    if (node && modalPageState && modalPageState.position?.node !== node) modalPageState.position = null;
     if (modalBodyState) {
       const previous = modalBodyState;
       previous.node.inert = previous.inert;
-      previous.node.style.overflow = previous.overflow;
+      restoreOverflow(previous.node, previous.overflow);
     }
-    modalBodyState = node ? { node, inert: node.inert, overflow: node.style.overflow } : null;
-    if (node) { node.inert = true; node.style.overflow = 'hidden'; }
+    modalBodyState = node ? { node, inert: node.inert, overflow: overflowState(node) } : null;
+    if (node) { node.inert = true; node.style.setProperty('overflow', 'hidden'); }
   }
 
   function restorePageScroll() {
+    const state = modalPageState;
+    cancelPageRestore();
     setModalPageBody(null);
-    if (previousOverflow === null) return;
-    document.documentElement.style.overflow = previousOverflow;
-    previousOverflow = null;
+    if (!state) return;
+    restoreOverflow(state.root, state.overflow);
+    modalPageState = null;
+    if (!samePagePosition(state.position)) return;
+    applyPagePosition(state.position);
+    const epoch = pageRestoreEpoch;
+    // Safari may settle scroll-container geometry one frame after unlock.
+    // A new modal, native navigation or deliberate input retires this repair.
+    pageRestoreFrame = requestAnimationFrame(() => {
+      pageRestoreFrame = null;
+      if (epoch !== pageRestoreEpoch || modalPageState || !samePagePosition(state.position)) return;
+      applyPagePosition(state.position);
+    });
+  }
+
+  for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
+    document.addEventListener(type, cancelPageRestore, { passive: true, capture: true });
   }
 
   function panelMode(floating) {
@@ -3229,9 +3300,11 @@
       popupFrame = null;
       // The userscript host is a direct child of <html>, outside the page body.
       // Isolate only modal controls; inline reading restores the previous state.
-      if (previousOverflow === null) {
-        previousOverflow = document.documentElement.style.overflow;
-        document.documentElement.style.overflow = 'hidden';
+      if (!modalPageState) {
+        cancelPageRestore();
+        const root = document.documentElement;
+        modalPageState = { root, overflow: overflowState(root), position: pagePosition() };
+        root.style.setProperty('overflow', 'hidden');
       }
       setModalPageBody(document.body);
       title.removeAttribute('lang');
@@ -6690,9 +6763,17 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         }
         replaceReference(el('p', 'hint', '通用义项，不限定本句。'), origin, senses);
       }
-      async function readReference() {
+      function unavailableReference(message) {
+        const links = el('div', 'dictionary-empty-links');
+        links.append(button('重试', () => { void readReference(true); }, 'button quiet dictionary-retry'),
+          dictionaryLink('cambridge'), dictionaryLink('dictionaryapi'));
+        replaceReference(el('p', 'hint', message), links);
+      }
+      async function readReference(retryEmpty = false) {
         if (!referenceCurrent() || referenceLoading || !referenceDetails) return;
         referenceLoading = true;
+        const retryButton = referenceContent.querySelector('.dictionary-retry');
+        if (retryButton) retryButton.disabled = true;
         try {
           await loadDictionaryCache();
           if (!referenceCurrent() || !referenceExpanded()) return;
@@ -6700,17 +6781,22 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           if (displayedReference) return;
           const loading = el('p', 'hint', '读取词典义…'); loading.setAttribute('role', 'status');
           replaceReference(loading); setBusy(loading, true);
-          await lookupDictionaryReference(item.term, () => referenceCurrent() && referenceExpanded());
+          await lookupDictionaryReference(item.term, () => referenceCurrent() && referenceExpanded(), { retryEmpty });
           if (!referenceCurrent() || !referenceExpanded()) return;
           updateReference();
           if (!displayedReference) {
-            const links = el('div', 'dictionary-empty-links');
-            links.append(dictionaryLink('cambridge'), dictionaryLink('dictionaryapi'));
-            replaceReference(el('p', 'hint', '暂未取得这个词形的词典义，可打开原词条查看。'), links);
+            unavailableReference('暂未取得词典义，可重试或打开原词条。');
           }
         } catch (_) {
-          if (referenceCurrent() && referenceExpanded()) replaceReference(el('p', 'hint', '词典暂时不可用，请稍后重新展开。'), dictionaryLink('cambridge'));
-        } finally { referenceLoading = false; if (referenceCurrent()) positionWordPopup(); }
+          if (referenceCurrent() && referenceExpanded()) unavailableReference('词典暂时不可用，可稍后重试。');
+        } finally {
+          referenceLoading = false;
+          if (referenceCurrent()) {
+            const retry = referenceContent.querySelector('.dictionary-retry');
+            if (retry) retry.disabled = false;
+            positionWordPopup();
+          }
+        }
       }
       if (referenceDetails) {
         const summary = el('summary', '', '词典义');
@@ -8308,7 +8394,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
   const observer = new MutationObserver(() => {
     // A page can replace its body while settings remain open in our html-level
     // host. Restore the retired element and isolate the new body's own state.
-    if (previousOverflow !== null) setModalPageBody(document.body);
+    if (modalPageState) setModalPageBody(document.body);
     // Revalidate existing text/geometry on the next frame. Unrelated timeline
     // updates should not blank every mark for the entire rescan delay.
     paintMarks();
