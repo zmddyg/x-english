@@ -88,7 +88,7 @@ test('busy GLM hands the same word card to Groq without an error flash, then the
   expect(await card.evaluate(node => node.isConnected)).toBe(true);
   await respond(page, 1); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-  await expect(dialog(page).locator('.word-tools')).toContainText('查看中文');
+  await expect(dialog(page).locator('.word-tools').getByRole('button', { name: '查看中文', exact: true })).toBeVisible();
   await expect(dialog(page).locator('.word-tools')).toContainText('选词组');
   await expect(dialog(page).getByRole('checkbox')).toHaveCount(0);
   await pickWord(page, 'contrition').tap(); await tick(page);

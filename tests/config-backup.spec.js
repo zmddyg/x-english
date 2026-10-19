@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises');
 const { test, expect } = require('@playwright/test');
-const { CONFIG_KEY, MANUAL_CONFIG, mount, inject, openHome, openSettings, dialog, close, requestCount, launcherMenu } = require('./helpers');
+const { CONFIG_KEY, MANUAL_CONFIG, mount, inject, openHome, openSettings, dialog, close, requestCount, openLauncherMenu, launcher } = require('./helpers');
 
 const GLM = { endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', apiKey: 'fixture-glm-key' };
 const GROQ = { endpoint: MANUAL_CONFIG.endpoint, model: MANUAL_CONFIG.model, apiKey: 'fixture-groq-key' };
@@ -169,10 +169,10 @@ test('a late quick-menu preference failure cannot reopen a panel after the menu 
     const write = GM.setValue.bind(GM);
     GM.setValue = (name, value) => name === key ? new Promise((resolve, reject) => { window.__rejectPreference = reject; }) : write(name, value);
   }, CONFIG_KEY);
-  await launcherMenu(page).click();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '恢复自动标记', exact: true }).click();
   await expect.poll(() => page.evaluate(() => typeof window.__rejectPreference)).toBe('function');
-  await launcherMenu(page).click();
+  await launcher(page).click();
   await page.evaluate(() => window.__rejectPreference(new Error('fixture late write failure')));
   await page.waitForTimeout(100);
   await expect(dialog(page)).toBeHidden();

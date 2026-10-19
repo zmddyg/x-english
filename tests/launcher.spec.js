@@ -1,12 +1,17 @@
 const { test, expect } = require('@playwright/test');
 const {
   CONFIG_KEY, DEFAULT_CONFIG, mount, launcher, launcherMenu,
-  dialog, close, pickWord, requestCount
+  dialog, close, pickWord, requestCount, selectText
 } = require('./helpers');
 
 const menu = page => page.getByRole('menu', { name: '阅读快捷操作' });
 const item = (page, name) => page.getByRole('menuitem', { name, exact: true });
 const host = page => page.locator('#xenglish-root');
+
+async function toggleMenu(page) {
+  await launcherMenu(page).focus();
+  await page.keyboard.press('Enter');
+}
 
 async function ready(page, options = {}) {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -38,13 +43,14 @@ test('the single reading dock enters original-text picking without per-tweet con
   expect(await requestCount(page)).toBe(0);
 });
 
-test('real touch taps toggle the companion menu without a delayed reopen', async ({ page }) => {
+test('the menu keeps one round home button and a fresh tap collapses without entering picking', async ({ page }) => {
   await ready(page);
   for (let turn = 0; turn < 3; turn++) {
-    await launcherMenu(page).tap();
+    await toggleMenu(page);
     await expect(launcherMenu(page)).toHaveAttribute('aria-expanded', 'true');
     await expect(menu(page).getByRole('menuitem')).toHaveCount(4);
-    await launcherMenu(page).tap();
+    await expect(launcher(page)).toHaveAccessibleName('收起阅读操作');
+    await launcher(page).tap();
     await expectClosed(page);
   }
   await page.waitForTimeout(500);
@@ -55,12 +61,12 @@ test('real touch taps toggle the companion menu without a delayed reopen', async
 
 test('ordinary menu taps reach settings and reading controls without querying prose', async ({ page }) => {
   await ready(page);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await item(page, '设置').tap();
   await expect(page.getByLabel('API Key', { exact: true })).toBeVisible();
   await expectClosed(page);
   await close(page);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await item(page, '阅读控制').tap();
   await expect(dialog(page).getByRole('heading', { name: '英文助读', exact: true })).toBeVisible();
   await expectClosed(page);
@@ -143,7 +149,7 @@ test('an outside touch dismisses the menu without activating the page underneath
     button.addEventListener('click', () => { window.__outsideClicks = (window.__outsideClicks || 0) + 1; });
     document.body.append(button);
   });
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await page.getByRole('button', { name: 'Fixture page action', exact: true }).tap();
   await expectClosed(page);
   expect(await page.evaluate(() => window.__outsideClicks || 0)).toBe(0);
@@ -208,7 +214,7 @@ test('rapid open-close-open reverses the same animations without resetting their
   expect(result.openingRates.every(rate => rate > 0)).toBe(true);
   await settleMenu(page);
   await expect(menu(page)).toBeVisible();
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expectClosed(page);
 });
 
@@ -228,9 +234,9 @@ test('reduced motion settles an in-progress split immediately and keeps later to
   const count = () => host(page).evaluate(node => [...node.shadowRoot.querySelectorAll('.launcher-core, .launcher-option')]
     .flatMap(surface => surface.getAnimations()).filter(animation => animation.id.startsWith('xenglish-launcher-')).length);
   await expect.poll(count).toBe(0);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expectClosed(page);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expect(menu(page)).toBeVisible();
   expect(await count()).toBe(0);
   expect(await requestCount(page)).toBe(0);
@@ -269,13 +275,13 @@ test('keyboard arrows navigate the options, Escape restores focus and Tab can le
 
 test('the open menu suspends automatic dwell and pausing from it saves without an API request', async ({ page }) => {
   await ready(page, { config: DEFAULT_CONFIG });
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await page.waitForTimeout(2200);
   expect(await requestCount(page)).toBe(0);
   await item(page, '暂停自动标记').tap();
   await expectClosed(page);
   expect(await page.evaluate(key => window.__gm.store()[key].automatic, CONFIG_KEY)).toBe(false);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expect(item(page, '恢复自动标记')).toBeVisible();
   expect(await requestCount(page)).toBe(0);
 });
@@ -296,7 +302,7 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
   // This regression concerns persistence and rescan locking, not spring timing;
   // finish all menu interactions inside the bounded storage-write timeout.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await item(page, '恢复自动标记').tap();
   const toggle = page.locator('#xenglish-root .launcher-option').nth(2);
   await expect(toggle).toBeDisabled();
@@ -314,16 +320,16 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
   await expect.poll(() => page.evaluate(() => window.__pendingMenuResyncs)).toBeGreaterThan(0);
   await expect(toggle).toHaveText('恢复自动标记');
   await expect(toggle).toBeDisabled();
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expectClosed(page);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expect(toggle).toBeDisabled();
   // Also exercise the handler guard directly: a duplicated dispatched action
   // must not create an out-of-order second write even if UI state is refreshed.
   await toggle.evaluate(node => node.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
   expect(await page.evaluate(() => window.__pendingConfigWrites.length)).toBe(1);
   expect(await requestCount(page)).toBe(0);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expectClosed(page);
   await page.evaluate(() => {
     const input = document.createElement('input');
@@ -338,7 +344,7 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
   await page.evaluate(async () => window.__pendingConfigWrites[0]());
   await expectClosed(page);
   await expect(reply).toBeFocused();
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await expect(item(page, '暂停自动标记')).toBeEnabled();
   expect(await page.evaluate(key => window.__gm.store()[key].automatic, CONFIG_KEY)).toBe(true);
   expect(await page.evaluate(() => window.__pendingConfigWrites.length)).toBe(1);
@@ -348,7 +354,7 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
 test('all menu controls remain inside a short 320px viewport with touch-sized targets', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 430 });
   await ready(page);
-  await launcherMenu(page).tap();
+  await toggleMenu(page);
   await settleMenu(page);
   for (const control of [launcher(page), launcherMenu(page), item(page, '阅读控制'), item(page, '设置'), item(page, '恢复自动标记'), item(page, '收藏')]) {
     const box = await control.boundingBox();
@@ -359,5 +365,25 @@ test('all menu controls remain inside a short 320px viewport with touch-sized ta
     expect(box.x + box.width).toBeLessThanOrEqual(320);
     expect(box.y + box.height).toBeLessThanOrEqual(430);
   }
+  expect(await requestCount(page)).toBe(0);
+});
+
+
+test('the round launcher keeps its geometry for native selection and supports Shift+F10', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 430 });
+  await ready(page);
+  const initial = await launcher(page).boundingBox();
+  expect(initial.width).toBe(52);
+  expect(initial.height).toBe(52);
+  await selectText(page, 'contrition');
+  await expect(launcher(page)).toHaveAttribute('aria-label', '查询选中的 contrition');
+  const selected = await launcher(page).boundingBox();
+  expect(selected.width).toBe(initial.width);
+  expect(selected.height).toBe(initial.height);
+  await launcher(page).focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(item(page, '阅读控制')).toBeFocused();
+  await settleMenu(page);
+  await page.screenshot({ path: 'artifacts/round-launcher-agent/webkit-320-expanded.png' });
   expect(await requestCount(page)).toBe(0);
 });

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { MANUAL_CONFIG, DEFINITION, mount, dialog, launcherMenu, close, requestCount } = require('./helpers');
+const { MANUAL_CONFIG, DEFINITION, mount, dialog, openLauncherMenu, close, requestCount } = require('./helpers');
 
 const SAVED_KEY = 'xenglish.saved.v1';
 const PRONUNCIATION_KEY = 'xenglish.pronunciation.v1';
@@ -28,7 +28,7 @@ async function setup(page, records = [entry()], cached = [], options = {}) {
     }, { records, cached, savedKey: SAVED_KEY, pronunciationKey: PRONUNCIATION_KEY });
     if (beforeInject) await beforeInject(current);
   } });
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await expect(dialog(page).locator('.saved-library')).toBeVisible();
 }
@@ -246,7 +246,7 @@ test('late dictionary completion after leaving a detail cannot change the next f
   await dialog(page).getByRole('button', { name: '补全词形与音标', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => window.__heldDictionary.length)).toBe(1);
   await close(page);
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await row(page, 'paradigm').tap();
   await page.evaluate(() => window.__releaseDictionary[0]());

@@ -69,7 +69,7 @@ test('a recovered request caches one result and does not alter the word-card con
   await setup(page); await lookup(page);
   await reject(page, 0); await tick(page, 401); await respond(page, 1); await tick(page);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
-  await expect(dialog(page).locator('.word-tools')).toContainText('查看中文');
+  await expect(dialog(page).locator('.word-tools').getByRole('button', { name: '查看中文', exact: true })).toBeVisible();
   await expect(dialog(page).locator('.word-tools')).toContainText('选词组');
   await expect(dialog(page).getByRole('checkbox')).toHaveCount(0);
   await close(page); await lookup(page);

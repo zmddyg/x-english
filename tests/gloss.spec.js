@@ -17,7 +17,7 @@ async function ready(page) {
 
 test('definition words show English first and Chinese disclosure adds no requests', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await mount(page, { responses: { gloss: { ...response('真诚的；发自内心的'), definition: 'honest and genuinely felt' } } });
+  await mount(page, { responses: { gloss: { ...response('真诚的；发自内心的'), definition: 'honest and genuinely felt', partOfSpeech: 'adjective' } } });
   await open(page);
   await ready(page);
   await expect(help(page)).toBeHidden();
@@ -33,19 +33,49 @@ test('definition words show English first and Chinese disclosure adds no request
   await expect(help(page).locator('.gloss-help-meaning')).toHaveAttribute('lang', 'en');
   const chinese = help(page).locator('.gloss-help-chinese');
   await expect(chinese).toBeHidden();
-  const toggleBox = await help(page).locator('.gloss-chinese-toggle').boundingBox();
+  const toggle = help(page).locator('.gloss-chinese-toggle');
+  await expect(toggle).toHaveText('');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await toggle.getAttribute('aria-controls')).toBe(await chinese.getAttribute('id'));
+  const toggleBox = await toggle.boundingBox();
   expect(toggleBox.height).toBeGreaterThanOrEqual(44);
+  expect(toggleBox.width).toBeGreaterThanOrEqual(44);
   const aidBox = await help(page).boundingBox();
   expect(aidBox.x).toBeGreaterThanOrEqual(0);
   expect(aidBox.x + aidBox.width).toBeLessThanOrEqual(320);
+  const layout = await help(page).evaluate(node => {
+    const text = node.querySelector('.gloss-help-text').getBoundingClientRect();
+    const controls = node.querySelector('.gloss-controls').getBoundingClientRect();
+    return { aidWidth: node.getBoundingClientRect().width, textWidth: text.width,
+      textBottom: text.bottom, controlsTop: controls.top,
+      order: [...node.querySelector('.gloss-help-text').children].map(child => child.className) };
+  });
+  expect(layout.textWidth).toBeCloseTo(layout.aidWidth, 0);
+  expect(layout.controlsTop).toBeGreaterThanOrEqual(layout.textBottom);
+  expect(layout.order.indexOf('gloss-metadata')).toBeLessThan(layout.order.indexOf('gloss-help-chinese'));
   const calls = await requestCount(page);
   await help(page).getByRole('button', { name: '查看 Sincere 的中文提示', exact: true }).tap();
   await expect(chinese).toBeVisible();
   await expect(chinese).toHaveText('真诚的；发自内心的');
   await expect(chinese).toHaveAttribute('lang', 'zh-CN');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await help(page).getByRole('button', { name: '收起 Sincere 的中文提示', exact: true }).tap();
   await expect(chinese).toBeHidden();
   expect(await requestCount(page)).toBe(calls);
+  const mainTranslation = dialog(page).locator('.word-tools .translation-toggle');
+  await expect(mainTranslation).toHaveText('');
+  await mainTranslation.tap();
+  const mainChinese = dialog(page).locator('#' + await mainTranslation.getAttribute('aria-controls'));
+  await expect(mainChinese).toBeVisible();
+  await expect(mainTranslation).toHaveAccessibleName('收起中文');
+  await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap();
+  const exampleTranslation = dialog(page).locator('.example .translation-toggle');
+  await expect(exampleTranslation).toHaveText('');
+  const afterExample = await requestCount(page);
+  await exampleTranslation.tap();
+  await expect(exampleTranslation).toHaveAccessibleName('收起例句中文');
+  expect(await exampleTranslation.getAttribute('aria-controls')).not.toBe(await mainTranslation.getAttribute('aria-controls'));
+  expect(await requestCount(page)).toBe(afterExample);
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
   await ready(page);
   await expect(help(page).locator('.gloss-word')).toHaveCount(0);

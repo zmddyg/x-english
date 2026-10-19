@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { MANUAL_CONFIG, DEFINITION, mount, inject, dialog, close, selectText,
-  launcherMenu, requestCount, requests } = require('./helpers');
+  openLauncherMenu, requestCount, requests } = require('./helpers');
 
 const PRONUNCIATION_KEY = 'xenglish.pronunciation.v1';
 const TEXT = 'These paradigm changes alter the method we use.';
@@ -268,7 +268,7 @@ test('reading imported favorites neither trusts backup IPA nor contacts a dictio
   await setup(page, { beforeInject: currentPage => currentPage.evaluate(async value => {
     await window.GM.setValue('xenglish.saved.v1', { version: 1, entries: [value] });
   }, record) });
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await dialog(page).getByRole('button', { name: '查看收藏 paradigm', exact: true }).tap();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
@@ -283,7 +283,7 @@ test('reading imported favorites neither trusts backup IPA nor contacts a dictio
   }, { key: PRONUNCIATION_KEY, now });
   await page.reload();
   await inject(page);
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await dialog(page).getByRole('button', { name: '查看收藏 paradigm', exact: true }).tap();
   await expect(ipa(page)).toHaveText('/ˈpærədaɪm/');
@@ -319,7 +319,12 @@ test('dictionary grounding keeps exact-headword senses as same-call references a
   ] });
   const disclosure = dialog(page).locator('.dictionary-reference');
   await expect(disclosure).toBeVisible();
+  await expect(disclosure.locator('summary')).toHaveText('词典义');
   await disclosure.locator('summary').tap();
+  await expect(disclosure.getByRole('link', { name: 'Cambridge Dictionary', exact: true })).toHaveAttribute('href', 'https://dictionary.cambridge.org/dictionary/english/paradigm');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  await expect(disclosure.locator('.dictionary-pos').first()).toHaveText('n.');
+  await expect(disclosure.locator('.dictionary-pos').first()).toHaveAttribute('aria-label', '名词，来源于词典');
   await expect(disclosure).toContainText('A model for understanding something.');
   await expect(disclosure).not.toContainText('nested phrase');
   expect(await allDictionaryCalls(page)).toHaveLength(1);
@@ -345,4 +350,71 @@ test('closing after bounded grounding wait prevents a delayed Cambridge failure 
   expect(await allDictionaryCalls(page)).toHaveLength(1);
   expect(await dictionaryCalls(page)).toHaveLength(0);
   expect(await requestCount(page)).toBe(1);
+});
+
+
+test('a cached contextual meaning offers an explicit sourced dictionary lookup and restores its open view locally', async ({ page }) => {
+  const config = { ...MANUAL_CONFIG, showPhonetic: false };
+  const html = '<div class="dictionary" data-id="cald4"><div class="entry-body__el">'
+    + '<div class="pos-header dpos-h"><span class="hw dhw">paradigm</span><span class="pos dpos">noun</span>'
+    + '<span class="us dpron-i"><span class="region dreg">us</span><span class="ipa">ˈper.ə.daɪm</span></span></div>'
+    + '<div class="def ddef_d">A typical example or pattern.</div></div></div>';
+  await setup(page, { config, cambridge: { paradigm: html } });
+  await lookup(page);
+  await close(page);
+  // Reload the fixture with the contextual result retained but no lexical/IPA snapshot.
+  await setup(page, { config, cambridge: { paradigm: html }, beforeInject: async currentPage => {
+    await currentPage.evaluate(async () => {
+      await window.GM.setValue('xenglish.dictionary.v1', null);
+      await window.GM.setValue('xenglish.pronunciation.v1', null);
+    });
+  } });
+  await lookup(page);
+  const disclosure = dialog(page).locator('.dictionary-reference');
+  await expect(disclosure.locator('summary')).toHaveText('词典义');
+  await expect(disclosure).not.toHaveAttribute('open', '');
+  expect(await requestCount(page)).toBe(0);
+  expect(await allDictionaryCalls(page)).toHaveLength(0);
+  await disclosure.locator('summary').tap();
+  await expect(disclosure).toContainText('A typical example or pattern.');
+  await expect(disclosure.locator('.dictionary-pos')).toHaveText('n.');
+  await expect(disclosure.getByRole('link', { name: 'Cambridge Dictionary', exact: true })).toHaveAttribute('href', 'https://dictionary.cambridge.org/dictionary/english/paradigm');
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  const calls = await allDictionaryCalls(page);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].url).toBe('https://dictionary.cambridge.org/dictionary/english/paradigm');
+  expect(calls[0].data).toBeUndefined();
+  expect(calls[0].headers.Authorization).toBeUndefined();
+  await disclosure.locator('summary').tap();
+  await disclosure.locator('summary').tap();
+  await expect(disclosure).toContainText('A typical example or pattern.');
+  await dialog(page).getByRole('button', { name: '设置', exact: true }).click();
+  await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(disclosure).toHaveAttribute('open', '');
+  await expect(disclosure).toContainText('A typical example or pattern.');
+  expect(await requestCount(page)).toBe(0);
+  expect(await allDictionaryCalls(page)).toHaveLength(1);
+});
+
+test('collapsing an explicit dictionary lookup retires its delayed provider fallback', async ({ page }) => {
+  const config = { ...MANUAL_CONFIG, showPhonetic: false };
+  await setup(page, { config });
+  await lookup(page);
+  await close(page);
+  await setup(page, { config, cambridgeDelay: 1400, beforeInject: async currentPage => {
+    await currentPage.evaluate(async () => {
+      await window.GM.setValue('xenglish.dictionary.v1', null);
+      await window.GM.setValue('xenglish.pronunciation.v1', null);
+    });
+  } });
+  await lookup(page);
+  expect(await allDictionaryCalls(page)).toHaveLength(0);
+  const disclosure = dialog(page).locator('.dictionary-reference');
+  await disclosure.locator('summary').tap();
+  await expect.poll(async () => (await allDictionaryCalls(page)).length).toBe(1);
+  await disclosure.locator('summary').tap();
+  await expect(disclosure).not.toHaveAttribute('open', '');
+  await expect.poll(() => page.evaluate(() => window.__pronunciationMock.cambridgeRequests[0]?.completed)).toBe(true);
+  expect(await dictionaryCalls(page)).toHaveLength(0);
+  expect(await requestCount(page)).toBe(0);
 });

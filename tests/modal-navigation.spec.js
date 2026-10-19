@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { SENTENCE, DEFINITION, mount, dialog, launcherMenu, close } = require('./helpers');
+const { SENTENCE, DEFINITION, mount, dialog, openLauncherMenu, close } = require('./helpers');
 
 const KEY = 'xenglish.saved.v1';
 const action = (page, name) => dialog(page).getByRole('button', { name, exact: true });
@@ -38,7 +38,7 @@ async function mountCollection(page) {
         }; }) : read(name, fallback);
     }, { key: KEY, entries: Array.from({ length: 14 }, (_, index) => entry(index)) });
   } });
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await expect(row(page, 'contrition')).toBeVisible();
 }

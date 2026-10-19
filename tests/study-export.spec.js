@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { mount, dialog, launcherMenu, DEFINITION, requestCount } = require('./helpers');
+const { mount, dialog, openLauncherMenu, DEFINITION, requestCount } = require('./helpers');
 
 test('filtered study downloads retain trusted local IPA while JSON remains a full backup', async ({ page }) => {
   const now = Date.now();
@@ -22,7 +22,7 @@ test('filtered study downloads retain trusted local IPA while JSON remains a ful
       URL.createObjectURL = blob => { window.__studyFiles.push(blob.text()); return original.call(URL, blob); };
     }, { records, now });
   } });
-  await launcherMenu(page).tap();
+  await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   const panel = dialog(page);
   await expect(panel.locator('.saved-library')).toBeVisible();

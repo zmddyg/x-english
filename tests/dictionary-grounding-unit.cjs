@@ -6,13 +6,20 @@ const fs = require('node:fs');
 const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'x-english.user.js'), 'utf8');
 const slice = source.slice(source.indexOf('  const PARTS_OF_SPEECH ='), source.indexOf('  const PROFILES ='));
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness(initial = {}) {
+function harness(initial = {}, cambridge = null) {
   const requests = [], writes = [];
-  const sandbox = { URL, TextEncoder, setTimeout, clearTimeout,
+  const sandbox = { URL, TextEncoder, setTimeout, clearTimeout, cambridge,
     document: { createElement() { throw new Error('HTML parsing is checked in browser specs'); } },
     GM: { getValue: async key => initial[key] || null, setValue: async (key, value) => writes.push({ key, value }),
       xmlHttpRequest: settings => { requests.push(settings); return { abort() {} }; } } };
-  vm.runInNewContext(`${slice}\nthis.api = { dictionarySenses, dictionaryRecord, lookupDictionaryReference, boundedDictionaryReference, lookupPronunciation, pronunciationReady };`, sandbox);
+  vm.runInNewContext(`${slice}
+    if (cambridge) {
+      const extractSenses = dictionarySenses;
+      dictionarySenses = (word, provider, value) => provider === 'cambridge' ? cambridge.senses : extractSenses(word, provider, value);
+      cambridgePronunciationVariants = () => cambridge.variants;
+      cambridgeLemmaEvidence = () => cambridge.lemmas || [];
+    }
+    this.api = { dictionarySenses, dictionaryRecord, lookupDictionaryReference, boundedDictionaryReference, lookupPronunciation, pronunciationReady };`, sandbox);
   return { ...sandbox.api, requests, writes };
 }
 const entry = (word = 'bank') => [{ word, phonetics: [{ text: '/bæŋk/' }], meanings: [
@@ -71,4 +78,26 @@ test('a live shared IPA consumer preserves fallback after the contextual referen
   assert.equal(h.requests.length, 2);
   h.requests[1].onload({ status: 200, responseText: JSON.stringify(entry()) });
   assert.equal(await reference, null); assert.equal((await ipa).phonetic, '/bæŋk/');
+});
+
+
+test('lexical fallback fills absent Cambridge senses while preserving its independent verified reading', async () => {
+  // Stub only detached HTML extraction; exercise real shared transport and caches.
+  const h = harness({}, { senses: [], variants: [
+    { phonetic: '/bæŋk/', dialect: 'UK', partsOfSpeech: ['noun'] },
+  ] });
+  const reference = h.lookupDictionaryReference('bank');
+  const ipa = h.lookupPronunciation('bank');
+  await tick();
+  h.requests[0].onload({ status: 200, responseText: '<verified-cambridge-fixture>' });
+  await tick(); assert.equal(h.requests.length, 2);
+  const fallback = entry(); fallback[0].phonetics = [{ text: '/different/' }];
+  h.requests[1].onload({ status: 200, responseText: JSON.stringify(fallback) });
+  assert.equal((await reference).provider, 'dictionaryapi');
+  assert.equal((await h.lookupDictionaryReference('bank')).senses.length, 3);
+  const reading = await ipa;
+  assert.equal(reading.phonetic, '/bæŋk/');
+  assert.equal(reading.source, 'Cambridge Dictionary');
+  assert.equal(reading.dialect, 'UK');
+  assert.equal(h.requests.length, 2);
 });

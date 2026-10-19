@@ -143,7 +143,7 @@ test('an anchored popup grows upward throughout expansion with positioning frame
     let expansion = null;
     window.requestAnimationFrame = () => 0;
     try {
-      [...sheet.querySelectorAll('button')].find(node => node.textContent === '查看中文').click();
+      [...sheet.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') || node.textContent) === '查看中文').click();
       expansion = sheet.getAnimations({ subtree: true }).find(animation => animation.id === 'xenglish-expand');
       if (!expansion) throw new Error('Chinese disclosure did not start its real expansion animation');
       // Sample the production WAAPI animation at exact progress points. CPU load

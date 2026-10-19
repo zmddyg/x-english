@@ -2,11 +2,11 @@
 
 项目仓库：[zmddyg/x-english](https://github.com/zmddyg/x-english)。这是个人使用项目，目前没有选择开源许可证。GitHub Actions 用于检查和测试，不会自动发布网站。
 
-后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.27.0 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.27.0/x-english-0.27.0.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
+后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.28.0 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.28.0/x-english-0.28.0.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
 
-[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.27.0)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.27.0/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
+[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.28.0)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.28.0/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
 
-0.27.0 保留原 Key、存储 key、schema 和七天缓存身份，继续同名替换。缺 Key 只可读取当前首选配置与语境精确匹配的本机结果，不代表整站离线；笔记有改动时保存成功后才返回。[本次阅读流程说明](reading-improvements.md#0270阅读流程打磨)。
+0.28.0 保留原 Key、存储 key、schema 和七天缓存身份，继续同名替换。当前版本修复 Spectrum 当前正文识别，并使用圆形 Aa 入口、长按快捷菜单和翻译图标；这些界面操作不增加 AI 请求。
 
 0.23.0 起提供固定更新地址，Userscripts 可检查并更新原文件；私有仓库原始地址访问受限时继续用 ZIP。更新时沿用实际安装的旧文件名，不先删除再另取新名。具体步骤与整套 Key 备份见[更新与设置备份](usage.md#更新与设置备份)。
 

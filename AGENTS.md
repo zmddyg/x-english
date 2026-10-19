@@ -166,6 +166,18 @@ requiring a backend or build step just to install it.
 
 ## Validation and delivery
 
+From 0.28.0, keep the launcher a stable 54 px circle. Tap enters picking;
+hold opens its icon-and-label menu, and the same circle becomes × to dismiss.
+Keep keyboard/context-menu access and hold-release click suppression. Translation
+icons retain independent disclosure state, accessible names and 44 px targets;
+do not restore long visible Chinese-toggle labels or narrow the gloss text with
+side-by-side controls. The main word card's explicit `词典义` disclosure shows
+sourced general English senses/POS separately from contextual AI meanings.
+Opening may request only the exact word through the existing shared dictionary
+layer; initial cache hits and settings/sentence returns read local data only.
+No AI dictionary text, invented Chinese/etymology, phrase-to-word substitution or
+new cache identity. A lexical fallback must retain verified Cambridge IPA.
+
 From 0.25.0, dictionary senses may ground new explicit define/gloss requests in
 the same completion. Preserve exact headwords, bounded preparation, shared GETs
 and live-consumer fallback; lexical reference never verifies contextual meaning
