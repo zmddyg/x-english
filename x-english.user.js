@@ -3488,7 +3488,7 @@
     const wikipediaHome = platform.id === 'wikipedia' && wikipediaMainPage();
     if (hint) textFeedback(hint, !platformEnabled() ? '此站点尚未启用，启用后即可原文查词。' : !articleCount && !detectedCount ? platform.id === 'wikipedia' ? '等待正文加载；折叠的章节需先展开。' : '还没找到正文。页面加载后可重新识别。' : routingConfigError(config, { pendingCatalog: true }) ? '先在设置中连接 AI 服务。' : wikipediaHome ? '首页支持原文点词，正文链接也能查。' : launcher.hasAttribute('data-paused') ? '自动标记已暂停，仍可点词查询。' : `停留约 ${dwell} 秒后筛选当前正文 · ${PROFILES[config.selectionProfile].label}`);
     const readingHint = body.querySelector('.reading-hint');
-    if (readingHint) textFeedback(readingHint, articleCount ? '点左下角「选词」查单词；「选词组」可选一段表达。' : '点左下角「选词」后直接点原文，滚动后可继续选。');
+    if (readingHint) textFeedback(readingHint, articleCount ? '轻点左下角圆形 Aa 查单词；「选词组」可选一段表达。' : '轻点左下角圆形 Aa 后直接点原文，滚动后可继续选。');
     const diagnostics = body.querySelector('.diagnostics');
     if (diagnostics) textFeedback(diagnostics, diagnosticText());
     const pilotToggle = siteTrial && body.querySelector(`[data-${platform.id}-toggle]`);
