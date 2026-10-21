@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.28.1
+// @version      0.29.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.28.1';
+  const VERSION = '0.29.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -2562,7 +2562,7 @@
     }
   `.replace(/\.sheet\b/g, ':is(.sheet, .motion-echo)').replace(/\.overlay\b/g, ':is(.overlay, .motion-exit)');
   style.textContent += `
-    /* A stable round home surface; labels belong to the expanded flyout. */
+    /* One round home surface and four matching orbiting controls. */
     .article-dock { height: 54px; gap: 0; max-width: calc(100vw - 28px); isolation: isolate; }
     .launcher-core { position: relative; display: flex; align-items: stretch; width: 54px; height: 54px; border-radius: 50%; pointer-events: auto; background: var(--launcher-paper); color: var(--launcher-ink); border: 1px solid var(--launcher-line); box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; }
     .article-dock .launcher, .article-dock .article-menu { position: relative; left: auto; bottom: auto; min-height: 46px; height: 46px; background: transparent; background-image: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -2576,13 +2576,13 @@
     .article-dock .launcher::before, .article-dock .article-menu::before { display: none; }
     .article-dock .article-menu::after { display: none; }
     .article-dock .launcher:active, .article-dock .article-menu:active { transform: none; background: rgb(127 115 170 / 12%); }
-    .launcher-menu { position: absolute; left: 0; bottom: 60px; display: flex; flex-direction: column-reverse; gap: 10px; width: 190px; max-width: calc(100vw - 28px); pointer-events: none; }
-    .launcher-option { position: relative; display: flex; align-items: center; justify-content: flex-start; min-height: 48px; width: 100%; padding: 11px 19px; border-radius: 25px; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 550 15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; transform-origin: 24px 50%; box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; -webkit-tap-highlight-color: transparent; }
+    .launcher-menu { position: absolute; left: 0; top: 0; width: 54px; height: 54px; pointer-events: none; }
+    .launcher-option { position: absolute; left: var(--orbit-x, 3px); top: var(--orbit-y, 3px); display: grid; place-items: center; width: 48px; height: 48px; min-width: 48px; min-height: 48px; padding: 0; border-radius: 50%; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 550 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; transform-origin: center; box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; -webkit-tap-highlight-color: transparent; }
+    .launcher-option-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .launcher-menu[inert] .launcher-option { pointer-events: none; }
     .launcher-option:active { background-color: var(--soft); }
     .launcher-option:disabled { opacity: .55; cursor: default; }
     .launcher-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    .launcher-option { gap: 12px; }
     .launcher-option:focus-visible, .article-dock button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
     @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
       .launcher-core, .launcher-option { background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: transparent; -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); }
@@ -2594,7 +2594,6 @@
       .launcher-core, .launcher-option { background: var(--launcher-paper); border-color: var(--launcher-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
       .launcher-core::before, .launcher-option::before { display: none; }
     }
-    @media (max-height: 430px) { .launcher-menu { gap: 6px; bottom: 54px; } .launcher-option { min-height: 44px; padding-block: 8px; } }
   `;
   shadow.append(style);
   const markerLayer = el('div', 'markers');
@@ -2659,12 +2658,12 @@
   launcher.setAttribute('aria-controls', launcherMenu.id);
   function launcherIcon(path) {
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('class', 'launcher-icon'); icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('class', 'launcher-icon'); icon.setAttribute('aria-hidden', 'true'); icon.setAttribute('focusable', 'false');
     const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     shape.setAttribute('d', path); icon.append(shape); return icon;
   }
   function launcherOptionLabel(option, label, path) {
-    option.replaceChildren(launcherIcon(path), el('span', '', label));
+    option.replaceChildren(launcherIcon(path), el('span', 'launcher-option-label', label));
     option.setAttribute('aria-label', label); option.title = label;
   }
   const menuHome = button('阅读控制', () => { setLauncherMenu(false); open(null, articleMenu); }, 'launcher-option');
@@ -2729,6 +2728,33 @@
     launcherMenu.hidden = true;
     syncArticleEntry();
   }
+  function layoutLauncherOrbit() {
+    const view = viewportBounds();
+    const core = launcherCore.getBoundingClientRect();
+    const center = { x: core.left + core.width / 2, y: core.top + core.height / 2 };
+    const radius = 110, clearance = 30;
+    const up = Math.max(0, center.y - view.top - clearance);
+    const down = Math.max(0, view.bottom - center.y - clearance);
+    const start = Math.acos(Math.min(1, up / radius));
+    const end = Math.asin(Math.min(1, down / radius));
+    let points;
+    if (start <= end) {
+      points = [0, 1, 2, 3].map(index => {
+        const angle = start - index * Math.PI / 6;
+        return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
+      });
+    } else if (up + down >= 56) {
+      // Very shallow reading areas keep full-sized targets in a compact fan.
+      const upper = Math.max(-up, Math.min(-28, down - 56));
+      points = [{ x: 64, y: upper + 56 }, { x: 120, y: upper + 56 }, { x: 120, y: upper }, { x: 64, y: upper }];
+    } else {
+      points = [60, 116, 172, 228].map(x => ({ x, y: 0 }));
+    }
+    for (const [index, option] of [...launcherMenu.children].entries()) {
+      option.style.setProperty('--orbit-x', `${3 + points[index].x}px`);
+      option.style.setProperty('--orbit-y', `${3 + points[index].y}px`);
+    }
+  }
   function setLauncherMenu(open, { immediate = false, focus = false } = {}) {
     const changed = launcherMenuOpen !== open;
     launcherMenuOpen = open;
@@ -2741,6 +2767,7 @@
     if (open) {
       pressedLookup = null; stopDwell(); syncLauncherMenuLabel();
       launcherMenu.hidden = false; articleDock.hidden = false;
+      if (!launcherAnimations.length || immediate) layoutLauncherOrbit();
     }
     if (immediate || reducedMotion.matches || typeof launcherMenu.animate !== 'function') {
       for (const animation of launcherAnimations) animation.cancel();
@@ -2753,14 +2780,15 @@
         const started = document.timeline.currentTime;
         for (const [index, option] of [...launcherMenu.children].entries()) {
           const rect = option.getBoundingClientRect();
-          const travel = core.top + core.height / 2 - (rect.top + rect.height / 2);
+          const travelX = core.left + core.width / 2 - (rect.left + rect.width / 2);
+          const travelY = core.top + core.height / 2 - (rect.top + rect.height / 2);
           const frames = springSamples.map(({ offset }) => {
             // Higher damping limits overshoot without clipping a spring curve.
             // Every surface starts on this clock and reaches rest at 456 ms.
             const damping = .8; const frequency = 10.8; const damped = .6;
             const p = offset === 1 ? 1 : 1 - Math.exp(-damping * frequency * offset) *
               (Math.cos(frequency * damped * offset) + damping / damped * Math.sin(frequency * damped * offset));
-            return { offset, opacity: Math.min(1, offset / .28), transform: `translateY(${travel * (1 - p)}px) scale(${.82 + .18 * p}, ${.62 + .38 * p})` };
+            return { offset, opacity: Math.min(1, offset / .28), transform: `translate(${travelX * (1 - p)}px, ${travelY * (1 - p)}px) scale(${.62 + .38 * p})` };
           });
           const animation = option.animate(frames, { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
           animation.id = 'xenglish-launcher-split'; animation.startTime = started;
@@ -2857,12 +2885,12 @@
     if (event.key === 'Escape' && launcherMenuOpen) {
       event.preventDefault(); event.stopPropagation(); setLauncherMenu(false, { focus: true }); return;
     }
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault(); event.stopPropagation();
       if (!launcherMenuOpen) { setLauncherMenu(true, { focus: true }); return; }
       const items = [...launcherMenu.children].filter(node => !node.disabled);
       const index = items.indexOf(shadow.activeElement);
-      items[(index + (event.key === 'ArrowUp' ? 1 : items.length - 1)) % items.length]?.focus({ preventScroll: true });
+      items[(index + (['ArrowUp', 'ArrowLeft'].includes(event.key) ? 1 : items.length - 1)) % items.length]?.focus({ preventScroll: true });
     }
   });
   document.addEventListener('click', event => {
@@ -2885,6 +2913,9 @@
     cancelLauncherPress(); if (launcherMenuOpen) setLauncherMenu(false);
   }, { passive: true, capture: true });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { cancelLauncherPress(); setLauncherMenu(false, { immediate: true }); } });
+  const retireLauncherLayout = () => { cancelLauncherPress(); if (launcherMenuOpen) setLauncherMenu(false, { immediate: true }); };
+  window.addEventListener('resize', retireLauncherLayout, { passive: true });
+  window.visualViewport?.addEventListener('resize', retireLauncherLayout, { passive: true });
   const overlay = el('div', 'overlay');
   overlay.hidden = true;
   const sheet = el('section', 'sheet');

@@ -166,6 +166,14 @@ requiring a backend or build step just to install it.
 
 ## Validation and delivery
 
+From 0.29.0, the four launcher options are 48 px icon-only circles orbiting the
+54 px Aa control. Keep names in ARIA/title and visually hidden labels; do not
+restore wide visible pills. The default quarter arc adapts to known viewport
+edges on opening, with full-sized compact targets when space is shallow.
+Animate only X/Y transform and opacity on the reversible shared clock; retire
+the open layout on resize. Keep the transparent gaps noninteractive, preserve
+hold-release suppression and expose no additional AI/network activity.
+
 From 0.28.1, capture viewport/root/body offsets before the first modal scroll
 lock, retain that snapshot through nested modal views and restore on leaving
 modal mode. Keep original overflow axes/priorities. A body/full-URL change,
