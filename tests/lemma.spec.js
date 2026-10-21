@@ -28,6 +28,26 @@ test('dictionary redirects support the saved headword without borrowing its IPA 
   expect(value.pronunciation).toBeNull();
 });
 
+test('doubled consonant redirects preserve lemma evidence without borrowing headword IPA', async ({ page }) => {
+  for (const [surface, base, part] of [['quipped', 'quip', 'verb'], ['quizzes', 'quiz', 'noun']]) {
+    const html = dictionary(entry(base, part, ['a dictionary definition']));
+    const value = await page.evaluate(({ surface, html }) => ({
+      evidence: lemmaTest.cambridgeLemmaEvidence(surface, html),
+      pronunciation: lemmaTest.cambridgePronunciationVariants(surface, html),
+    }), { surface, html });
+    expect(value.evidence).toEqual([{ lemma: base, partOfSpeech: part }]);
+    expect(value.pronunciation).toBeNull();
+  }
+});
+
+test('explicit past-of evidence recognizes quipped under its surface headword', async ({ page }) => {
+  const html = dictionary(
+    entry('quipped', 'verb', ['<span class="lab">past simple and past participle of</span> <a>quip</a>']),
+  );
+  const evidence = await page.evaluate(html => lemmaTest.cambridgeLemmaEvidence('quipped', html), html);
+  expect(evidence).toEqual([{ lemma: 'quip', partOfSpeech: 'verb' }]);
+});
+
 test('explicit irregular relationship and lexical adjective remain separate', async ({ page }) => {
   const html = dictionary(
     entry('written', 'verb', ['<span class="lab">past participle of</span> <a>write</a>']),

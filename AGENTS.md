@@ -23,6 +23,18 @@ independent and Chinese disclosures scoped to their own content. Preserve more-p
 and example visibility on settings/sentence returns without new requests. Retain
 the header, document-plane anchor and 0.29.0 radial launcher.
 
+## Saved headwords from 0.30.1
+
+Use the shared forward-inflection validation for `qu` consonant counting,
+`quiz / quizzes` doubled z in plurals/third-person forms, and British doubled l.
+Main-card and gloss saves must confirm durable storage before optional dictionary
+recovery of missing or surface-equal lemmas. Reuse already checked cached evidence
+in save snapshots; bounded unique dictionary recovery remains available with IPA
+disabled and never adds AI calls. Old surface-equal lemmas remain eligible for the
+explicit library enrichment in its lower disclosure. Browsing, search and import
+must not start enrichment. Preserve ambiguous forms, lexical adjectives, phrases,
+original term/context/offset/identity, notes/mastery and independently checked IPA.
+
 ## Preserve product behavior
 
 - Keep original page text intact. Use Range offsets and native highlights; do not
