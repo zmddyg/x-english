@@ -93,6 +93,7 @@ test('a word card reads its sentence in the same shell and restores ready meanin
   await pick(page, 'researchers').tap();
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
   await dialog(page).evaluate(node => { window.__sentenceShell = node; });
+  await action(page, '更多学习操作').tap();
   await action(page, '读原句').tap();
   await expect(dialog(page).getByRole('heading', { name: '句子主干', exact: true })).toBeVisible();
   await expect(dialog(page).locator('.sentence-main')).toHaveCount(2);

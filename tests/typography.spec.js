@@ -101,11 +101,11 @@ test('direct settings and phrase actions preserve context without a menu or new 
   expect(await requestCount(page)).toBe(1);
 });
 
-test('recommended words expose a single reversible reason and manual lookup still has none', async ({ page }) => {
+test('recommended words expose a reason through more learning actions and manual lookup still has none', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await mount(page);
   await analyzeTweet(page); await termButton(page).tap();
   const reason = dialog(page).getByText(SELECTION.items[0].reason, { exact: true });
-  const toggle = dialog(page).getByText('为什么标记', { exact: true });
+  const toggle = dialog(page).getByRole('button', { name: '更多学习操作', exact: true });
   await expect(reason).toBeHidden(); await toggle.tap(); await expect(reason).toBeVisible();
   await toggle.tap(); await expect(reason).toBeHidden();
   expect(await requestCount(page)).toBe(2);

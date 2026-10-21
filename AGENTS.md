@@ -12,6 +12,17 @@ requiring a backend or build step just to install it.
 - The playground loads the real script. Its toolbar and GM mock never ship in
   the installed userscript. Do not use real API keys there.
 
+## Word-card layout from 0.30.0
+
+Keep the primary toolbar to the translation icon, example action, phrase picking
+and an ellipsis named `更多学习操作`. After generation, the example action toggles
+`收起例句` / `查看例句` locally; do not regenerate on disclosure. Expand secondary
+learning actions inline beneath the toolbar: `读原句`, plain recommendation reason
+and inline `标记偏好` choices. Avoid stacked default action rows. Keep `词典义`
+independent and Chinese disclosures scoped to their own content. Preserve more-panel
+and example visibility on settings/sentence returns without new requests. Retain
+the header, document-plane anchor and 0.29.0 radial launcher.
+
 ## Preserve product behavior
 
 - Keep original page text intact. Use Range offsets and native highlights; do not

@@ -26,6 +26,8 @@ test('returning from a sentence and settings preserves the word-card reading pos
   await action(page, '换个语境').tap();
   await expect(dialog(page).locator('.example-text')).toHaveText(example);
   await settle(page);
+  await action(page, '更多学习操作').tap();
+  await settle(page);
   await action(page, '读原句').scrollIntoViewIfNeeded();
   const beforeSentence = await position(page);
   const documentPosition = await page.evaluate(() => scrollY);
@@ -34,6 +36,8 @@ test('returning from a sentence and settings preserves the word-card reading pos
   await expect(dialog(page).locator('.sentence-unknown')).toBeVisible();
   await action(page, '返回词义').tap();
   await expect(dialog(page).locator('.example-text')).toHaveText(example);
+  await expect(action(page, '更多学习操作')).toHaveAttribute('aria-expanded', 'true');
+  await expect(action(page, '查看中文')).toHaveAttribute('aria-expanded', 'false');
   await settle(page);
   await expect.poll(async () => Math.abs(await position(page) - beforeSentence)).toBeLessThan(2);
   expect(await page.evaluate(() => scrollY)).toBe(documentPosition);

@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.29.0
+// @version      0.30.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.29.0';
+  const VERSION = '0.30.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -2304,7 +2304,7 @@
     .word-mode .button:active { background: var(--action-well); }
     .word-mode .button:focus-visible, .word-mode summary:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
     .word-mode .gloss { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.55; }
-    .word-mode .sentence-entry-action { min-height: 44px; margin-top: 2px; padding: 6px 0; border: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--accent); }
+    .word-mode .sentence-entry-action { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 8px 0; text-align: left; }
     .sentence-tools { margin: 0 0 8px; gap: 4px; }
     .word-mode .sentence-tools > .button { flex: 1; min-height: 44px; padding: 6px 8px; border: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--accent); }
     .sentence-skeleton { margin: 6px 0 14px; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -2313,9 +2313,18 @@
     .sentence-relation { margin: 3px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
     .word-mode .actions { gap: 20px; align-items: center; }
     /* Contents share the outer glass; only interactive states get a tint. */
-    .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 8px; padding: 2px; border: 1px solid transparent; border-radius: 13px; background: transparent; }
-    .word-mode .word-tools > .button { flex: 1 1 auto; min-width: 44px; padding: 8px 6px; border-radius: 10px; white-space: nowrap; }
+    .word-mode .word-tools { flex-wrap: nowrap; justify-content: space-between; gap: 2px; margin: 4px 0 0; padding: 0; border: 0; border-radius: 13px; background: transparent; }
+    .word-mode .word-tools > .button { flex: 1 1 0; min-width: 44px; padding: 8px 4px; border-radius: 10px; white-space: nowrap; }
     .word-mode .word-tools > .button[aria-expanded="true"] { background: var(--action-well); }
+    .word-mode .word-tools > .word-more { display: grid; place-items: center; flex: 0 0 44px; width: 44px; padding: 0; color: var(--muted); }
+    .word-more svg, .sentence-entry-action svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+    .word-mode .word-options { padding-top: 5px; }
+    .word-option-section { padding-block: 12px 4px; border-top: 1px solid var(--separator); }
+    .word-mode .word-option-label { margin: 0 0 5px; color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1.5; }
+    .word-mode .word-options .word-feedback .actions { gap: 4px; margin: 0; }
+    .word-mode .word-options .word-feedback .button { flex: 1; padding-inline: 4px; border-radius: 10px; }
+    .word-mode .word-options .feedback-status:empty { display: none; }
+    .word-mode .word-options .feedback-status:not(:empty) { margin-top: 6px; }
     .sheet .button.translation-toggle { display: inline-flex; justify-content: center; align-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; gap: 3px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--muted); vertical-align: middle; }
     .sheet .translation-toggle[aria-expanded="true"] { background: var(--action-well); color: var(--accent); }
     .translation-symbol { display: block; width: 19px; height: 19px; }
@@ -2324,7 +2333,6 @@
     .word-mode .status { padding: 4px 0 12px; font-size: 14px; }
     .word-mode .error { font-size: 14px; margin: 4px 0 8px; }
     .word-mode details { margin-top: 0; padding-top: 0; border: 0; }
-    .word-mode .word-reason { border-top: 1px solid var(--separator); margin-top: 6px; }
     .word-mode summary { min-height: 44px; padding: 8px 0; gap: 7px; font-size: 13px; color: var(--muted); }
     .word-mode summary::before { width: 10px; height: 10px; flex-basis: 10px; }
     .word-mode .hint { margin: 0 0 8px; font-size: 12px; line-height: 1.6; }
@@ -3781,14 +3789,13 @@
     // Feedback belongs to the meaning actually shown, never that earlier guess.
     const sense = result.sense;
     if (result.certainty !== 'clear' || !feedbackKey(item.term, sense)) return null;
-    const details = el('details', 'word-feedback');
-    details.append(el('summary', '', '标记偏好'));
+    const details = el('section', 'word-feedback word-option-section');
+    details.append(el('h3', 'word-option-label', '标记偏好'));
     const content = el('div'); details.append(content);
     const current = () => isOpen && currentView === 'word' && revision === turn && details.isConnected;
     function render(message = '', error = false) {
       if (!current()) return;
       content.replaceChildren();
-      content.append(el('p', 'hint', '只反馈这个词义。仍可手动查词，不影响它的其他用法。'));
       const actions = el('div', 'actions');
       const existing = feedbackFind(item.term, sense);
       for (const [value, label] of [['known', '这个用法我会'], ['interesting', '值得留意']]) {
@@ -3809,7 +3816,7 @@
       const note = el('p', 'hint feedback-status', message || (!feedbackEnabled() ? '当前未应用个人反馈，可在设置中查看。' : ''));
       note.setAttribute('role', error ? 'alert' : 'status');
       if (error) note.classList.add('error');
-      content.append(actions, note);
+      content.append(actions, el('p', 'hint', '只影响这个用法的自动推荐。'), note);
       positionWordPopup();
     }
     void feedbackReady.then(() => render());
@@ -4636,7 +4643,9 @@
     if (currentView === 'word' && wordReadingContext) {
       return { view: ['sentence', 'saved-encounter'].includes(wordReadingContext.type) ? wordReadingContext.type : 'word', page, ...wordReadingContext,
         wordBodyScrollTop: body.scrollTop,
-        chineseExpanded: body.querySelector('.word-tools [aria-expanded="true"]') !== null,
+        chineseExpanded: body.querySelector('.word-tools .translation-toggle[aria-expanded="true"]') !== null,
+        wordOptionsExpanded: body.querySelector('.word-more[aria-expanded="true"]') !== null,
+        exampleExpanded: body.querySelector('.word-example-action[aria-expanded="true"]') !== null,
         dictionaryExpanded: body.querySelector('.dictionary-reference[data-expanded="true"], .dictionary-reference[open]:not([data-expanded="false"])') !== null,
         encounterChineseExpanded: body.querySelector('.saved-encounter-answer [aria-expanded="true"]') !== null,
         exampleChineseExpanded: body.querySelector('.example [aria-expanded="true"]') !== null,
@@ -6944,21 +6953,33 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       setDisclosure(entry, true);
       reveal(definition, 'content');
       const exampleHost = el('div');
-      function displayExample(next) {
+      exampleHost.id = `xenglish-example-${turn}`;
+      exampleHost.hidden = true;
+      function displayExample(next, expanded = true) {
         const card = el('div', 'example');
         const sentence = glossHelp.text(next.example, 'example-text', 'example');
         const chinese = foldedChinese(next.chinese, '查看例句中文', '收起例句中文');
         card.append(el('p', 'source-label', 'ANOTHER CONTEXT'), sentence, chinese);
         const resultHeight = exampleHost.offsetHeight;
         exampleHost.replaceChildren(card);
-        exampleButton.hidden = true;
-        setDisclosure(exampleHost, true, { fromHeight: resultHeight });
+        exampleButton.disabled = false;
+        exampleButton.textContent = expanded ? '收起例句' : '查看例句';
+        exampleButton.setAttribute('aria-expanded', String(expanded));
+        setDisclosure(exampleHost, expanded, { fromHeight: resultHeight });
         if (resume?.exampleChineseExpanded) chinese.firstElementChild.click();
-        reveal(card);
+        if (expanded) reveal(card, 'content');
       }
       const exampleButton = button('换个语境', async () => {
         if (result.certainty !== 'clear') return;
+        if (currentExample) {
+          const expanded = exampleButton.getAttribute('aria-expanded') !== 'true';
+          exampleButton.textContent = expanded ? '收起例句' : '查看例句';
+          exampleButton.setAttribute('aria-expanded', String(expanded));
+          setDisclosure(exampleHost, expanded);
+          return;
+        }
         exampleButton.disabled = true;
+        exampleButton.setAttribute('aria-expanded', 'true');
         setBusy(exampleButton, true);
         const pendingExample = el('p', 'status', '找一个相同用法的新例句…');
         pendingExample.setAttribute('role', 'status');
@@ -6996,26 +7017,60 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           setBusy(exampleButton, false);
           if (isOpen && turn === revision) positionWordPopup();
         }
-      }, 'button quiet');
+      }, 'button quiet word-example-action');
+      exampleButton.setAttribute('aria-controls', exampleHost.id);
+      exampleButton.setAttribute('aria-expanded', 'false');
       const actions = el('div', 'actions word-tools');
+      actions.setAttribute('role', 'group');
+      actions.setAttribute('aria-label', '词义操作');
       actions.append(chineseToggle);
       if (result.certainty === 'clear') actions.append(exampleButton);
       if (tweet.node) actions.append(button('选词组', () => renderInlinePicker(tweet, 'range', item), 'button quiet'));
-      body.append(actions);
-      if (tweet.node) body.append(button('读原句', () => {
-        const origin = captureSettingsOrigin();
-        void showSentence(tweet, item, point, null, origin);
-      }, 'button quiet sentence-entry-action'));
+      const options = el('div', 'word-options');
+      options.id = `xenglish-word-options-${turn}`;
+      options.hidden = true;
+      options.setAttribute('role', 'region');
+      options.setAttribute('aria-label', '更多学习操作');
+      const more = button('', () => {
+        const expanded = more.getAttribute('aria-expanded') !== 'true';
+        more.setAttribute('aria-expanded', String(expanded));
+        setDisclosure(options, expanded);
+      }, 'button quiet word-more');
+      more.setAttribute('aria-label', '更多学习操作');
+      more.title = '更多学习操作';
+      more.setAttribute('aria-expanded', 'false');
+      more.setAttribute('aria-controls', options.id);
+      more.append(launcherIcon('M4 12h.01M12 12h.01M20 12h.01'));
+      options.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation(); event.preventDefault();
+        more.setAttribute('aria-expanded', 'false');
+        setDisclosure(options, false);
+        more.focus({ preventScroll: true });
+      });
+      if (tweet.node) {
+        const sentence = button('读原句', () => {
+          const origin = captureSettingsOrigin();
+          void showSentence(tweet, item, point, null, origin);
+        }, 'button quiet sentence-entry-action');
+        sentence.prepend(launcherIcon('M4 5h16M4 10h16M4 15h10M4 20h7'));
+        options.append(sentence);
+      }
       if (item.reason && result.certainty === 'clear') {
-        const why = el('details', 'word-reason');
-        why.append(el('summary', '', '为什么标记'), el('p', 'hint', item.reason));
-        body.append(why);
+        const why = el('section', 'word-reason word-option-section');
+        why.append(el('h3', 'word-option-label', '为什么标记'), el('p', 'hint', item.reason));
+        options.append(why);
       }
       const personalFeedback = wordFeedbackControl(item, result, turn);
-      if (personalFeedback) body.append(personalFeedback);
-      body.append(exampleHost, glossHelp.host);
+      if (personalFeedback) options.append(personalFeedback);
+      if (options.childElementCount) actions.append(more);
+      body.append(actions, options, exampleHost, glossHelp.host);
       if (resume?.chineseExpanded) chineseToggle.click();
-      if (currentExample) displayExample(currentExample);
+      if (resume?.wordOptionsExpanded) {
+        more.setAttribute('aria-expanded', 'true');
+        setDisclosure(options, true);
+      }
+      if (currentExample) displayExample(currentExample, resume?.exampleExpanded !== false);
       reveal(actions, 'content');
     } catch (error) {
       if (isOpen && turn === revision) { pending.remove(); uiError(error, () => { void showWord(tweet, item); }); }

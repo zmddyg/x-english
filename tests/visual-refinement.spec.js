@@ -103,10 +103,10 @@ for (const certainty of ['clear', 'tentative']) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mount(page, { responses: { define: { ...DEFINITION, certainty } } });
     await openDefinition(page);
-    await assertActionTargets(page, certainty === 'clear' ? 3 : 2);
+    await assertActionTargets(page, certainty === 'clear' ? 4 : 3);
     await tapInCard(page, '查看中文');
     await expect(dialog(page).locator('.gloss-meaning')).toHaveText(DEFINITION.chinese);
-    await assertActionTargets(page, certainty === 'clear' ? 3 : 2);
+    await assertActionTargets(page, certainty === 'clear' ? 4 : 3);
     await tapInCard(page, '收起中文');
     await expect(dialog(page).getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
     await expect(dialog(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
@@ -114,7 +114,7 @@ for (const certainty of ['clear', 'tentative']) {
     if (certainty === 'clear') {
       await tapInCard(page, '换个语境');
       await expect(dialog(page).locator('.example-text')).toHaveText(EXAMPLE.example);
-      await assertActionTargets(page, 2);
+      await assertActionTargets(page, 4);
       expect(await requestCount(page)).toBe(2);
     } else {
       await expect(dialog(page).getByRole('button', { name: '换个语境', exact: true })).toHaveCount(0);

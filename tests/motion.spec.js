@@ -424,7 +424,7 @@ test('pressing a disclosure holds its arrow row still and touch expansion rotate
   expect(await requestCount(page)).toBe(0);
 });
 
-test('usage and direct recommendation reason expose reversible expansion without extra requests', async ({ page }) => {
+test('usage and more learning actions expose reversible expansion without extra requests', async ({ page }) => {
   // Multiple real touch flows and frame samples share this test budget. Keep
   // each assertion's timeout unchanged; loaded CI runners can exceed 20s total.
   test.setTimeout(40_000);
@@ -449,7 +449,7 @@ test('usage and direct recommendation reason expose reversible expansion without
   await settleMotion(page);
   expanded = (await motionsOfKind(page, 'expand')).length;
   collapsed = (await motionsOfKind(page, 'collapse')).length;
-  const more = dialog(page).getByText('为什么标记', { exact: true });
+  const more = dialog(page).getByRole('button', { name: '更多学习操作', exact: true });
   await more.tap();
   await expect(dialog(page).locator('.word-reason .hint')).toBeVisible();
   expect((await motionsOfKind(page, 'expand')).length).toBeGreaterThan(expanded);

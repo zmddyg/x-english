@@ -8,7 +8,7 @@ test('explicit feedback hides only the known recommendation, keeps manual lookup
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page, { responses: { select: { items: SELECTION.items.map((item, index) => index ? item : { ...item, sense: DEFINITION.sense }) } } }); await analyzeTweet(page);
   await termButton(page).tap();
-  await feedback(page).locator('summary').click();
+  await action(page, '更多学习操作').click();
   const before = await requestCount(page);
   await feedback(page).getByRole('button', { name: '这个用法我会', exact: true }).click();
   await expect(feedback(page).getByRole('button', { name: '这个用法我会', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -40,7 +40,7 @@ test('explicit feedback hides only the known recommendation, keeps manual lookup
 test('a failed feedback write keeps the old preference and does not report a successful save', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page); await analyzeTweet(page); await termButton(page).tap();
-  await feedback(page).locator('summary').click();
+  await action(page, '更多学习操作').click();
   await page.evaluate(() => {
     const write = GM.setValue.bind(GM);
     GM.setValue = (name, value) => name === 'xenglish.feedback.v1' ? Promise.reject(new Error('fixture write failed')) : write(name, value);
@@ -56,7 +56,7 @@ test('a failed feedback write keeps the old preference and does not report a suc
 test('feedback uses the displayed sense after correcting a selection hint and can be backed up independently', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page); await analyzeTweet(page); await termButton(page).tap();
-  await feedback(page).locator('summary').click();
+  await action(page, '更多学习操作').click();
   await feedback(page).getByRole('button', { name: '这个用法我会', exact: true }).click();
   await expect(feedback(page).getByRole('button', { name: '这个用法我会', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const saved = await page.evaluate(() => window.__gm.store()['xenglish.feedback.v1']);

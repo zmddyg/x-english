@@ -45,7 +45,7 @@ test('a marking reason is available without filling the initial English word car
   await termButton(page).click();
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toHaveCount(1);
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toBeHidden();
-  await dialog(page).getByText('为什么标记', { exact: true }).click();
+  await dialog(page).getByRole('button', { name: '更多学习操作', exact: true }).click();
   await expect(dialog(page).getByText(SELECTION.items[0].reason, { exact: false })).toBeVisible();
   expect((await requests(page)).map(request => request.input.task)).toEqual(['select', 'define']);
 });
