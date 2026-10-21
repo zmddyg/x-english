@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.30.0
+// @version      0.30.1
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.30.0';
+  const VERSION = '0.30.1';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -689,6 +689,8 @@
       !Number.isSafeInteger(value.expiresAt) || value.expiresAt <= now || value.expiresAt <= value.checkedAt ||
       !['found', 'missing', 'temporary'].includes(value.status) ||
       (value.provider !== undefined && !['cambridge', 'dictionaryapi'].includes(value.provider)) ||
+      (value.lemmaRevision !== undefined && value.lemmaRevision !== 1) ||
+      (value.lemmaRetryAt !== undefined && (!Number.isSafeInteger(value.lemmaRetryAt) || value.lemmaRetryAt < 0 || value.lemmaRetryAt > now + PRONUNCIATION_FAILURE_TTL + 300000)) ||
       !Array.isArray(value.variants) || value.variants.length > 64) return null;
     const ttl = value.status === 'found' ? PRONUNCIATION_TTL : value.status === 'missing' ? PRONUNCIATION_MISSING_TTL : PRONUNCIATION_FAILURE_TTL;
     if (value.expiresAt - value.checkedAt > ttl || (value.status === 'found') !== (value.variants.length > 0)) return null;
@@ -709,7 +711,9 @@
       }
     }
     return { word: value.word, checkedAt: value.checkedAt, expiresAt: value.expiresAt, status: value.status,
-      provider: value.provider || 'dictionaryapi', variants, ...(lemmas.length ? { lemmas } : {}) };
+      provider: value.provider || 'dictionaryapi', variants, ...(lemmas.length ? { lemmas } : {}),
+      ...(value.lemmaRevision === 1 ? { lemmaRevision: 1 } : {}),
+      ...(value.lemmaRetryAt !== undefined ? { lemmaRetryAt: value.lemmaRetryAt } : {}) };
   }
 
   function pronunciationStorage(operation) {
@@ -780,11 +784,11 @@
 
   function requestPronunciationProvider(word, provider) {
     return new Promise(resolve => {
-      let settled = false, handle = null;
+      let settled = false, handle = null, lemmaChecked = false;
       const finish = (status, variants = [], lemmas = []) => {
         if (settled) return;
         settled = true; clearTimeout(timer);
-        resolve({ status, variants, provider, ...(lemmas.length ? { lemmas } : {}) });
+        resolve({ status, variants, provider, ...(lemmas.length ? { lemmas } : {}), ...(lemmaChecked ? { lemmaRevision: 1 } : {}) });
       };
       const timer = setTimeout(() => {
         finish('temporary');
@@ -809,7 +813,10 @@
         }
         try {
           variants = provider === 'cambridge' ? cambridgePronunciationVariants(word, response.responseText) : pronunciationVariants(word, JSON.parse(response.responseText));
-          if (provider === 'cambridge') lemmas = cambridgeLemmaEvidence(word, response.responseText);
+          if (provider === 'cambridge') {
+            lemmas = cambridgeLemmaEvidence(word, response.responseText);
+            lemmaChecked = variants !== null || lemmas.length > 0;
+          }
         } catch (_) { finish('temporary'); return; }
         if (variants === null) finish('temporary', [], lemmas);
         else finish(variants.length ? 'found' : 'missing', variants, lemmas);
@@ -824,16 +831,18 @@
     });
   }
 
-  async function requestDictionaryPronunciation(word) {
+  async function requestDictionaryPronunciation(word, { preserveReading = false } = {}) {
+    const previous = pronunciationCache.get(word);
     let result = await requestPronunciationProvider(word, 'cambridge');
     const needsLexicalFallback = dictionaryWanted.has(word) && !cachedDictionaryReference(word);
-    if (result.status !== 'found' || needsLexicalFallback) {
+    if ((result.status !== 'found' && !(preserveReading && result.lemmaRevision === 1)) || needsLexicalFallback) {
       // Issued responses may populate caches, but a retired consumer must not
       // start the next provider. A still-live shared IPA lookup keeps the chain.
       if (!dictionaryHasConsumer(word)) {
         if (result.status !== 'found') return null;
       } else {
         const lemmas = result.lemmas;
+        const lemmaRevision = result.lemmaRevision;
         const fallback = await requestPronunciationProvider(word, 'dictionaryapi');
         // A lexical fallback must not replace Cambridge's verified reading.
         if (result.status !== 'found') {
@@ -842,12 +851,17 @@
             variants: [], provider: 'dictionaryapi',
           };
           if (lemmas?.length) result = { ...result, lemmas };
+          if (lemmaRevision === 1) result.lemmaRevision = 1;
         }
       }
     }
     const checkedAt = Date.now();
     const ttl = result.status === 'found' ? PRONUNCIATION_TTL : result.status === 'missing' ? PRONUNCIATION_MISSING_TTL : PRONUNCIATION_FAILURE_TTL;
-    const entry = { word, checkedAt, expiresAt: checkedAt + ttl, ...result };
+    const entry = preserveReading && previous?.status === 'found' && previous.expiresAt > checkedAt
+      ? { ...previous, ...(result.lemmaRevision === 1
+        ? { lemmaRevision: 1, lemmas: result.lemmas || [], lemmaRetryAt: 0 }
+        : { lemmaRetryAt: checkedAt + PRONUNCIATION_FAILURE_TTL }) }
+      : { word, checkedAt, expiresAt: checkedAt + ttl, ...result };
     pronunciationCache.set(word, entry); void savePronunciationCache();
     if (dictionaryWanted.has(word) && !cachedDictionaryReference(word)) {
       dictionaryCache.set(word, { word, provider: result.provider, checkedAt, expiresAt: checkedAt + PRONUNCIATION_FAILURE_TTL,
@@ -857,7 +871,7 @@
     return entry;
   }
 
-  async function lookupPronunciation(term, partOfSpeech = '', { valid = () => true } = {}) {
+  async function lookupPronunciation(term, partOfSpeech = '', { valid = () => true, forLemma = false } = {}) {
     const word = pronunciationWord(term);
     if (!word || !valid()) return null;
     const checked = dictionaryPronunciation(word, partOfSpeech);
@@ -865,11 +879,12 @@
     await pronunciationReady;
     if (!valid()) return null;
     const cached = pronunciationCache.get(word);
-    if (cached && cached.expiresAt > Date.now()) return dictionaryPronunciation(word, partOfSpeech);
+    const refreshLemma = forLemma && savedLemmaNeedsRefresh(cached, partOfSpeech);
+    if (cached && cached.expiresAt > Date.now() && !refreshLemma) return dictionaryPronunciation(word, partOfSpeech);
     const release = dictionaryConsumer(word, valid);
     let pending = pronunciationPending.get(word);
     if (!pending) {
-      pending = requestDictionaryPronunciation(word).finally(() => pronunciationPending.delete(word));
+      pending = requestDictionaryPronunciation(word, { preserveReading: refreshLemma }).finally(() => pronunciationPending.delete(word));
       pronunciationPending.set(word, pending);
     }
     try {
@@ -881,16 +896,18 @@
   async function lookupSavedLemma(term, partOfSpeech = '', { valid = () => true } = {}) {
     const word = pronunciationWord(term);
     if (!word || !['noun', 'verb', 'adjective', 'adverb'].includes(partOfSpeech) || !valid()) return '';
-    await lookupPronunciation(word, partOfSpeech, { valid });
+    await lookupPronunciation(word, partOfSpeech, { valid, forLemma: savedLemmaCandidates(word, partOfSpeech).length > 0 });
     if (!valid()) return '';
     const current = pronunciationCache.get(word);
     const direct = [...new Set((current?.lemmas || []).filter(item => item.partOfSpeech === partOfSpeech).map(item => item.lemma))];
     if (direct.length) return direct.length === 1 ? direct[0] : '';
+    if (!current || current.status === 'temporary' || (current.lemmaRetryAt > Date.now() && current.lemmaRevision !== 1)) return '';
     // Lexical forms such as "running" (noun) must not be replaced by a verb.
     const exactPart = current?.status === 'found' && current.variants.some(variant => variant.partsOfSpeech.includes(partOfSpeech));
     const candidates = savedLemmaCandidates(word, partOfSpeech);
     if (!candidates.length) return exactPart ? word : '';
     const found = new Set();
+    let complete = true;
     for (const candidate of candidates) {
       if (!valid()) return '';
       await lookupPronunciation(candidate, partOfSpeech, { valid });
@@ -899,11 +916,12 @@
       const lexical = record?.lemmas?.some(item => item.lemma === candidate && item.partOfSpeech === partOfSpeech) ||
         (record?.status === 'found' && record.variants.some(variant => variant.partsOfSpeech.includes(partOfSpeech)));
       if (lexical) found.add(candidate);
+      else if (!record || record.status === 'temporary') complete = false;
     }
     // Existence alone cannot disambiguate axes (axe/axis), saw (see/saw), etc.
     // When the surface is itself a supported headword, preserve that alternative.
     if (exactPart) found.add(word);
-    return found.size === 1 ? [...found][0] : '';
+    return complete && found.size === 1 ? [...found][0] : '';
   }
 
   const PROFILES = {
@@ -1260,12 +1278,23 @@
   };
   const SAVED_INVARIANT_NOUNS = new Set(['news', 'series', 'species', 'means', 'headquarters', 'barracks', 'crossroads',
     'sheep', 'deer', 'aircraft', 'offspring', 'equipment', 'information']);
-  const SAVED_DOUBLE_ENDINGS = new Set(('admit begin commit compel confer control defer deter embed emit equip excel expel '
-    + 'forget incur infer occur omit permit prefer propel rebel refer regret repel submit transfer transmit upset format benefit squat').split(' '));
+  const SAVED_DOUBLE_ENDINGS = new Set(('acquit admit begin commit compel confer control defer deter embed emit equip excel expel '
+    + 'forget incur infer occur omit permit prefer propel rebel refer regret repel submit transfer transmit upset format squat').split(' '));
 
   function savedInflectionStem(word) {
-    return SAVED_DOUBLE_ENDINGS.has(word) || ((word.match(/[aeiouy]+/g) || []).length === 1 && /[b-df-hj-np-tv-z][aeiou][b-df-hj-np-tv-z]$/.test(word) && !/[wxy]$/.test(word))
+    // In qu + vowel, u belongs to the consonant onset. Count/check the spelling
+    // with that u removed, but double the original final consonant.
+    const spelling = word.replace(/qu(?=[aeiou])/g, 'q');
+    return SAVED_DOUBLE_ENDINGS.has(word) || ((spelling.match(/[aeiouy]+/g) || []).length === 1 && /[b-df-hj-np-tv-z][aeiou][b-df-hj-np-tv-z]$/.test(spelling) && !/[wxy]$/.test(word))
       ? word + word.slice(-1) : word;
+  }
+
+  function savedSForm(base) {
+    if (/[^aeiou]y$/.test(base)) return base.slice(0, -1) + 'ies';
+    // Single final z doubles in the same short-vowel family: quiz/quizzes,
+    // whiz/whizzes. Existing zz and other sibilants just take es.
+    if (/z$/.test(base) && !/zz$/.test(base)) return savedInflectionStem(base) + 'es';
+    return /(?:[sxz]|ch|sh)$/.test(base) ? base + 'es' : base + 's';
   }
 
   function savedLemma(candidate, surface, partOfSpeech = '') {
@@ -1275,22 +1304,28 @@
     if (partOfSpeech === 'noun') {
       if (SAVED_INVARIANT_NOUNS.has(word) || SAVED_INVARIANT_NOUNS.has(base)) return '';
       const irregular = Object.prototype.hasOwnProperty.call(SAVED_IRREGULAR_NOUNS, base) ? SAVED_IRREGULAR_NOUNS[base] : null;
-      const plural = /[^aeiou]y$/.test(base) ? base.slice(0, -1) + 'ies' : /(?:[sxz]|ch|sh)$/.test(base) ? base + 'es' : base + 's';
+      const plural = savedSForm(base);
       return (irregular ? irregular.includes(word) : word === plural || (/[^aeiou]o$/.test(base) && word === base + 'es')) ? base : '';
     }
     if (partOfSpeech === 'verb') {
       const irregular = Object.prototype.hasOwnProperty.call(SAVED_IRREGULAR_VERBS, base) ? SAVED_IRREGULAR_VERBS[base] : null;
       if (irregular?.includes(word)) return base;
-      const third = /[^aeiou]y$/.test(base) ? base.slice(0, -1) + 'ies' : /(?:[sxzo]|ch|sh)$/.test(base) ? base + 'es' : base + 's';
+      const third = /o$/.test(base) ? base + 'es' : savedSForm(base);
       if (!['be', 'have'].includes(base) && word === third) return base;
+      // Spelling alone cannot recover stress in every multisyllable verb.
+      // Also allow a plausible doubled CVC ending (remit/remitted, worshipped),
+      // still requiring a model proposal or unique dictionary evidence to use it.
+      const spelling = base.replace(/qu(?=[aeiou])/g, 'q');
+      const alternativeStem = savedInflectionStem(base) === base && /[b-df-hj-np-tv-z][aeiou][b-df-hj-np-tv-z]$/.test(spelling) && !/[cwxy]$/.test(base)
+        ? base + base.slice(-1) : '';
       let present = /ie$/.test(base) ? base.slice(0, -2) + 'ying' : /e$/.test(base) && !/(?:ee|ye|oe)$/.test(base) && base !== 'be'
         ? base.slice(0, -1) + 'ing' : /c$/.test(base) ? base + 'king' : savedInflectionStem(base) + 'ing';
-      if (word === present || (['age', 'singe', 'tinge'].includes(base) && word === base + 'ing') ||
-        (/[^aeiou]el$/.test(base) && word === base + 'ling')) return base;
+      if (word === present || (alternativeStem && word === alternativeStem + 'ing') || (['age', 'singe', 'tinge'].includes(base) && word === base + 'ing') ||
+        (/(?:[^aeiou][aeiou]|[aiou]e)l$/.test(base) && word === base + 'ling')) return base;
       if (irregular) return '';
       const past = /e$/.test(base) ? base + 'd' : /[^aeiou]y$/.test(base) ? base.slice(0, -1) + 'ied'
         : /c$/.test(base) ? base + 'ked' : savedInflectionStem(base) + 'ed';
-      return word === past || (/[^aeiou]el$/.test(base) && word === base + 'led') ? base : '';
+      return word === past || (alternativeStem && word === alternativeStem + 'ed') || (/(?:[^aeiou][aeiou]|[aiou]e)l$/.test(base) && word === base + 'led') ? base : '';
     }
     if (partOfSpeech === 'adjective' || partOfSpeech === 'adverb') {
       const irregular = { good: ['better', 'best'], well: ['better', 'best'], bad: ['worse', 'worst'], badly: ['worse', 'worst'],
@@ -1325,6 +1360,11 @@
     return [...candidates].filter(candidate => candidate.length >= 2).slice(0, 4);
   }
 
+  function savedLemmaNeedsRefresh(record, partOfSpeech) {
+    return record?.status === 'found' && record.expiresAt > Date.now() && !record.lemmas?.some(item => item.partOfSpeech === partOfSpeech) &&
+      record.lemmaRevision !== 1 && !(record.lemmaRetryAt > Date.now());
+  }
+
   function savedLemmaNeedsLookup(term, partOfSpeech = '') {
     const word = pronunciationWord(term), candidates = savedLemmaCandidates(term, partOfSpeech);
     if (!word || !candidates.length) return false;
@@ -1332,15 +1372,54 @@
     if (!current || current.expiresAt <= Date.now()) return true;
     const direct = [...new Set((current.lemmas || []).filter(item => item.partOfSpeech === partOfSpeech).map(item => item.lemma))];
     if (direct.length) return direct.length === 1 && direct[0] !== word;
+    if (savedLemmaNeedsRefresh(current, partOfSpeech)) return true;
+    if (current.status === 'temporary' || current.lemmaRetryAt > Date.now()) return false;
     const found = new Set();
     if (current.status === 'found' && current.variants.some(variant => variant.partsOfSpeech.includes(partOfSpeech))) found.add(word);
     for (const candidate of candidates) {
       const record = pronunciationCache.get(candidate);
       if (!record || record.expiresAt <= Date.now()) return true;
-      if (record.lemmas?.some(item => item.lemma === candidate && item.partOfSpeech === partOfSpeech) ||
-        (record.status === 'found' && record.variants.some(variant => variant.partsOfSpeech.includes(partOfSpeech)))) found.add(candidate);
+      const lexical = record.lemmas?.some(item => item.lemma === candidate && item.partOfSpeech === partOfSpeech) ||
+        (record.status === 'found' && record.variants.some(variant => variant.partsOfSpeech.includes(partOfSpeech)));
+      if (lexical) found.add(candidate);
+      else if (record.status === 'temporary') return false;
     }
     return found.size === 1 && !found.has(word);
+  }
+
+  function savedCachedLemma(term, partOfSpeech = '') {
+    const word = pronunciationWord(term);
+    if (!word || !['noun', 'verb', 'adjective', 'adverb'].includes(partOfSpeech)) return '';
+    const fresh = form => {
+      const record = pronunciationCache.get(form);
+      return record && record.expiresAt > Date.now() ? record : null;
+    };
+    const current = fresh(word);
+    if (!current) return '';
+    const direct = [...new Set((current.lemmas || []).filter(item => item.partOfSpeech === partOfSpeech).map(item => item.lemma))];
+    if (direct.length) return direct.length === 1 ? direct[0] : '';
+    if (current.status === 'temporary') return '';
+    const found = new Set();
+    if (current.status === 'found' && current.variants.some(item => item.partsOfSpeech.includes(partOfSpeech))) found.add(word);
+    for (const candidate of savedLemmaCandidates(word, partOfSpeech)) {
+      const record = fresh(candidate);
+      // A candidate spelling alone is never enough, and unchecked alternatives
+      // must not turn an ambiguous form into a seemingly unique headword.
+      if (!record) return '';
+      const lexical = record.lemmas?.some(item => item.lemma === candidate && item.partOfSpeech === partOfSpeech) ||
+        (record.status === 'found' && record.variants.some(item => item.partsOfSpeech.includes(partOfSpeech)));
+      if (lexical) found.add(candidate);
+      else if (record.status === 'temporary') return '';
+    }
+    return found.size === 1 ? [...found][0] : '';
+  }
+
+  function savedResultLemma(result, term) {
+    if (result.certainty === 'unknown') return '';
+    const part = result.partOfSpeech || '';
+    const proposed = savedLemma(result.lemma, term, part);
+    if (proposed && proposed !== pronunciationWord(term)) return proposed;
+    return savedCachedLemma(term, part) || proposed;
   }
 
   function savedDefinition(value, term, allowChineseOnly = false) {
@@ -1675,7 +1754,7 @@
     const site = url.site || platform.id;
     const sourceTitle = typeof source.title === 'string' ? source.title : typeof source.heading === 'string' ? source.heading : document.title;
     const unknown = result.certainty === 'unknown';
-    const lemma = unknown ? '' : savedLemma(result.lemma, item.term, result.partOfSpeech || '');
+    const lemma = savedResultLemma(result, item.term);
     return savedDraft({ term: item.term, context: source.text, start, end, ...(lemma ? { lemma } : {}),
       source: { url: url.url, site, title: typeof sourceTitle === 'string' ? sourceTitle.slice(0, 200) : '' },
       definition: { certainty: result.certainty, sense: unknown ? '' : result.sense || '',
@@ -1700,7 +1779,7 @@
     // The learning context is the exact clicked definition/example sentence.
     // Legacy Chinese-only hints remain savable without an invented English
     // definition or another inference request just to complete the record.
-    const lemma = unknown ? '' : savedLemma(result.lemma, term, result.partOfSpeech || '');
+    const lemma = savedResultLemma(result, term);
     return savedDraft({ term, context, start, end: start + term.length, ...(lemma ? { lemma } : {}),
       source: { url: cleanUrl.url, site: cleanUrl.site || platform.id,
         title: typeof sourceTitle === 'string' ? sourceTitle.slice(0, 200) : '', kind: origin, parentTerm },
@@ -1814,10 +1893,10 @@
   async function enrichSavedRecord(record, { alive = () => true } = {}) {
     if (!alive()) return record;
     let updated = record;
-    if (!record.lemma && record.definition.certainty !== 'unknown') {
+    if ((!record.lemma || record.lemma === pronunciationWord(record.term)) && record.definition.certainty !== 'unknown') {
       const lemma = await lookupSavedLemma(record.term, record.definition.partOfSpeech || '', { valid: alive });
       if (!alive()) return record;
-      if (lemma) {
+      if (lemma && lemma !== record.lemma) {
         updated = await savedUpdate(record.id, { lemma });
         if (!updated || !alive()) return updated;
       }
@@ -1828,12 +1907,19 @@
     return updated;
   }
 
-  function prepareSavedMetadata(record) {
-    // A deliberate save may prime the headword's independent dictionary data;
-    // displaying or scrolling the library never starts this network work.
-    if (record && config.showPhonetic && record.lemma && record.lemma !== record.term && record.definition.certainty !== 'unknown') {
-      void lookupPronunciation(record.lemma, record.definition.partOfSpeech || '').catch(() => {});
+  async function prepareSavedMetadata(record, { valid = () => true } = {}) {
+    if (!record || !valid() || record.definition.certainty === 'unknown') return record;
+    // Save durably first. Missing/surface-equal model proposals may then use
+    // the same bounded dictionary repair as old favorites, even with IPA off.
+    // This belongs only to an explicit save, never library browsing/import.
+    const unresolved = !record.lemma || record.lemma === pronunciationWord(record.term);
+    if (unresolved && savedLemmaNeedsLookup(record.term, record.definition.partOfSpeech || '')) {
+      return enrichSavedRecord(record, { alive: valid });
     }
+    if (config.showPhonetic && record.lemma && record.lemma !== record.term) {
+      await lookupPronunciation(record.lemma, record.definition.partOfSpeech || '', { valid });
+    }
+    return record;
   }
 
   const USAGE_STORAGE_KEY = 'xenglish.usage.v1';
@@ -3996,7 +4082,7 @@
     const missingPart = config.showPartOfSpeech && !part && !dictionaryPartOfSpeech(headword) &&
       (!dictionary || dictionary.expiresAt <= Date.now());
     return savedNeedsPronunciation(record) || missingPart ||
-      (!record.lemma && savedLemmaNeedsLookup(record.term, part));
+      ((!record.lemma || record.lemma === pronunciationWord(record.term)) && savedLemmaNeedsLookup(record.term, part));
   }
 
   async function showSavedLibrary(state = savedLibraryState) {
@@ -6292,7 +6378,12 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
                   exportedAt: new Date().toISOString(), entries: [removedBookmarks.get(identity)] }));
                 removedBookmarks.delete(identity);
               } else await savedSave(draft);
-              if (!previous) prepareSavedMetadata(savedFind(draft));
+              if (!previous) {
+                const stored = savedFind(draft);
+                void prepareSavedMetadata(stored, { valid: () => current(request) && savedFind(draft)?.id === stored?.id }).catch(() => {
+                  if (current(request) && savedFind(draft)?.id === stored?.id) showFeedback('已收藏；词形或读音暂未补全，可在收藏中重试。', true);
+                });
+              }
               if (!current(request)) return;
               syncBookmark();
               showFeedback(previous ? '已取消收藏。' : result.certainty === 'unknown' ? '已收藏词内语境，词义待确认。' : '已收藏这个词内用法。');
@@ -6766,7 +6857,10 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       entry.append(definition, translation.lastElementChild);
       const referenceSlot = el('div', 'dictionary-reference-slot');
       referenceSlot.hidden = true; entry.append(referenceSlot);
-      const dictionaryWord = pronunciationWord(item.term);
+      const surfaceDictionaryWord = pronunciationWord(item.term);
+      let dictionaryWord = savedLemma(resume?.dictionaryWord, item.term, result.partOfSpeech || '') ||
+        savedResultLemma(result, item.term) || surfaceDictionaryWord;
+      context.dictionaryWord = dictionaryWord;
       const referenceDetails = dictionaryWord ? el('details', 'hint dictionary-reference') : null;
       const referenceContent = el('div', 'dictionary-content');
       let displayedReference = null, referenceLoading = false;
@@ -6788,7 +6882,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       }
       function updateReference() {
         if (!referenceCurrent() || !referenceDetails) return;
-        const reference = cachedDictionaryReference(item.term);
+        const reference = cachedDictionaryReference(dictionaryWord);
         if (!reference || reference === displayedReference) return;
         displayedReference = reference;
         const origin = el('div', 'dictionary-origin');
@@ -6815,13 +6909,33 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         const retryButton = referenceContent.querySelector('.dictionary-retry');
         if (retryButton) retryButton.disabled = true;
         try {
-          await loadDictionaryCache();
+          await Promise.all([loadDictionaryCache(), pronunciationReady]);
           if (!referenceCurrent() || !referenceExpanded()) return;
-          updateReference();
-          if (displayedReference) return;
+          const localHeadword = savedResultLemma(result, item.term);
+          if (dictionaryWord === surfaceDictionaryWord && localHeadword && localHeadword !== dictionaryWord) {
+            dictionaryWord = localHeadword; context.dictionaryWord = dictionaryWord; displayedReference = null;
+          }
+          const needsHeadword = dictionaryWord === surfaceDictionaryWord && result.certainty !== 'unknown' &&
+            savedLemmaCandidates(item.term, result.partOfSpeech || '').length > 0 && !savedCachedLemma(item.term, result.partOfSpeech || '');
+          if (!needsHeadword) {
+            updateReference();
+            if (displayedReference) return;
+          }
           const loading = el('p', 'hint', '读取词典义…'); loading.setAttribute('role', 'status');
+          displayedReference = null;
           replaceReference(loading); setBusy(loading, true);
-          await lookupDictionaryReference(item.term, () => referenceCurrent() && referenceExpanded(), { retryEmpty });
+          if (needsHeadword) {
+            const headword = await lookupSavedLemma(item.term, result.partOfSpeech || '', {
+              valid: () => referenceCurrent() && referenceExpanded(),
+            });
+            if (!referenceCurrent() || !referenceExpanded()) return;
+            if (headword && headword !== dictionaryWord) {
+              dictionaryWord = headword; context.dictionaryWord = dictionaryWord; displayedReference = null;
+            }
+            updateReference();
+            if (displayedReference) return;
+          }
+          await lookupDictionaryReference(dictionaryWord, () => referenceCurrent() && referenceExpanded(), { retryEmpty });
           if (!referenceCurrent() || !referenceExpanded()) return;
           updateReference();
           if (!displayedReference) {
@@ -6935,7 +7049,9 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
           }
           const saved = savedFind(draft);
           bookmarkState(saved);
-          if (!previous) prepareSavedMetadata(saved);
+          if (!previous) void prepareSavedMetadata(saved, { valid: () => wordCurrent() && savedFind(draft)?.id === saved?.id }).catch(() => {
+            if (wordCurrent() && savedFind(draft)?.id === saved?.id) bookmarkFeedback('已收藏；词形或读音暂未补全，可在收藏中重试。', true);
+          });
           bookmarkFeedback(previous ? '已取消收藏。' : result.certainty === 'unknown' ? '已收藏原语境，词义待确认。' : '已收藏这个用法。');
         } catch (error) {
           bookmarkState(savedFind(draft));

@@ -12,11 +12,11 @@ function harness(records = {}, onLookup) {
   const requests = [], pronunciationCache = new Map(Object.entries(records));
   const sandbox = { pronunciationCache, async lookupPronunciation(word, part) {
     requests.push({ word, part });
-    if (records[word]) pronunciationCache.set(word, records[word]);
+    pronunciationCache.set(word, records[word] || { status: 'missing', variants: [], expiresAt: Date.now() + 60000 });
     if (onLookup) onLookup(word);
   } };
   vm.runInNewContext(`${wordSource}\n${lemmaSource}\n${lookupSource}
-    this.api = { savedLemma, savedLemmaCandidates, savedLemmaNeedsLookup, lookupSavedLemma };`, sandbox);
+    this.api = { savedLemma, savedLemmaCandidates, savedLemmaNeedsLookup, savedResultLemma, lookupSavedLemma };`, sandbox);
   return { ...sandbox.api, requests };
 }
 const api = harness();
@@ -27,8 +27,30 @@ test('regular plurals and verb inflections normalize only a related proposal', (
     ['goes', 'go', 'verb'], ['watches', 'watch', 'verb'], ['studied', 'study', 'verb'], ['running', 'run', 'verb'],
     ['making', 'make', 'verb'], ['lying', 'lie', 'verb'], ['panicking', 'panic', 'verb'], ['referred', 'refer', 'verb'],
     ['travelling', 'travel', 'verb'], ['visited', 'visit', 'verb'], ['opened', 'open', 'verb'], ['opening', 'open', 'verb'],
+    ['acquitted', 'acquit', 'verb'], ['acquitting', 'acquit', 'verb'], ['signalled', 'signal', 'verb'], ['fuelling', 'fuel', 'verb'],
     ['scrapped', 'scrap', 'verb'], ['happier', 'happy', 'adjective'],
   ]) assert.equal(api.savedLemma(base, surface, part), base, surface);
+});
+
+test('spelling families agree between inflection validation and candidate generation', () => {
+  for (const [base, forms] of [
+    ['quip', ['quipped', 'quipping']], ['quiz', ['quizzed', 'quizzing', 'quizzes']],
+    ['squat', ['squatted', 'squatting']], ['equip', ['equipped', 'equipping']],
+    ['plan', ['planned', 'planning']], ['hop', ['hopped', 'hopping']],
+    ['study', ['studied', 'studying']], ['acquire', ['acquired']], ['quiet', ['quieted']],
+    ['remit', ['remitted', 'remitting']], ['worship', ['worshipped', 'worshiped']], ['benefit', ['benefited', 'benefitted']],
+  ]) {
+    for (const surface of forms) {
+      assert.equal(api.savedLemma(base, surface, 'verb'), base, surface);
+      assert.ok(api.savedLemmaCandidates(surface, 'verb').includes(base), surface);
+    }
+  }
+  assert.equal(api.savedLemma('quiz', 'quizzes', 'noun'), 'quiz');
+  assert.ok(api.savedLemmaCandidates('quizzes', 'noun').includes('quiz'));
+  for (const [base, invalid] of [['acquire', 'acquirred'], ['quiet', 'quietted']]) {
+    assert.equal(api.savedLemma(base, invalid, 'verb'), '', invalid);
+    assert.ok(!api.savedLemmaCandidates(invalid, 'verb').includes(base), invalid);
+  }
 });
 
 test('irregular nouns and verbs retain the original contextual category', () => {
@@ -39,6 +61,7 @@ test('irregular nouns and verbs retain the original contextual category', () => 
   assert.equal(api.savedLemma('write', 'written', 'adjective'), '');
   assert.equal(api.savedLemma('written', 'written', 'adjective'), 'written');
   assert.equal(api.savedLemma('interest', 'interesting', 'adjective'), '');
+  assert.equal(api.savedLemma('interesting', 'interesting', 'adjective'), 'interesting');
   assert.equal(api.savedLemma('run', 'running', 'noun'), '');
 });
 
@@ -99,6 +122,22 @@ test('a possible surface headword remains an ambiguity rather than a guessed con
     see: { status: 'found', variants: [{ partsOfSpeech: ['verb'] }] },
   });
   assert.equal(await checked.lookupSavedLemma('saw', 'verb'), '');
+});
+
+test('cached evidence repairs omitted or surface-equal proposals without treating failed alternatives as absent', async () => {
+  const expiresAt = Date.now() + 60000;
+  const checked = harness({ quipped: { status: 'missing', variants: [], expiresAt,
+    lemmas: [{ lemma: 'quip', partOfSpeech: 'verb' }] } });
+  for (const lemma of ['', 'quipped']) assert.equal(checked.savedResultLemma({ certainty: 'clear', partOfSpeech: 'verb', lemma }, 'quipped'), 'quip');
+  const ambiguous = harness({
+    axes: { status: 'missing', variants: [], expiresAt },
+    axis: { status: 'found', variants: [{ partsOfSpeech: ['noun'] }], expiresAt },
+    axe: { status: 'temporary', variants: [], expiresAt },
+    ax: { status: 'missing', variants: [], expiresAt },
+  });
+  assert.equal(ambiguous.savedResultLemma({ certainty: 'clear', partOfSpeech: 'noun' }, 'axes'), '');
+  assert.equal(await ambiguous.lookupSavedLemma('axes', 'noun'), '');
+  assert.equal(checked.requests.length, 0);
 });
 
 test('leaving the view stops starting candidate requests and discards late results', async () => {
