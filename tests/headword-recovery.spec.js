@@ -34,6 +34,36 @@ async function library(page) {
   await expect(dialog(page).locator('.saved-library')).toBeVisible();
 }
 
+for (const hasProposal of [true, false]) {
+  test(`explicit dictionary senses use the base form ${hasProposal ? 'from a checked proposal' : 'after bounded recovery'} and restore without new requests`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mount(page, { config: { ...MANUAL_CONFIG, showPhonetic: false }, responses: {
+      define: { ...definition, ...(hasProposal ? { lemma: 'quip' } : {}) },
+    }, beforeInject: async current => {
+      await current.locator('#tweet-a [data-testid="tweetText"]').evaluate((node, text) => { node.textContent = text; }, context);
+      await dictionaryFixture(current);
+    } });
+    await selectText(page, 'quipped');
+    await page.getByRole('button', { name: '查询选中的 quipped', exact: true }).tap();
+    await expect(dialog(page).locator('.entry-definition')).toBeVisible();
+    expect(await page.evaluate(() => window.__gm.dictionaryRequests.some(call => call.url.endsWith('/quip')))).toBe(false);
+    const reference = dialog(page).locator('.dictionary-reference');
+    await reference.locator('summary').tap();
+    await expect(reference.locator('.dictionary-origin strong')).toHaveText('quip');
+    await expect(reference.locator('.dictionary-senses')).toContainText('to say something as a short joke');
+    await expect(reference.getByRole('link', { name: 'Cambridge Dictionary', exact: true })).toHaveAttribute('href', 'https://dictionary.cambridge.org/dictionary/english/quip');
+    await expect(dialog(page).getByRole('heading', { name: 'quipped', exact: true })).toBeVisible();
+    const calls = await page.evaluate(() => window.__gm.dictionaryRequests.length);
+    await action(page, '设置').tap();
+    await action(page, '取消').tap();
+    await expect(reference.locator('.dictionary-origin strong')).toHaveText('quip');
+    await expect(reference).toHaveAttribute('open', '');
+    expect(await page.evaluate(() => window.__gm.dictionaryRequests.length)).toBe(calls);
+    expect(await requestCount(page)).toBe(1);
+    expect(await saved(page)).toHaveLength(0);
+  });
+}
+
 for (const origin of ['page', 'gloss']) {
   test(`a deliberate ${origin} save recovers a missing base form with IPA off and no extra AI`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });

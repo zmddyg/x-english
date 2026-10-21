@@ -34,6 +34,14 @@ disabled and never adds AI calls. Old surface-equal lemmas remain eligible for t
 explicit library enrichment in its lower disclosure. Browsing, search and import
 must not start enrichment. Preserve ambiguous forms, lexical adjectives, phrases,
 original term/context/offset/identity, notes/mastery and independently checked IPA.
+Explicit main-card dictionary disclosure may use a validated contextual lemma or
+checked cached evidence. If unavailable, resolve bounded unique headword evidence
+through lookupSavedLemma before requesting that exact reference headword. Keep
+phrases, ambiguous forms and lexical adjectives intact. Show the resolved headword
+in the existing source row only; add no buttons or explanatory rows. Capture the
+resolved headword across settings/sentence returns and restore from cache only.
+Header IPA remains tied to the exact selected surface form.
+
 
 ## Preserve product behavior
 
@@ -218,8 +226,8 @@ icons retain independent disclosure state, accessible names and 44 px targets;
 do not restore long visible Chinese-toggle labels or narrow the gloss text with
 side-by-side controls. The main word card's explicit `词典义` disclosure shows
 sourced general English senses/POS separately from contextual AI meanings.
-Opening may request only the exact word through the existing shared dictionary
-layer; initial cache hits and settings/sentence returns read local data only.
+Opening may request the exact word, or from 0.30.1 a validated headword as
+described above, through the existing shared dictionary layer; initial cache hits and settings/sentence returns read local data only.
 No AI dictionary text, invented Chinese/etymology, phrase-to-word substitution or
 new cache identity. A lexical fallback must retain verified Cambridge IPA.
 

@@ -6857,7 +6857,10 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       entry.append(definition, translation.lastElementChild);
       const referenceSlot = el('div', 'dictionary-reference-slot');
       referenceSlot.hidden = true; entry.append(referenceSlot);
-      const dictionaryWord = pronunciationWord(item.term);
+      const surfaceDictionaryWord = pronunciationWord(item.term);
+      let dictionaryWord = savedLemma(resume?.dictionaryWord, item.term, result.partOfSpeech || '') ||
+        savedResultLemma(result, item.term) || surfaceDictionaryWord;
+      context.dictionaryWord = dictionaryWord;
       const referenceDetails = dictionaryWord ? el('details', 'hint dictionary-reference') : null;
       const referenceContent = el('div', 'dictionary-content');
       let displayedReference = null, referenceLoading = false;
@@ -6879,7 +6882,7 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
       }
       function updateReference() {
         if (!referenceCurrent() || !referenceDetails) return;
-        const reference = cachedDictionaryReference(item.term);
+        const reference = cachedDictionaryReference(dictionaryWord);
         if (!reference || reference === displayedReference) return;
         displayedReference = reference;
         const origin = el('div', 'dictionary-origin');
@@ -6906,13 +6909,33 @@ Do not generate phonetic transcriptions, IPA, pronunciation or respellings; thes
         const retryButton = referenceContent.querySelector('.dictionary-retry');
         if (retryButton) retryButton.disabled = true;
         try {
-          await loadDictionaryCache();
+          await Promise.all([loadDictionaryCache(), pronunciationReady]);
           if (!referenceCurrent() || !referenceExpanded()) return;
-          updateReference();
-          if (displayedReference) return;
+          const localHeadword = savedResultLemma(result, item.term);
+          if (dictionaryWord === surfaceDictionaryWord && localHeadword && localHeadword !== dictionaryWord) {
+            dictionaryWord = localHeadword; context.dictionaryWord = dictionaryWord; displayedReference = null;
+          }
+          const needsHeadword = dictionaryWord === surfaceDictionaryWord && result.certainty !== 'unknown' &&
+            savedLemmaCandidates(item.term, result.partOfSpeech || '').length > 0 && !savedCachedLemma(item.term, result.partOfSpeech || '');
+          if (!needsHeadword) {
+            updateReference();
+            if (displayedReference) return;
+          }
           const loading = el('p', 'hint', '读取词典义…'); loading.setAttribute('role', 'status');
+          displayedReference = null;
           replaceReference(loading); setBusy(loading, true);
-          await lookupDictionaryReference(item.term, () => referenceCurrent() && referenceExpanded(), { retryEmpty });
+          if (needsHeadword) {
+            const headword = await lookupSavedLemma(item.term, result.partOfSpeech || '', {
+              valid: () => referenceCurrent() && referenceExpanded(),
+            });
+            if (!referenceCurrent() || !referenceExpanded()) return;
+            if (headword && headword !== dictionaryWord) {
+              dictionaryWord = headword; context.dictionaryWord = dictionaryWord; displayedReference = null;
+            }
+            updateReference();
+            if (displayedReference) return;
+          }
+          await lookupDictionaryReference(dictionaryWord, () => referenceCurrent() && referenceExpanded(), { retryEmpty });
           if (!referenceCurrent() || !referenceExpanded()) return;
           updateReference();
           if (!displayedReference) {
