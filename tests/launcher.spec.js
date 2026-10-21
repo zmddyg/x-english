@@ -257,6 +257,10 @@ test('keyboard arrows navigate the options, Escape restores focus and Tab can le
   await expect(item(page, '设置')).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(item(page, '阅读控制')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(item(page, '设置')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(item(page, '阅读控制')).toBeFocused();
   await page.keyboard.press('Escape');
   await expectClosed(page);
   await expect(launcherMenu(page)).toBeFocused();
@@ -351,11 +355,30 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
   expect(await requestCount(page)).toBe(0);
 });
 
-test('all menu controls remain inside a short 320px viewport with touch-sized targets', async ({ page }) => {
+test('round menu targets form a separated arc inside a short viewport and avoid site chrome', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 430 });
   await ready(page);
   await toggleMenu(page);
   await settleMenu(page);
+  const geometry = await menu(page).getByRole('menuitem').evaluateAll(nodes => nodes.map(node => {
+    const bounds = node.getBoundingClientRect();
+    const label = node.querySelector('.launcher-option-label').getBoundingClientRect();
+    return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2,
+      width: bounds.width, height: bounds.height, radius: getComputedStyle(node).borderRadius,
+      labelWidth: label.width, labelHeight: label.height };
+  }));
+  const core = await launcher(page).boundingBox();
+  for (const [index, shape] of geometry.entries()) {
+    expect(shape.width).toBe(shape.height);
+    expect(shape.radius).toBe('50%');
+    expect(shape.labelWidth).toBeLessThanOrEqual(1);
+    expect(shape.labelHeight).toBeLessThanOrEqual(1);
+    expect(Math.hypot(shape.x - (core.x + core.width / 2), shape.y - (core.y + core.height / 2))).toBeCloseTo(110, 0);
+    if (index) {
+      expect(shape.y).toBeLessThan(geometry[index - 1].y);
+      expect(Math.hypot(shape.x - geometry[index - 1].x, shape.y - geometry[index - 1].y)).toBeGreaterThanOrEqual(shape.width + 6);
+    }
+  }
   for (const control of [launcher(page), launcherMenu(page), item(page, '阅读控制'), item(page, '设置'), item(page, '恢复自动标记'), item(page, '收藏')]) {
     const box = await control.boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(44);
@@ -364,6 +387,31 @@ test('all menu controls remain inside a short 320px viewport with touch-sized ta
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(320);
     expect(box.y + box.height).toBeLessThanOrEqual(430);
+  }
+  // A shorter article viewport with fixed edge chrome must keep full-sized
+  // controls visible; this uses the existing site-edge adapter, not a new scan.
+  await launcher(page).tap();
+  await expectClosed(page);
+  await page.setViewportSize({ width: 320, height: 300 });
+  await mount(page, { url: 'https://en.wikipedia.org/wiki/Reading_demo',
+    config: { ...DEFAULT_CONFIG, automatic: false, wikipediaEnabled: true },
+    beforeInject: current => current.evaluate(() => {
+      const header = document.createElement('header'); header.className = 'header-container';
+      header.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:64px;background:white';
+      const footer = document.createElement('footer'); footer.id = 'footer';
+      footer.style.cssText = 'position:fixed;left:0;bottom:0;width:100%;height:80px;background:white';
+      document.body.append(header, footer);
+    }) });
+  await toggleMenu(page);
+  await settleMenu(page);
+  for (const control of [launcher(page), ...['阅读控制', '设置', '恢复自动标记', '收藏'].map(name => item(page, name))]) {
+    const box = await control.boundingBox();
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(64);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.y + box.height).toBeLessThanOrEqual(220);
   }
   expect(await requestCount(page)).toBe(0);
 });

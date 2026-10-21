@@ -2,11 +2,11 @@
 
 项目仓库：[zmddyg/x-english](https://github.com/zmddyg/x-english)。这是个人使用项目，目前没有选择开源许可证。GitHub Actions 用于检查和测试，不会自动发布网站。
 
-后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.28.1 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.28.1/x-english-0.28.1.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
+后续开发以 `main` 为起点，新改动通过工作分支和 PR 合入 `main`。手机安装使用 [0.29.0 ZIP 附件](https://github.com/zmddyg/x-english/releases/download/v0.29.0/x-english-0.29.0.zip)：包内只有 `x-english.user.js`，在「文件」中解压后移入 Userscripts 目录，更新时替换同名文件，无需手改后缀。仓库为私有，下载前需在 Safari 登录有访问权限的 GitHub 账号。
 
-[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.28.1)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.28.1/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
+[发行页](https://github.com/zmddyg/x-english/releases/tag/v0.29.0)也提供[单独的脚本附件](https://github.com/zmddyg/x-english/releases/download/v0.29.0/x-english.user.js)。手机优先用上述 ZIP；GitHub 的 raw 文本在 Safari 保存时可能变成 `.txt`，不再作为安装入口。
 
-0.28.1 保留原 Key、存储 key、schema 和七天缓存身份，继续同名替换。当前版本修复关闭收藏后原文跳回页首的问题；收藏、设置与阅读控制共用原文位置恢复，保留圆形 Aa 入口、长按快捷菜单和翻译图标，不增加 AI 请求。
+0.29.0 将长按 Aa 菜单改为四个圆形图标，围绕入口呈扇形弹出；保留轻点选词、键盘操作与长按松手后的误触保护。沿用原 Key、存储 key、schema、七天缓存身份和同名文件，不增加 AI 请求。0.28.1 的原文位置恢复与词典义修复继续保留。
 
 0.23.0 起提供固定更新地址，Userscripts 可检查并更新原文件；私有仓库原始地址访问受限时继续用 ZIP。更新时沿用实际安装的旧文件名，不先删除再另取新名。具体步骤与整套 Key 备份见[更新与设置备份](usage.md#更新与设置备份)。
 
