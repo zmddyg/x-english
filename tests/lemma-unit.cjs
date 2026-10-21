@@ -38,6 +38,7 @@ test('spelling families agree between inflection validation and candidate genera
     ['squat', ['squatted', 'squatting']], ['equip', ['equipped', 'equipping']],
     ['plan', ['planned', 'planning']], ['hop', ['hopped', 'hopping']],
     ['study', ['studied', 'studying']], ['acquire', ['acquired']], ['quiet', ['quieted']],
+    ['remit', ['remitted', 'remitting']], ['worship', ['worshipped', 'worshiped']], ['benefit', ['benefited', 'benefitted']],
   ]) {
     for (const surface of forms) {
       assert.equal(api.savedLemma(base, surface, 'verb'), base, surface);

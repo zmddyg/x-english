@@ -1279,7 +1279,7 @@
   const SAVED_INVARIANT_NOUNS = new Set(['news', 'series', 'species', 'means', 'headquarters', 'barracks', 'crossroads',
     'sheep', 'deer', 'aircraft', 'offspring', 'equipment', 'information']);
   const SAVED_DOUBLE_ENDINGS = new Set(('acquit admit begin commit compel confer control defer deter embed emit equip excel expel '
-    + 'forget incur infer occur omit permit prefer propel rebel refer regret repel submit transfer transmit upset format benefit squat').split(' '));
+    + 'forget incur infer occur omit permit prefer propel rebel refer regret repel submit transfer transmit upset format squat').split(' '));
 
   function savedInflectionStem(word) {
     // In qu + vowel, u belongs to the consonant onset. Count/check the spelling
@@ -1312,14 +1312,20 @@
       if (irregular?.includes(word)) return base;
       const third = /o$/.test(base) ? base + 'es' : savedSForm(base);
       if (!['be', 'have'].includes(base) && word === third) return base;
+      // Spelling alone cannot recover stress in every multisyllable verb.
+      // Also allow a plausible doubled CVC ending (remit/remitted, worshipped),
+      // still requiring a model proposal or unique dictionary evidence to use it.
+      const spelling = base.replace(/qu(?=[aeiou])/g, 'q');
+      const alternativeStem = savedInflectionStem(base) === base && /[b-df-hj-np-tv-z][aeiou][b-df-hj-np-tv-z]$/.test(spelling) && !/[cwxy]$/.test(base)
+        ? base + base.slice(-1) : '';
       let present = /ie$/.test(base) ? base.slice(0, -2) + 'ying' : /e$/.test(base) && !/(?:ee|ye|oe)$/.test(base) && base !== 'be'
         ? base.slice(0, -1) + 'ing' : /c$/.test(base) ? base + 'king' : savedInflectionStem(base) + 'ing';
-      if (word === present || (['age', 'singe', 'tinge'].includes(base) && word === base + 'ing') ||
+      if (word === present || (alternativeStem && word === alternativeStem + 'ing') || (['age', 'singe', 'tinge'].includes(base) && word === base + 'ing') ||
         (/(?:[^aeiou][aeiou]|[aiou]e)l$/.test(base) && word === base + 'ling')) return base;
       if (irregular) return '';
       const past = /e$/.test(base) ? base + 'd' : /[^aeiou]y$/.test(base) ? base.slice(0, -1) + 'ied'
         : /c$/.test(base) ? base + 'ked' : savedInflectionStem(base) + 'ed';
-      return word === past || (/(?:[^aeiou][aeiou]|[aiou]e)l$/.test(base) && word === base + 'led') ? base : '';
+      return word === past || (alternativeStem && word === alternativeStem + 'ed') || (/(?:[^aeiou][aeiou]|[aiou]e)l$/.test(base) && word === base + 'led') ? base : '';
     }
     if (partOfSpeech === 'adjective' || partOfSpeech === 'adverb') {
       const irregular = { good: ['better', 'best'], well: ['better', 'best'], bad: ['worse', 'worst'], badly: ['worse', 'worst'],
