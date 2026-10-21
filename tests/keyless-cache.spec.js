@@ -17,6 +17,7 @@ test('clearing the Key leaves exact cached word, gloss and sentence readable wit
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap();
   await expect(dialog(page).locator('.gloss-help-meaning')).toContainText('Honest and genuinely felt.');
+  await action(page, '更多学习操作').tap();
   await action(page, '读原句').tap();
   await expect(dialog(page).locator('.sentence-unknown')).toBeVisible();
   expect((await requests(page)).map(request => request.input.task)).toEqual(['define', 'gloss', 'sentence']);
@@ -36,6 +37,7 @@ test('clearing the Key leaves exact cached word, gloss and sentence readable wit
   await expect(dialog(page).locator('.gloss-help-meaning')).toContainText('Honest and genuinely felt.');
   await dialog(page).getByRole('button', { name: '查看 regret 的词义提示', exact: true }).tap();
   await expect(dialog(page).locator('.gloss-help')).toContainText('API Key');
+  await action(page, '更多学习操作').tap();
   await action(page, '读原句').tap();
   await expect(dialog(page).locator('.sentence-unknown')).toBeVisible();
   expect(await counts(page)).toEqual([0, 0]);
