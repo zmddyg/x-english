@@ -1,6 +1,8 @@
 # 预览来源
 
-0.32.0 预览的[浅色](liquid-v0.32.0-light.png)、[深色](liquid-v0.32.0-dark.png)、[分裂过程](liquid-v0.32.0-sequence.png)与[原速录像](liquid-v0.32.0-motion.mp4)来自实际脚本，390 × 700 px、DPR 2 的桌面 Chromium 和本地原创正文。过程图按同一固定区域组合 0 / 180 / 270 / 310 / 350 / 620 ms 的浏览器截图；录像展示触摸长按、收回及收颈阶段的中途反向，没有改变播放速度。局部光照使用解析曲面法线，没有采集或折射网页像素。[来源与校验](liquid-v0.32.0-provenance.json)记录脚本、媒体和分裂轮廓数量；菜单模拟请求为零。桌面录像用于审阅形态，iPhone Safari 真机手势与性能仍需实际检查。
+0.32.0 的[浅色页面](liquid-ui-v0.32.0-light.png)、[深色页面](liquid-ui-v0.32.0-dark.png)、[美术总览](liquid-ui-v0.32.0-overview.png)和[原速导航录像](liquid-ui-v0.32.0-motion.mp4)由 `npm run preview:liquid-ui` 采集真实脚本，覆盖词卡、例句与次要操作、释义提示、阅读控制、显示设置、收藏列表、详情、回想和原文选词。共 18 张桌面 Chromium 实图，包含浅深色及 320 px 窄屏，页面无横向溢出、外部网络或执行错误；静态图移开键盘焦点以便审阅材质，录像保留真实导航焦点。纯页面导航没有新增模拟调用，录像仅有明确查词、例句、释义提示的三次模拟任务。[来源与校验](liquid-ui-v0.32.0-provenance.json)记录相同脚本 SHA、各页几何、模拟请求和媒体校验。截图组合只添加画面外标签，未重绘产品界面；不代表 iPhone 真机验收。
+
+0.32.0 预览的[浅色](liquid-v0.32.0-light.png)、[深色](liquid-v0.32.0-dark.png)、[分裂过程](liquid-v0.32.0-sequence.png)与[原速录像](liquid-v0.32.0-motion.mp4)来自实际脚本，390 × 700 px、DPR 2 的桌面 Chromium 和本地原创正文。过程图按同一固定区域组合 0 / 90 / 150 / 190 / 230 / 480 ms 的浏览器截图；录像展示触摸长按、收回及收颈阶段的中途反向，没有改变播放速度。局部光照使用解析曲面法线，没有采集或折射网页像素。[来源与校验](liquid-v0.32.0-provenance.json)记录脚本、媒体和分裂轮廓数量；菜单模拟请求为零。桌面录像用于审阅形态，iPhone Safari 真机手势与性能仍需实际检查。
 
 0.31.0 的[浅色水滴入口](droplet-v0.31.0-light.png)、[深色入口](droplet-v0.31.0-dark.png)与[分裂过程](droplet-v0.31.0-sequence.png)来自该版本发布时的真实脚本，390 × 700 px 桌面 Chromium，使用本地原创模拟正文。过程图组合了 80 / 130 / 180 / 240 / 456 ms 的实际浏览器局部截图；[原速录像](droplet-v0.31.0-motion.mp4)展示触摸长按、收回和键盘中途反向，没有变速。[来源与校验值](droplet-v0.31.0-provenance.json)包含脚本和媒体 SHA-256。`npm run preview:droplet` 可重新生成当前脚本的原始截图、WebM 录像及采样，输出在忽略目录 `artifacts/droplet-review/`；MP4 由原始 WebM 等速转码。没有真实 Key、个人阅读数据或外部模型请求，桌面模拟不代表 iPhone Safari 真机手势或帧率。
 

@@ -1,0 +1,820 @@
+{
+  "version": "0.32.0-preview",
+  "sourceSHA256": "be74a3a91d14cf0bbc2e3d79be57ddf5a65a99e67e2e0700eb18d6a624063c6f",
+  "createdAt": "2026-10-27T05:37:25.208Z",
+  "renderer": "Chromium",
+  "browserVersion": "153.0.8010.12",
+  "actualIPhone": false,
+  "realAPIRequests": false,
+  "originalAnimationSpeed": true,
+  "note": "Actual userscript UI and native browser actions on original local fixture data. No userscript style override, re-created UI, real key, account content or live service. Desktop mobile emulation does not establish iPhone gestures, energy use or frame rate.",
+  "sourceMetadata": {
+    "name": "X 英文助读",
+    "namespace": "personal.x-english",
+    "updateURL": "https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js",
+    "downloadURL": "https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js",
+    "version": "0.32.0"
+  },
+  "mockSHA256": "2cb6904dbc735dd171217e715969c5d60d581a5617b753e73d95925858312658",
+  "fixtureSHA256": "6f399c4824652878708100c955d67059f2e4c94485af9e33610f059b399957cc",
+  "scenes": [
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "word-details",
+      "file": "390-light-word-details.png",
+      "bounds": {
+        "x": 58,
+        "y": 112.015625,
+        "width": 320,
+        "height": 380,
+        "right": 378,
+        "bottom": 492.015625
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 2,
+        "dictionary": 2,
+        "catalog": 0,
+        "tasks": [
+          {
+            "task": "define",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "example",
+            "settled": true,
+            "aborted": false
+          }
+        ],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 318,
+        "scrollWidth": 318,
+        "clientHeight": 328,
+        "scrollHeight": 491,
+        "scrollTop": 163
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "word-gloss",
+      "file": "390-light-word-gloss.png",
+      "bounds": {
+        "x": 58,
+        "y": 112.015625,
+        "width": 320,
+        "height": 380,
+        "right": 378,
+        "bottom": 492.015625
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 3,
+        "dictionary": 4,
+        "catalog": 0,
+        "tasks": [
+          {
+            "task": "define",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "example",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "gloss",
+            "settled": true,
+            "aborted": false
+          }
+        ],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 318,
+        "scrollWidth": 318,
+        "clientHeight": 328,
+        "scrollHeight": 607,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "reading-home",
+      "file": "390-light-reading-home.png",
+      "bounds": {
+        "x": 10,
+        "y": 202.234375,
+        "width": 370,
+        "height": 631.765625,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 551,
+        "scrollHeight": 551,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "settings-display",
+      "file": "390-light-settings-display.png",
+      "bounds": {
+        "x": 10,
+        "y": 41,
+        "width": 370,
+        "height": 793,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 639,
+        "scrollHeight": 2489,
+        "scrollTop": 1226
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "saved-library",
+      "file": "390-light-saved-library.png",
+      "bounds": {
+        "x": 10,
+        "y": 41,
+        "width": 370,
+        "height": 793,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 712,
+        "scrollHeight": 1019,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "saved-detail",
+      "file": "390-light-saved-detail.png",
+      "bounds": {
+        "x": 10,
+        "y": 41,
+        "width": 370,
+        "height": 793,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 712,
+        "scrollHeight": 857,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "recall",
+      "file": "390-light-recall.png",
+      "bounds": {
+        "x": 10,
+        "y": 354.53125,
+        "width": 370,
+        "height": 479.46875,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 398,
+        "scrollHeight": 398,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "scene": "inline-picker",
+      "file": "390-light-inline-picker.png",
+      "bounds": {
+        "x": 15,
+        "y": 646,
+        "width": 360,
+        "height": 126,
+        "right": 375,
+        "bottom": 772
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 358,
+        "scrollWidth": 358,
+        "clientHeight": 78,
+        "scrollHeight": 78,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "word-details",
+      "file": "390-dark-word-details.png",
+      "bounds": {
+        "x": 58,
+        "y": 112.015625,
+        "width": 320,
+        "height": 380,
+        "right": 378,
+        "bottom": 492.015625
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 2,
+        "dictionary": 2,
+        "catalog": 0,
+        "tasks": [
+          {
+            "task": "define",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "example",
+            "settled": true,
+            "aborted": false
+          }
+        ],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 318,
+        "scrollWidth": 318,
+        "clientHeight": 328,
+        "scrollHeight": 491,
+        "scrollTop": 163
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "word-gloss",
+      "file": "390-dark-word-gloss.png",
+      "bounds": {
+        "x": 58,
+        "y": 112.015625,
+        "width": 320,
+        "height": 380,
+        "right": 378,
+        "bottom": 492.015625
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 3,
+        "dictionary": 4,
+        "catalog": 0,
+        "tasks": [
+          {
+            "task": "define",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "example",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "gloss",
+            "settled": true,
+            "aborted": false
+          }
+        ],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 318,
+        "scrollWidth": 318,
+        "clientHeight": 328,
+        "scrollHeight": 607,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "reading-home",
+      "file": "390-dark-reading-home.png",
+      "bounds": {
+        "x": 10,
+        "y": 202.234375,
+        "width": 370,
+        "height": 631.765625,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 551,
+        "scrollHeight": 551,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "settings-display",
+      "file": "390-dark-settings-display.png",
+      "bounds": {
+        "x": 10,
+        "y": 41,
+        "width": 370,
+        "height": 793,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 639,
+        "scrollHeight": 2489,
+        "scrollTop": 1226
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "saved-library",
+      "file": "390-dark-saved-library.png",
+      "bounds": {
+        "x": 10,
+        "y": 41,
+        "width": 370,
+        "height": 793,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 712,
+        "scrollHeight": 1019,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "saved-detail",
+      "file": "390-dark-saved-detail.png",
+      "bounds": {
+        "x": 10,
+        "y": 41,
+        "width": 370,
+        "height": 793,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 712,
+        "scrollHeight": 857,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "recall",
+      "file": "390-dark-recall.png",
+      "bounds": {
+        "x": 10,
+        "y": 354.53125,
+        "width": 370,
+        "height": 479.46875,
+        "right": 380,
+        "bottom": 834
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 368,
+        "scrollWidth": 368,
+        "clientHeight": 398,
+        "scrollHeight": 398,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "scene": "inline-picker",
+      "file": "390-dark-inline-picker.png",
+      "bounds": {
+        "x": 15,
+        "y": 646,
+        "width": 360,
+        "height": 126,
+        "right": 375,
+        "bottom": 772
+      },
+      "documentWidth": 390,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 358,
+        "scrollWidth": 358,
+        "clientHeight": 78,
+        "scrollHeight": 78,
+        "scrollTop": 0
+      }
+    },
+    {
+      "width": 320,
+      "height": 700,
+      "theme": "light",
+      "scene": "word-details",
+      "file": "320-light-word-details.png",
+      "bounds": {
+        "x": 12,
+        "y": 138.375,
+        "width": 296,
+        "height": 380,
+        "right": 308,
+        "bottom": 518.375
+      },
+      "documentWidth": 320,
+      "mockRequests": {
+        "inference": 2,
+        "dictionary": 2,
+        "catalog": 0,
+        "tasks": [
+          {
+            "task": "define",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "example",
+            "settled": true,
+            "aborted": false
+          }
+        ],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 294,
+        "scrollWidth": 294,
+        "clientHeight": 328,
+        "scrollHeight": 491,
+        "scrollTop": 163
+      }
+    },
+    {
+      "width": 320,
+      "height": 700,
+      "theme": "light",
+      "scene": "settings-display",
+      "file": "320-light-settings-display.png",
+      "bounds": {
+        "x": 10,
+        "y": 32,
+        "width": 300,
+        "height": 658,
+        "right": 310,
+        "bottom": 690
+      },
+      "documentWidth": 320,
+      "mockRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      },
+      "horizontalOverflow": 0,
+      "body": {
+        "clientWidth": 298,
+        "scrollWidth": 298,
+        "clientHeight": 504,
+        "scrollHeight": 2545,
+        "scrollTop": 1263
+      }
+    }
+  ],
+  "sessions": [
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "recording": false,
+      "errors": [],
+      "externalBlocked": [],
+      "networkRequests": 16,
+      "finalRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "recording": false,
+      "errors": [],
+      "externalBlocked": [],
+      "networkRequests": 16,
+      "finalRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      }
+    },
+    {
+      "width": 320,
+      "height": 700,
+      "theme": "light",
+      "narrow": true,
+      "recording": false,
+      "errors": [],
+      "externalBlocked": [],
+      "networkRequests": 8,
+      "finalRequests": {
+        "inference": 0,
+        "dictionary": 0,
+        "catalog": 0,
+        "tasks": [],
+        "pending": 0
+      }
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "theme": "light",
+      "recording": true,
+      "errors": [],
+      "externalBlocked": [],
+      "networkRequests": 4,
+      "finalRequests": {
+        "inference": 3,
+        "dictionary": 4,
+        "catalog": 0,
+        "tasks": [
+          {
+            "task": "define",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "example",
+            "settled": true,
+            "aborted": false
+          },
+          {
+            "task": "gloss",
+            "settled": true,
+            "aborted": false
+          }
+        ],
+        "pending": 0
+      }
+    }
+  ],
+  "video": {
+    "file": "navigation-real-speed.webm",
+    "originalSpeed": true,
+    "mockedRequests": {
+      "inference": 3,
+      "dictionary": 4,
+      "catalog": 0,
+      "tasks": [
+        {
+          "task": "define",
+          "settled": true,
+          "aborted": false
+        },
+        {
+          "task": "example",
+          "settled": true,
+          "aborted": false
+        },
+        {
+          "task": "gloss",
+          "settled": true,
+          "aborted": false
+        }
+      ],
+      "pending": 0
+    },
+    "mp4": "navigation-real-speed.mp4"
+  },
+  "videoEvents": [
+    {
+      "name": "library to detail",
+      "at": 2904.300000000745
+    },
+    {
+      "name": "detail to library",
+      "at": 4181.5
+    },
+    {
+      "name": "enable recall",
+      "at": 5442.699999999255
+    },
+    {
+      "name": "reveal saved answer",
+      "at": 7671.199999999255
+    },
+    {
+      "name": "open reading control",
+      "at": 9968.10000000149
+    },
+    {
+      "name": "open display settings",
+      "at": 11715.699999999255
+    },
+    {
+      "name": "enter original text picking",
+      "at": 13619.60000000149
+    },
+    {
+      "name": "lookup selected word",
+      "at": 15773.39999999851
+    },
+    {
+      "name": "generate example and expand secondary actions",
+      "at": 17474.300000000745
+    },
+    {
+      "name": "open inline gloss",
+      "at": 20239.10000000149
+    }
+  ],
+  "media": [
+    {
+      "file": "liquid-ui-v0.32.0-light.png",
+      "bytes": 330886,
+      "sha256": "18c2c5aac54bc8b12725b1dbc551a9e2cd8aef957444fa41cc005e3e5c6ae4ff"
+    },
+    {
+      "file": "liquid-ui-v0.32.0-dark.png",
+      "bytes": 355075,
+      "sha256": "273c5b0bf73637db04657672e91b073ba83f4c9c2d1b276aa148a67ec9174035"
+    },
+    {
+      "file": "liquid-ui-v0.32.0-overview.png",
+      "bytes": 685970,
+      "sha256": "c15143a60ea68da676a017b23031cff7533f181692798523baad1cdd65ca44a7"
+    },
+    {
+      "file": "liquid-ui-v0.32.0-motion.mp4",
+      "bytes": 843558,
+      "sha256": "04a5027ecd68bfffdd404455e8ef74708d2ee0c27b329a9010e7389c6980fd93"
+    }
+  ]
+}

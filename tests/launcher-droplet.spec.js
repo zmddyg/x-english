@@ -104,6 +104,39 @@ test('one liquid boundary forms a cohesive bud then separates without intercepti
   expect(await requestCount(page)).toBe(0);
 });
 
+test('buds break free by midflight and settle as compact droplets rather than stretched strands', async ({ page }) => {
+  await openWithPausedSplit(page);
+  expect((await seekSplit(page, .1)).components).toBe(1);
+  for (const fraction of [.5, .6, .7]) {
+    const state = await seekSplit(page, fraction);
+    expect(state.components, `All buds must have detached at ${fraction * 100}%`).toBe(5);
+    const aspects = await liquid(page).evaluate(node => {
+      // Measure the rendered outlines, independent of ellipse parameters or
+      // animation duration. Principal axes make this work for rotated drops.
+      return node.querySelector('.liquid-contour').getAttribute('d').match(/M[^M]+/g).map(subpath => {
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', subpath);
+        const length = path.getTotalLength(), count = 128;
+        const points = Array.from({ length: count }, (_, index) => path.getPointAtLength(length * index / count));
+        const meanX = points.reduce((sum, point) => sum + point.x, 0) / count;
+        const meanY = points.reduce((sum, point) => sum + point.y, 0) / count;
+        let xx = 0, yy = 0, xy = 0;
+        for (const point of points) {
+          const x = point.x - meanX, y = point.y - meanY;
+          xx += x * x; yy += y * y; xy += x * y;
+        }
+        const angle = .5 * Math.atan2(2 * xy, xx - yy), c = Math.cos(angle), s = Math.sin(angle);
+        const u = points.map(point => point.x * c + point.y * s);
+        const v = points.map(point => -point.x * s + point.y * c);
+        const width = Math.max(...u) - Math.min(...u), height = Math.max(...v) - Math.min(...v);
+        return Math.max(width, height) / Math.min(width, height);
+      });
+    });
+    expect(Math.max(...aspects), 'Detached liquid bodies must not retain long elastic tails').toBeLessThan(1.25);
+  }
+  expect(await requestCount(page)).toBe(0);
+});
+
 test('liquid fission reverses the same outline and reduced motion commits its geometry immediately', async ({ page }) => {
   await openWithPausedSplit(page);
   await seekSplit(page, .35);

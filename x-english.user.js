@@ -2698,7 +2698,7 @@
     .article-dock[data-expanded] .launcher-mark { font-size: 20px; }
     .launcher-liquid, .launcher-liquid * { position: absolute; inset: 0; pointer-events: none; }
     .launcher-liquid { inset: auto; z-index: -1; }
-    .launcher-liquid-glass { background: linear-gradient(145deg, rgb(255 255 255 / 23%), rgb(240 247 255 / 7%) 38%, rgb(102 133 184 / 9%) 74%, rgb(255 255 255 / 18%)); -webkit-backdrop-filter: blur(7px) saturate(135%); backdrop-filter: blur(7px) saturate(135%); }
+    .launcher-liquid-glass { background: linear-gradient(145deg, rgb(255 255 255 / 16%), rgb(240 247 255 / 3%) 38%, rgb(102 133 184 / 3%) 74%, rgb(255 255 255 / 10%)); -webkit-backdrop-filter: blur(7px) saturate(125%); backdrop-filter: blur(7px) saturate(125%); }
     .launcher-liquid > svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 4px rgb(24 39 63 / 13%)); }
     .launcher-liquid > canvas { width: 100%; height: 100%; }
     .liquid-depth { fill: none; stroke: rgb(34 60 100 / 14%); stroke-width: 1.5; }
@@ -2706,7 +2706,7 @@
     .liquid-caustic { fill: none; stroke: url(#xenglish-liquid-caustic); stroke-width: 3.6; opacity: .7; }
     .launcher-liquid[data-optics] .liquid-caustic { display: none; }
     .launcher-liquid[data-optics] .liquid-depth { opacity: .5; }
-    .launcher-liquid[data-optics] .liquid-rim { opacity: .55; }
+    .launcher-liquid[data-optics] .liquid-rim { opacity: .42; }
     .article-dock[data-liquid] .launcher-option > .launcher-icon { width: 18px; height: 18px; }
     .article-dock[data-liquid] .launcher-core, .article-dock[data-liquid] .launcher-option { background: transparent; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     .article-dock[data-liquid] .launcher-core::before, .article-dock[data-liquid] .launcher-option::before { display: none; }
@@ -2723,7 +2723,7 @@
     }
     @media (prefers-color-scheme: dark) { .launcher-core, .launcher-option { box-shadow: var(--glass-shadow-launcher); } }
     @media (prefers-color-scheme: dark) {
-      .launcher-liquid-glass { background: linear-gradient(145deg, rgb(229 244 255 / 14%), rgb(56 79 111 / 6%) 35%, rgb(0 8 23 / 13%) 74%, rgb(185 218 255 / 12%)); }
+      .launcher-liquid-glass { background: linear-gradient(145deg, rgb(229 244 255 / 10%), rgb(56 79 111 / 3%) 35%, rgb(0 8 23 / 8%) 74%, rgb(185 218 255 / 8%)); }
       .launcher-liquid > svg { filter: drop-shadow(0 4px 5px rgb(0 0 0 / 28%)); }
       .liquid-depth { stroke: rgb(0 6 20 / 36%); }
       .liquid-rim { opacity: .8; }
@@ -2744,6 +2744,287 @@
       .launcher-option, .launcher-option > .launcher-icon, .launcher-mark { transition: none; }
       .launcher-option:not(:disabled):active > .launcher-icon, .article-dock .launcher:active .launcher-mark { transform: none; }
     }
+  `;
+  style.textContent += `
+/* Shared sheet skin. Append after the existing sheet styles.
+   Keep these tokens on overlays so the liquid launcher's material stays independent.
+   motion-exit / motion-echo use the same material as their live counterparts. */
+:is(.overlay, .motion-exit),
+:is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+  --paper: #f6f8fb;
+  --ink: #1d2835;
+  --muted: #526174;
+  --line: rgb(65 88 115 / 19%);
+  --soft: rgb(75 107 141 / 7%);
+  --accent: #354f6c;
+  --accent-ink: #fff;
+  --error: #a2352d;
+  --focus: #587b9f;
+  --action-well: rgb(65 100 138 / 9%);
+  --control-surface: transparent;
+  --control-input: rgb(255 255 255 / 29%);
+  --control-button: rgb(255 255 255 / 22%);
+  --control-border: rgb(76 100 127 / 18%);
+  --group-border: rgb(76 100 127 / 11%);
+  --field-border: rgb(76 100 127 / 21%);
+  --separator: rgb(76 100 127 / 13%);
+  --control-inset: rgb(23 43 64 / 7%);
+  --switch-track: #84919f;
+  --switch-on: #526f8c;
+  --switch-thumb: #fff;
+  --mark-tint: rgb(69 105 143 / 10%);
+  --mark-hover: rgb(69 105 143 / 17%);
+  --mark-selected: rgb(69 105 143 / 22%);
+  --word-card-rgb: 248 251 255;
+  --glass-panel: rgb(248 251 255 / 86%);
+  --glass-word: rgb(var(--word-card-rgb) / 70%);
+  --glass-border: rgb(77 105 135 / 15%);
+  --glass-sheen: radial-gradient(110% 65% at 5% 0%, rgb(255 255 255 / 38%), transparent 66%), linear-gradient(145deg, rgb(255 255 255 / 7%), transparent 50%, rgb(78 113 151 / 3%));
+  --glass-edge-light: rgb(255 255 255 / 76%);
+  --glass-edge-shade: rgb(64 91 122 / 23%);
+  --glass-blur: 14px;
+  --glass-saturation: 115%;
+  --glass-word-blur: 12px;
+  --glass-word-saturation: 115%;
+  --glass-shadow-panel: 0 2px 5px rgb(21 43 68 / 5%), 0 16px 42px rgb(21 43 68 / 15%);
+  --glass-shadow-word: 0 2px 4px rgb(21 43 68 / 5%), 0 10px 28px rgb(21 43 68 / 13%);
+  --skin-control-glint: rgb(255 255 255 / 24%);
+  --skin-primary-glint: rgb(255 255 255 / 12%);
+}
+
+/* The stored preference remains the only source of the live word-card alpha.
+   Its settings preview already consumes the same RGB and alpha variables. */
+:is(.overlay, .motion-exit).word-mode {
+  --glass-word: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88));
+}
+
+@media (prefers-color-scheme: dark) {
+  :is(.overlay, .motion-exit),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+    --paper: #1d2530;
+    --ink: #eef3f9;
+    --muted: #b8c4d2;
+    --line: rgb(192 211 234 / 23%);
+    --soft: rgb(173 201 231 / 9%);
+    --accent: #c4daf1;
+    --accent-ink: #182a3d;
+    --error: #ffb4a8;
+    --focus: #9bbddd;
+    --action-well: rgb(171 204 239 / 12%);
+    --control-input: rgb(7 16 28 / 21%);
+    --control-button: rgb(220 235 251 / 5%);
+    --control-border: rgb(192 215 240 / 17%);
+    --group-border: rgb(192 215 240 / 10%);
+    --field-border: rgb(192 215 240 / 22%);
+    --separator: rgb(192 215 240 / 14%);
+    --control-inset: rgb(0 0 0 / 16%);
+    --switch-track: #637284;
+    --switch-on: #6a87a5;
+    --switch-thumb: #f5f8fc;
+    --mark-tint: rgb(161 194 231 / 17%);
+    --mark-hover: rgb(161 194 231 / 24%);
+    --mark-selected: rgb(161 194 231 / 30%);
+    --word-card-rgb: 25 34 46;
+    --glass-panel: rgb(25 34 46 / 88%);
+    --glass-word: rgb(var(--word-card-rgb) / 76%);
+    --glass-border: rgb(194 218 242 / 16%);
+    --glass-sheen: radial-gradient(110% 65% at 5% 0%, rgb(213 235 255 / 13%), transparent 66%), linear-gradient(145deg, rgb(213 235 255 / 3%), transparent 50%, rgb(61 101 146 / 3%));
+    --glass-edge-light: rgb(218 238 255 / 43%);
+    --glass-edge-shade: rgb(0 9 21 / 42%);
+    --glass-shadow-panel: 0 3px 7px rgb(0 8 18 / 16%), 0 16px 42px rgb(0 8 18 / 31%);
+    --glass-shadow-word: 0 2px 5px rgb(0 8 18 / 16%), 0 10px 30px rgb(0 8 18 / 28%);
+    --skin-control-glint: rgb(224 240 255 / 7%);
+    --skin-primary-glint: rgb(255 255 255 / 14%);
+  }
+  :is(.overlay, .motion-exit).word-mode {
+    --glass-word: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88));
+  }
+}
+
+/* A single outer glass sheet; dividers and transparent groups provide hierarchy. */
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) { background: rgb(12 24 40 / 24%); }
+@media (prefers-color-scheme: dark) {
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) { background: rgb(2 8 18 / 38%); }
+}
+:is(.overlay, .motion-exit) :is(.sheet, .motion-echo) { border-radius: 24px; }
+:is(.overlay, .motion-exit):is(.word-mode, .inline-mode) :is(.sheet, .motion-echo) { border-radius: 22px; }
+:is(.overlay, .motion-exit).word-mode .body { border-radius: 0 0 21px 21px; }
+:is(.overlay, .motion-exit) .handle { background: var(--line); }
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .header {
+  border-bottom-color: var(--separator);
+}
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) h2 {
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+:is(.overlay, .motion-exit) .control-group {
+  border-color: var(--group-border);
+  border-radius: 16px;
+  background: transparent;
+}
+:is(.overlay, .motion-exit) .control-group h3 { color: var(--ink); }
+:is(.overlay, .motion-exit) .settings-actions { border-top-color: var(--separator); background: transparent; }
+
+/* A shallow highlight is painted on controls, with no extra blur owner. */
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button {
+  border-color: var(--control-border);
+  border-radius: 12px;
+  box-shadow: none;
+}
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.quiet {
+  border-color: transparent;
+  background: transparent;
+}
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary {
+  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+@media (prefers-contrast: no-preference) and (forced-colors: none) {
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:not(.quiet):not(.primary):not([data-loading]) {
+    background-color: var(--control-button);
+    background-image: linear-gradient(180deg, var(--skin-control-glint), transparent 72%);
+  }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary:not([data-loading]) {
+    background-image: linear-gradient(180deg, var(--skin-primary-glint), transparent 78%);
+  }
+}
+:is(.overlay, .motion-exit) :is(input:not([type="checkbox"]):not([type="range"]), textarea, select) {
+  border-color: var(--field-border);
+  border-radius: 12px;
+  background-color: var(--control-input);
+}
+:is(.overlay, .motion-exit) :is(input:not([type="checkbox"]):not([type="range"]), textarea, select):focus {
+  border-color: var(--focus);
+}
+:is(.overlay, .motion-exit) :is(.saved-search input, .saved-toolbar select, textarea.saved-note) {
+  border-color: var(--field-border);
+}
+:is(.overlay, .motion-exit) .display-option input { border-color: var(--control-border); }
+:is(.overlay, .motion-exit) .word-pos { color: var(--accent); }
+
+/* Reading and recall stay on the outer material, including the gloss reveal. */
+:is(.overlay, .motion-exit).word-mode :is(.word-tools, .word-options, .gloss-help, .saved-encounter, .example),
+:is(.overlay, .motion-exit) :is(.saved-list, .saved-row, .saved-detail, .saved-answer, .saved-notes) {
+  background: transparent;
+  box-shadow: none;
+}
+:is(.overlay, .motion-exit).word-mode :is(.word-tools > .button, .gloss-bookmark, .gloss-dismiss, .gloss-retry),
+:is(.overlay, .motion-exit).inline-mode .inline-actions > .button { border-radius: 10px; }
+:is(.overlay, .motion-exit).word-mode :is(.word-tools > .button[aria-expanded="true"], .gloss-bookmark[aria-pressed="true"]),
+:is(.overlay, .motion-exit) .button.translation-toggle[aria-expanded="true"],
+:is(.overlay, .motion-exit) .saved-library .button[aria-pressed="true"] {
+  background-color: var(--action-well);
+  color: var(--accent);
+}
+:is(.overlay, .motion-exit) :is(.gloss-help, .example, .word-option-section, .saved-row, .saved-answer-group, .saved-notes, .saved-enrichment, .saved-backup, .saved-detail-actions) {
+  border-color: var(--separator);
+}
+:is(.overlay, .motion-exit) .saved-row-main { border-radius: 12px; }
+:is(.overlay, .motion-exit) .saved-row-main strong { font-weight: 650; letter-spacing: -.025em; }
+:is(.overlay, .motion-exit) .saved-row-main:active { background-color: var(--action-well); }
+:is(.overlay, .motion-exit) .saved-group-heading { color: var(--ink); letter-spacing: -.015em; }
+:is(.overlay, .motion-exit) .word-opacity-preview {
+  background: radial-gradient(ellipse at 8% 0%, rgb(137 178 218 / 52%), transparent 64%), radial-gradient(ellipse at 94% 92%, rgb(105 146 187 / 35%), transparent 65%), repeating-linear-gradient(0deg, transparent 0 14px, rgb(97 130 164 / 6%) 17px, rgb(97 130 164 / 15%) 20px, rgb(97 130 164 / 6%) 23px, transparent 26px 36px), var(--soft);
+}
+
+@media (min-width: 640px) {
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) :is(.sheet, .motion-echo) { border-radius: 22px; }
+}
+
+/* Last in the appended patch: accessibility preferences outrank the new material.
+   Existing switch, focus-ring, selection and reduced-motion behavior is retained. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :is(.overlay, .motion-exit),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+    --control-surface: var(--paper);
+    --control-input: var(--paper);
+    --control-button: var(--paper);
+    --control-border: var(--muted);
+    --group-border: var(--muted);
+    --field-border: var(--muted);
+    --separator: var(--muted);
+    --skin-control-glint: transparent;
+    --skin-primary-glint: transparent;
+  }
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) { --muted: var(--ink); --accent: var(--ink); }
+  :is(.overlay, .motion-exit):not([hidden]) :is(.sheet, .motion-echo),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode):not([hidden]) :is(.sheet, .motion-echo) {
+    background: var(--paper);
+    border-color: var(--muted);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: 0 4px 18px #0002;
+  }
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::before,
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::after,
+  :is(.overlay, .motion-exit) .word-opacity-sample::before { display: none; }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:not(.primary) {
+    background: var(--paper);
+    border-color: var(--muted);
+    box-shadow: none;
+  }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary { background-image: none; border-color: var(--accent); }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:not(.quiet):not(.primary):not([data-loading]),
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary:not([data-loading]) { background-image: none; }
+  :is(.overlay, .motion-exit) .word-opacity-preview { background: var(--soft); }
+  :is(.overlay, .motion-exit) .word-opacity-sample { background: var(--paper); border-color: var(--muted); box-shadow: none; }
+  :is(.overlay, .motion-exit).word-mode :is(.word-tools > .button[aria-expanded="true"], .gloss-bookmark[aria-pressed="true"]),
+  :is(.overlay, .motion-exit) :is(.button.translation-toggle[aria-expanded="true"], .saved-library .button[aria-pressed="true"]) {
+    background: var(--soft);
+    text-decoration: underline;
+  }
+}
+
+@media (forced-colors: active) {
+  :is(.overlay, .motion-exit),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+    --paper: Canvas;
+    --ink: CanvasText;
+    --muted: CanvasText;
+    --line: CanvasText;
+    --soft: Canvas;
+    --accent: LinkText;
+    --accent-ink: Canvas;
+    --control-surface: Canvas;
+    --control-input: Canvas;
+    --control-button: Canvas;
+    --control-border: ButtonText;
+    --group-border: CanvasText;
+    --field-border: ButtonText;
+    --separator: CanvasText;
+    --focus: Highlight;
+    --action-well: Canvas;
+  }
+  :is(.overlay, .motion-exit):not([hidden]) :is(.sheet, .motion-echo),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode):not([hidden]) :is(.sheet, .motion-echo),
+  :is(.overlay, .motion-exit) :is(.word-opacity-preview, .word-opacity-sample) {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::before,
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::after,
+  :is(.overlay, .motion-exit) .word-opacity-sample::before { display: none; }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button,
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:is(.quiet, .primary) {
+    background: ButtonFace;
+    background-image: none;
+    color: ButtonText;
+    border-color: ButtonText;
+    box-shadow: none;
+  }
+  :is(.overlay, .motion-exit) :is(.saved-search input, .saved-toolbar select, textarea.saved-note) { border-color: ButtonText; }
+  :is(.overlay, .motion-exit).word-mode :is(.word-tools > .button[aria-expanded="true"], .gloss-bookmark[aria-pressed="true"]),
+  :is(.overlay, .motion-exit) :is(.button.translation-toggle[aria-expanded="true"], .saved-library .button[aria-pressed="true"]) {
+    background: Canvas;
+    color: LinkText;
+    text-decoration: underline;
+  }
+}
   `;
   shadow.append(style);
   const markerLayer = el('div', 'markers');
@@ -2894,7 +3175,8 @@
   let launcherMenuOpen = false;
   let launcherAnimations = [];
   let launcherLiquidFrame = 0, launcherLayout = null;
-  const launcherDuration = 620;
+  const launcherDuration = 480;
+  const liquidJoin = 3.5;
   let liquidOptics = null;
   let lastLiquidPaint = null;
   const liquidDark = window.matchMedia('(prefers-color-scheme: dark)');
@@ -2916,25 +3198,28 @@
     8: [[2, 3]], 9: [[0, 2]], 11: [[1, 2]], 12: [[3, 1]], 13: [[0, 1]], 14: [[3, 0]] };
   function launcherLiquidPose(fraction) {
     const t = Math.max(0, Math.min(1, fraction));
-    const shift = liquidEase(t / .82);
+    const shift = liquidEase(t / .72);
     const hub = { x: launcherLayout.hub.x * shift, y: launcherLayout.hub.y * shift };
     let transferred = 0;
     const drops = launcherLayout.radial.map((point, index) => {
-      const q = Math.max(0, (t - index * .035) / (1 - index * .035));
+      const q = Math.max(0, (t - index * .025) / (1 - index * .025));
       const mass = liquidEase(q / .58);
       const radius = 16 * Math.cbrt(mass);
       transferred += radius ** 3;
-      const pull = Math.sin(Math.PI * Math.min(1, q / .8)) ** 2;
-      const travel = liquidEase(q / .8) + (q > .65 ? .025 * Math.sin((q - .65) / .35 * Math.PI * 2) * (1 - q) / .35 : 0);
-      const stretch = 1 + .25 * pull;
+      const pull = Math.sin(Math.PI * Math.min(1, q / .62)) ** 2;
+      const travel = liquidEase(q / .65) + (q > .5 ? .018 * Math.sin((q - .5) * Math.PI * 4) * Math.exp(-(q - .5) * 8) : 0);
+      // Low-viscosity drops release quickly, then shed a small, rapidly damped
+      // capillary ripple. Long stretched ellipses read as elastic adhesive.
+      const ripple = q > .42 && q < 1 ? .045 * Math.sin((q - .42) * Math.PI * 7) * Math.exp(-(q - .42) * 10) : 0;
+      const stretch = 1 + .08 * pull + ripple;
       return { x: hub.x + point.x * travel, y: hub.y + point.y * travel,
         rx: radius * stretch, ry: radius / Math.sqrt(stretch), angle: Math.atan2(point.y, point.x),
-        glyph: liquidEase((q - .48) / .25) };
+        glyph: liquidEase((q - .4) / .18) };
     });
     // A 3-D volume approximation couples the buds to their source instead of
     // creating four full-sized surfaces under an unchanged parent circle.
     const radius = Math.cbrt(27 ** 3 - transferred);
-    const pressure = 1 + .13 * Math.sin(Math.PI * t) ** 2;
+    const pressure = 1 + .04 * Math.sin(Math.PI * t) ** 2;
     return { hub, drops, bodies: [{ ...hub, rx: radius * pressure, ry: radius / pressure, angle: 0 }, ...drops] };
   }
   function createLiquidOptics() {
@@ -2951,6 +3236,7 @@
       const vertex = compile(gl.VERTEX_SHADER, 'attribute vec2 aPosition; void main(){gl_Position=vec4(aPosition,0.,1.);}');
       const fragment = compile(gl.FRAGMENT_SHADER, `
         precision highp float;
+        const float joinWidth=${liquidJoin.toFixed(1)};
         uniform vec4 uBody[5]; uniform vec2 uRotation[5]; uniform vec2 uSize; uniform float uScale; uniform float uDark;
         void main() {
           vec2 point=vec2(gl_FragCoord.x/uScale,uSize.y-gl_FragCoord.y/uScale);
@@ -2963,24 +3249,24 @@
             float next=(lengthQ-1.)*r;
             vec2 slope=q/body.zw/lengthQ*r;
             vec2 normal=vec2(slope.x*rotation.x-slope.y*rotation.y,slope.x*rotation.y+slope.y*rotation.x);
-            float blend=clamp(.5+.5*(next-distance)/10.,0.,1.);
+            float blend=clamp(.5+.5*(next-distance)/joinWidth,0.,1.);
             gradient=mix(normal,gradient,blend); radius=mix(r,radius,blend);
-            distance=mix(next,distance,blend)-10.*blend*(1.-blend);
+            distance=mix(next,distance,blend)-joinWidth*blend*(1.-blend);
           }
           if(distance>1.) {gl_FragColor=vec4(0.);return;}
           float radial=clamp(1.+distance/max(radius,1.),0.,1.);
           vec2 direction=gradient/max(.0001,length(gradient));
           vec3 normal=normalize(vec3(direction*radial,sqrt(max(.001,1.-radial*radial))));
           vec3 light=normalize(vec3(-.55,-.7,1.5));
-          float specular=pow(max(0.,dot(normal,light)),60.);
+          float specular=pow(max(0.,dot(normal,light)),100.);
           float upper=pow(max(0.,dot(direction,normalize(vec2(-.6,-.8)))),4.)*pow(radial,14.);
           float lower=pow(max(0.,dot(direction,normalize(vec2(.5,.86)))),10.)*pow(radial,8.);
           float fresnel=pow(1.-normal.z,4.);
-          float white=.62*specular+.35*upper+.22*lower+.08*fresnel;
-          float shade=.09*pow(radial,3.)*max(0.,dot(direction,normalize(vec2(.65,.76))));
-          float base=mix(.018,.025,uDark);
+          float white=.72*specular+.28*upper+.18*lower+.07*fresnel;
+          float shade=.065*pow(radial,3.)*max(0.,dot(direction,normalize(vec2(.65,.76))));
+          float base=mix(.008,.014,uDark);
           float alpha=base+white+shade;
-          vec3 tint=mix(vec3(.72,.84,1.),vec3(.36,.54,.8),uDark);
+          vec3 tint=mix(vec3(.84,.92,1.),vec3(.43,.59,.79),uDark);
           vec3 color=base*tint+white*vec3(.98,1.,1.)+shade*vec3(.1,.18,.3);
           float edge=clamp(.5-distance*uScale,0.,1.);
           gl_FragColor=vec4(color,alpha)*edge;
@@ -3022,8 +3308,8 @@
         const dx = column * step - body.x, dy = row * step - body.y;
         const x = (dx * body.c + dy * body.s) / body.rx, y = (-dx * body.s + dy * body.c) / body.ry;
         const next = (Math.hypot(x, y) - 1) * Math.min(body.rx, body.ry);
-        const blend = Math.max(0, Math.min(1, .5 + .5 * (next - distance) / 10));
-        distance = next + (distance - next) * blend - 10 * blend * (1 - blend);
+        const blend = Math.max(0, Math.min(1, .5 + .5 * (next - distance) / liquidJoin));
+        distance = next + (distance - next) * blend - liquidJoin * blend * (1 - blend);
       }
       values[row * columns + column] = distance;
     }

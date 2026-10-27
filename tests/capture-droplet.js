@@ -50,7 +50,7 @@ async function captureMenu(browser,theme) {
     const clipY=Math.max(0,anchor.y-145);
     await launcher(page).focus(); await page.keyboard.press('Shift+F10');
     await pause(page,0);
-    for(const time of [0,180,270,310,350,620]) {
+    for(const time of [0,90,150,190,230,480]) {
       const state=await pause(page,time);
       await page.screenshot({path:path.join(destination,`menu-${theme}-${time}.png`),scale:'css',animations:'allow'});
       await page.screenshot({path:path.join(destination,`menu-${theme}-${time}-detail.png`),scale:'css',animations:'allow',clip:{x:0,y:clipY,width:180,height:Math.min(240,700-clipY)}});
@@ -91,7 +91,7 @@ async function record(browser){
     await mark('close');await launcher(page).tap(); await page.waitForTimeout(600);
     const toggle=async()=>{await launcherMenu(page).focus();await page.keyboard.press('Enter');};
     await mark('keyboard alternative open');await toggle();
-    await page.waitForTimeout(300);await mark('reverse while opening');await toggle();
+    await page.waitForTimeout(180);await mark('reverse while opening');await toggle();
     await page.waitForTimeout(35);await mark('reopen during close');await toggle();
     await page.waitForTimeout(1000);await mark('final close');await launcher(page).tap();
     await page.waitForTimeout(700);

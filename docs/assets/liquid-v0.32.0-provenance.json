@@ -1,22 +1,19 @@
 {
   "version": "0.32.0-preview",
-  "createdAt": "2026-10-27T05:17:55.919Z",
-  "sourceSHA256": "a03862a0ca682327d52396cc5a55298d197a42b17bab1c830429aa4c09f1fbcd",
-  "engine": "Desktop Chromium with actual userscript and local fixtures",
-  "viewport": {
-    "width": 390,
-    "height": 700
-  },
+  "sourceSHA256": "be74a3a91d14cf0bbc2e3d79be57ddf5a65a99e67e2e0700eb18d6a624063c6f",
+  "createdAt": "2026-10-27T05:37:59.989Z",
+  "engine": "Chromium desktop",
   "actualIPhone": false,
   "realAPIRequests": false,
-  "opticalModel": "Smooth union of ellipsoid signed distances; virtual cubic volume transfer; local normal/Fresnel/specular shading. Page pixels are not sampled or refracted.",
+  "durationMilliseconds": 480,
+  "model": "Cubic virtual volume; short smooth union; low stretch with damped capillary recoil; local normal/Fresnel/specular shading without page sampling.",
   "timesMilliseconds": [
     0,
-    180,
-    270,
-    310,
-    350,
-    620
+    90,
+    150,
+    190,
+    230,
+    480
   ],
   "contourParts": [
     {
@@ -26,27 +23,27 @@
     },
     {
       "theme": "light",
-      "time": 180,
+      "time": 90,
       "parts": 1
     },
     {
       "theme": "light",
-      "time": 270,
+      "time": 150,
       "parts": 1
     },
     {
       "theme": "light",
-      "time": 310,
-      "parts": 1
+      "time": 190,
+      "parts": 3
     },
     {
       "theme": "light",
-      "time": 350,
+      "time": 230,
       "parts": 5
     },
     {
       "theme": "light",
-      "time": 620,
+      "time": 480,
       "parts": 5
     },
     {
@@ -56,62 +53,62 @@
     },
     {
       "theme": "dark",
-      "time": 180,
+      "time": 90,
       "parts": 1
     },
     {
       "theme": "dark",
-      "time": 270,
+      "time": 150,
       "parts": 1
     },
     {
       "theme": "dark",
-      "time": 310,
-      "parts": 1
+      "time": 190,
+      "parts": 3
     },
     {
       "theme": "dark",
-      "time": 350,
+      "time": 230,
       "parts": 5
     },
     {
       "theme": "dark",
-      "time": 620,
+      "time": 480,
       "parts": 5
     }
   ],
   "recording": {
     "source": "droplet-real-speed.webm",
     "speed": 1,
-    "edits": "Uncut full recording; MP4 re-encoding only. Output zoom uses a fixed crop at original speed.",
+    "edits": "Uncut recording; MP4 re-encoding. Output close-up uses a fixed crop at original speed.",
     "events": [
       {
         "name": "actual touch hold start",
-        "at": 1281.199999999255
+        "at": 1217.8999999985099
       },
       {
         "name": "actual touch release",
-        "at": 1919.8999999985099
+        "at": 1858.5999999977648
       },
       {
         "name": "close",
-        "at": 2814.10000000149
+        "at": 2763.099999997765
       },
       {
         "name": "keyboard alternative open",
-        "at": 3482.10000000149
+        "at": 3467
       },
       {
         "name": "reverse while opening",
-        "at": 3831.699999999255
+        "at": 3677.5
       },
       {
         "name": "reopen during close",
-        "at": 3885.199999999255
+        "at": 3741.199999999255
       },
       {
         "name": "final close",
-        "at": 4909.800000000745
+        "at": 4757.199999999255
       }
     ],
     "simulatedRequests": 0
@@ -119,23 +116,23 @@
   "media": [
     {
       "file": "liquid-v0.32.0-light.png",
-      "bytes": 43739,
-      "sha256": "9f82d66c2ef612fe90e8c3584bcab3e7f69a35de5375f110b6438b7b05bda617"
+      "bytes": 43218,
+      "sha256": "9666baa83fdb17afa826c089bdc79a4be8152fa3270be6a67d54645c4f7d6465"
     },
     {
       "file": "liquid-v0.32.0-dark.png",
-      "bytes": 47416,
-      "sha256": "b865900fbe3135be080cf5fd8de4f461dda0842d202dc7ee9f8b602c72790103"
+      "bytes": 46790,
+      "sha256": "aea0faa0f3218d4805cbaf715ff08b197e145d78f747c5123ab8b2c566fe83a5"
     },
     {
       "file": "liquid-v0.32.0-sequence.png",
-      "bytes": 125111,
-      "sha256": "bc1b829f7d830a4a6f0c274c9b425c5a0809371d01158b23fef61f71cc72706c"
+      "bytes": 115023,
+      "sha256": "69d0dd0d8d46585af79ce09bcefc8726c239fe480ee24f6934fc7779c3088d6c"
     },
     {
       "file": "liquid-v0.32.0-motion.mp4",
-      "bytes": 120155,
-      "sha256": "9591be22f234351ce40eadbbab75c4ec0cce6ab9307c4d802e7296ebcb4b60e1"
+      "bytes": 108060,
+      "sha256": "4e205ca08bc1e79c5b5cc0bda4564d24c26248d57236072b6c47de2cbdda4521"
     }
   ]
 }
