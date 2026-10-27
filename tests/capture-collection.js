@@ -5,6 +5,7 @@ const { spawnSync } = require('node:child_process');
 const { webkit, chromium, devices, expect } = require('@playwright/test');
 const { createServer } = require('../dev/server');
 const { chromiumOptions } = require('../scripts/chromium-options');
+const { openLauncherMenu } = require('./helpers');
 const renderer = process.env.XENGLISH_CAPTURE_ENGINE === 'chromium' ? 'Chromium' : 'WebKit';
 const destination = path.join(__dirname, '..', 'artifacts', 'library-design-review');
 const output = renderer === 'Chromium' ? path.join(destination, 'chromium') : destination;
@@ -12,7 +13,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'x-english.user.js'));
 const report = { renderer, realDevice: false, originalAnimationSpeed: true,
   sourceSHA256: crypto.createHash('sha256').update(source).digest('hex'),
   fixtureSHA256: crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '..', 'dev', 'mock.js'))).digest('hex'),
-  note: 'Actual installation userscript; local original page and mock services. Entry through browser touch. No iPhone frame-rate claim. Linux WebKit reports backdrop-filter but does not paint its blur in this environment; Chromium provides the material comparison.', captures: [] };
+  note: 'Actual installation userscript; local original page and mock services. Menu opened through its keyboard alternative, then browser touch chooses actions. No iPhone frame-rate claim. Linux WebKit reports backdrop-filter but does not paint its blur in this environment; Chromium provides the material comparison.', captures: [] };
 const panel = page => page.getByRole('dialog', { name: '推文助读' });
 const button = (page, name) => panel(page).getByRole('button', { name, exact: true });
 async function settled(page) {
@@ -68,7 +69,7 @@ async function capture(page, variant, scene) {
       });
       await page.getByRole('button', { name: '查询选中的 contrition', exact: true }).tap();
     } else {
-      await page.getByRole('button', { name: '更多阅读操作', exact: true }).tap();
+      await openLauncherMenu(page);
       await page.getByRole('menuitem', { name: scene === 'saved' ? '收藏' : '阅读控制', exact: true }).tap();
     }
   }
@@ -135,7 +136,7 @@ async function capture(page, variant, scene) {
         await expect(button(page, '取消收藏词内查询的 Sincere')).toHaveAttribute('aria-pressed', 'true');
         await capture(page, variant, 'word-gloss-saved');
         await button(page, '关闭').tap();
-        await page.getByRole('button', { name: '更多阅读操作', exact: true }).tap();
+        await openLauncherMenu(page);
         await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
         await button(page, '查看收藏 Sincere').tap();
         await expect(panel(page).getByText('释义中的语境 · contrition', { exact: true })).toBeVisible();
@@ -173,7 +174,7 @@ async function capture(page, variant, scene) {
     await button(page, '返回收藏').tap();
     await pause(800);
     await button(page, '关闭').tap();
-    await page.getByRole('button', { name: '更多阅读操作', exact: true }).tap();
+    await openLauncherMenu(page);
     await page.getByRole('menuitem', { name: '阅读控制', exact: true }).tap();
     await pause(1200);
     await button(page, '设置').tap();
@@ -199,7 +200,7 @@ async function capture(page, variant, scene) {
     await context.close();
     const webm = path.join(output, 'collection-motion.webm');
     await video.saveAs(webm); await video.delete();
-    const conversion = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', webm,
+    const conversion = spawnSync(process.env.XENGLISH_FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', webm,
       '-c:v', 'libx264', '-preset', 'fast', '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
       path.join(output, 'collection-motion.mp4')], { encoding: 'utf8' });
     if (conversion.status !== 0) throw new Error(conversion.stderr || 'Video conversion failed');
