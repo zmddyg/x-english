@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.30.1
+// @version      0.31.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.30.1';
+  const VERSION = '0.31.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -2136,8 +2136,12 @@
       --mark-tint: rgb(111 99 145 / 10%); --mark-hover: rgb(111 99 145 / 17%); --mark-selected: rgb(111 99 145 / 22%);
       --glass-panel: rgb(247 249 255 / 92%); --glass-word: rgb(249 251 255 / 58%); --word-card-rgb: 249 251 255;
       --glass-launcher: rgb(245 249 255 / 58%); --glass-border: rgb(113 119 146 / 9%);
-      --glass-sheen: linear-gradient(135deg, rgb(255 255 255 / 8%), transparent 40%, rgb(132 148 213 / 2%));
-      --glass-edge-light: rgb(255 255 255 / 38%); --glass-edge-shade: rgb(89 103 145 / 13%);
+      --glass-sheen: radial-gradient(115% 90% at 10% 0%, rgb(255 255 255 / 46%), rgb(255 255 255 / 12%) 30%, transparent 65%), linear-gradient(155deg, rgb(255 255 255 / 10%), transparent 46%, rgb(112 137 205 / 6%));
+      --glass-edge-light: rgb(255 255 255 / 78%); --glass-edge-shade: rgb(76 96 146 / 19%);
+      --glass-blur: 16px; --glass-saturation: 150%; --glass-word-blur: 14px; --glass-word-saturation: 145%;
+      --glass-shadow-panel: 0 2px 5px rgb(32 44 77 / 6%), 0 18px 48px rgb(32 44 77 / 15%);
+      --glass-shadow-word: 0 2px 4px rgb(32 44 77 / 6%), 0 12px 30px rgb(32 44 77 / 13%);
+      --glass-shadow-launcher: 0 2px 4px rgb(32 44 77 / 8%), 0 9px 25px rgb(32 44 77 / 15%);
       --launcher-paper: #f8f7fb; --launcher-ink: #3c3547; --launcher-line: #e3dfe9;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -2188,13 +2192,13 @@
     .mark:active { background: var(--mark-hover); }
     .mark[data-active] { background: var(--mark-selected); }
     .mark.saved-encounter-mark { background: var(--soft); border-bottom: 1px dotted var(--muted); border-radius: 2px; }
-    .mark:focus-visible { outline: 2px solid #8f81ad; outline-offset: 2px; }
+    .mark:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .inline-hit { appearance: none; -webkit-appearance: none; position: absolute; pointer-events: auto; padding: 0; margin: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .inline-hit.inline-recommendation { background: var(--mark-tint); }
     .inline-hit[aria-pressed="true"] { background: var(--mark-selected); }
     :host([data-native-highlights]) .mark, :host([data-native-highlights]) .inline-hit { background: transparent; }
     :host([data-native-highlights]) .saved-encounter-mark { border-bottom: 0; }
-    .inline-hit:focus-visible { outline: 2px solid #8f81ad; outline-offset: 2px; }
+    .inline-hit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .entry { padding: 4px 0 16px; }
     .entry-term { font: 600 29px/1.25 Georgia, serif; color: var(--ink); overflow-wrap: anywhere; }
     .entry-definition { margin: 14px 0 18px; font-size: 18px; line-height: 1.6; }
@@ -2209,7 +2213,7 @@
     .gloss-word { appearance: none; -webkit-appearance: none; display: inline; font: inherit; letter-spacing: inherit; line-height: inherit; color: inherit; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 3px; vertical-align: baseline; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .gloss-word.gloss-expression-active { background: var(--mark-selected); }
     .gloss-word[aria-pressed="true"] { background: var(--mark-selected); }
-    .gloss-word:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
+    .gloss-word:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .gloss-help { border-top: 1px solid var(--separator); margin-top: 7px; padding-top: 6px; }
     .gloss-help-text { min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; padding: 5px 0 0; }
     .gloss-help-meaning, .gloss-help-chinese { margin: 0; }
@@ -2254,8 +2258,10 @@
     input.word-transparency-range { width: 100%; height: 44px; min-height: 44px; padding: 0; margin: 4px 0 0; border: 0; border-radius: 0; background: transparent; accent-color: var(--switch-on); cursor: pointer; }
     input.word-transparency-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
     .word-transparency-ends { display: flex; justify-content: space-between; margin-top: -3px; font-size: 12px; color: var(--muted); }
-    .word-opacity-preview { margin-top: 12px; padding: 12px; border-radius: 18px; background: linear-gradient(125deg, rgb(145 164 218 / 35%), transparent 55%), repeating-linear-gradient(0deg, transparent 0 10px, rgb(133 120 174 / 18%) 10px 12px, transparent 12px 22px), var(--soft); }
-    .word-opacity-sample { padding: 12px 16px; border-radius: 14px; background: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88)); color: var(--ink); }
+    /* Soft local shapes preview transmission without adding another live
+       backdrop filter inside the settings panel. The real page has one blur. */
+    .word-opacity-preview { margin-top: 12px; padding: 14px; border-radius: 20px; background: radial-gradient(ellipse at 10% 10%, rgb(133 171 225 / 65%), transparent 62%), radial-gradient(ellipse at 92% 86%, rgb(176 143 208 / 55%), transparent 60%), repeating-linear-gradient(0deg, transparent 0 14px, rgb(116 124 171 / 5%) 17px, rgb(116 124 171 / 14%) 20px, rgb(116 124 171 / 5%) 23px, transparent 26px 36px), var(--soft); }
+    .word-opacity-sample { position: relative; padding: 12px 16px; border: 1px solid transparent; border-radius: 16px; background: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88)); color: var(--ink); }
     .word-opacity-sample strong { display: block; font-size: 17px; }
     .word-opacity-sample span { display: block; margin-top: 2px; font-size: 14px; }
     .word-transparency-reset { margin-top: 4px; min-height: 44px; padding: 6px 0; border: 0; background: transparent; color: var(--accent); font-size: 13px; }
@@ -2362,7 +2368,7 @@
     .inline-actions > .primary { flex: 1; background: var(--mark-tint); font-weight: 600; }
     .inline-actions > .button:active { background: var(--mark-selected); }
     .inline-actions > .button:disabled { opacity: .45; cursor: default; }
-    .inline-mode .button:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
+    .inline-mode .button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .word-mode .sheet {
       position: absolute; pointer-events: auto; width: 320px; max-width: calc(100vw - 24px);
       border: 1px solid var(--line); border-radius: 23px; padding: 0; overflow: visible;
@@ -2388,7 +2394,7 @@
     .word-mode .entry-definition { margin: 3px 0 13px; font-size: 16px; line-height: 1.55; }
     .word-mode .button { background: transparent; border-color: transparent; padding: 8px 0; min-height: 44px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--accent); }
     .word-mode .button:active { background: var(--action-well); }
-    .word-mode .button:focus-visible, .word-mode summary:focus-visible { outline: 2px solid #a497ba; outline-offset: 2px; }
+    .word-mode .button:focus-visible, .word-mode summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .word-mode .gloss { margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.55; }
     .word-mode .sentence-entry-action { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 8px 0; text-align: left; }
     .sentence-tools { margin: 0 0 8px; gap: 4px; }
@@ -2540,8 +2546,11 @@
         --mark-tint: rgb(181 166 215 / 17%); --mark-hover: rgb(181 166 215 / 25%); --mark-selected: rgb(181 166 215 / 30%);
         --glass-panel: rgb(27 30 43 / 92%); --glass-word: rgb(25 29 42 / 64%); --word-card-rgb: 25 29 42;
         --glass-launcher: rgb(29 34 50 / 64%); --glass-border: rgb(214 224 255 / 7%);
-        --glass-sheen: linear-gradient(135deg, rgb(221 235 255 / 3%), transparent 40%, rgb(128 145 208 / 1%));
-        --glass-edge-light: rgb(222 234 255 / 22%); --glass-edge-shade: rgb(0 0 0 / 18%);
+        --glass-sheen: radial-gradient(115% 90% at 10% 0%, rgb(224 238 255 / 17%), rgb(224 238 255 / 4%) 30%, transparent 65%), linear-gradient(155deg, rgb(221 235 255 / 4%), transparent 46%, rgb(128 145 208 / 5%));
+        --glass-edge-light: rgb(225 239 255 / 44%); --glass-edge-shade: rgb(0 0 0 / 26%);
+        --glass-shadow-panel: 0 3px 8px rgb(0 0 0 / 15%), 0 18px 48px rgb(0 0 0 / 29%);
+        --glass-shadow-word: 0 2px 6px rgb(0 0 0 / 20%), 0 12px 34px rgb(0 0 0 / 28%);
+        --glass-shadow-launcher: 0 3px 7px rgb(0 0 0 / 21%), 0 10px 26px rgb(0 0 0 / 29%);
         --launcher-paper: #29272f; --launcher-ink: #eeebf4; --launcher-line: #45414d;
       }
       .overlay.word-mode, .overlay.inline-mode { --paper: #242434; --ink: #fbfaff; --muted: #f0edff; --line: #424057; --soft: #343047; --accent: #f2ebff; --glass-panel: rgb(37 36 43 / 95%); }
@@ -2551,24 +2560,25 @@
     @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
       .overlay:not([hidden]) .sheet {
         background-color: var(--glass-panel); background-image: var(--glass-sheen); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
-        box-shadow: 0 2px 6px rgb(29 35 58 / 5%), 0 18px 48px rgb(29 35 58 / 14%);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+        box-shadow: var(--glass-shadow-panel);
       }
       .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet {
         background-color: var(--glass-word); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(14px) saturate(145%); backdrop-filter: blur(14px) saturate(145%);
-        box-shadow: 0 1px 3px rgb(29 35 58 / 5%), 0 10px 28px rgb(29 35 58 / 12%);
+        -webkit-backdrop-filter: blur(var(--glass-word-blur)) saturate(var(--glass-word-saturation)); backdrop-filter: blur(var(--glass-word-blur)) saturate(var(--glass-word-saturation));
+        box-shadow: var(--glass-shadow-word);
       }
       .launcher:not([hidden]), .article-menu:not([hidden]) {
         background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: var(--glass-border);
-        -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
-        box-shadow: 0 3px 8px rgb(29 23 41 / 6%), 0 8px 24px rgb(29 23 41 / 12%);
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+        box-shadow: var(--glass-shadow-launcher);
       }
       @media (prefers-color-scheme: dark) {
-        .overlay:not(.word-mode):not(.inline-mode):not([hidden]) .sheet { box-shadow: 0 3px 8px #0002, 0 18px 48px #0004; }
-        .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { box-shadow: 0 2px 6px #0003, 0 12px 34px #0004; }
-        .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; }
+        .overlay:not(.word-mode):not(.inline-mode):not([hidden]) .sheet { box-shadow: var(--glass-shadow-panel); }
+        .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { box-shadow: var(--glass-shadow-word); }
+        .launcher:not([hidden]), .article-menu:not([hidden]) { box-shadow: var(--glass-shadow-launcher); }
       }
+      .word-opacity-sample { background-image: var(--glass-sheen); box-shadow: var(--glass-shadow-word); }
     }
     /* One continuous backdrop and one native hairline. Do not stack a mask,
        inset shadow, or reading plate over the same rounded edge: their raster
@@ -2576,13 +2586,13 @@
     @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet,
       .launcher:not([hidden]), .article-menu:not([hidden]) { border-color: transparent; }
-      .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before {
+      .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before, .word-opacity-sample::before {
         content: ''; position: absolute; inset: 0; border-radius: inherit;
         border: 1px solid var(--glass-edge-shade); border-top-color: var(--glass-edge-light); border-left-color: var(--glass-edge-light);
         background: none; pointer-events: none; z-index: 2;
       }
       @media (min-resolution: 2dppx) {
-        .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before { border-width: .5px; }
+        .overlay:not([hidden]) .sheet::before, .launcher:not([hidden])::before, .article-menu:not([hidden])::before, .word-opacity-sample::before { border-width: .5px; }
       }
     }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -2591,7 +2601,8 @@
         -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none;
       }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { background-color: var(--paper); }
-      .word-opacity-sample { background: var(--paper); }
+      .word-opacity-sample { background: var(--paper); box-shadow: none; border-color: var(--muted); }
+      .word-opacity-sample::before { display: none; }
       .overlay:not([hidden]) .sheet, .overlay.word-mode:not([hidden]) .sheet, .overlay.inline-mode:not([hidden]) .sheet { border-color: var(--muted); box-shadow: 0 4px 18px #0002; }
       .launcher:not([hidden]), .article-menu:not([hidden]) { background-color: var(--launcher-paper); border-color: var(--launcher-ink); color: var(--launcher-ink); box-shadow: 0 3px 12px #0002; }
       .sheet::before, .sheet::after, .launcher::before, .article-menu::before { display: none; }
@@ -2607,7 +2618,8 @@
         -webkit-backdrop-filter: none; backdrop-filter: none; background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none;
       }
       .overlay.word-mode, .overlay.inline-mode { --paper: Canvas; --ink: CanvasText; --muted: CanvasText; --line: CanvasText; --soft: Canvas; --accent: LinkText; }
-      .word-opacity-sample { background: Canvas; color: CanvasText; }
+      .word-opacity-sample { background: Canvas; color: CanvasText; box-shadow: none; border-color: CanvasText; }
+      .word-opacity-sample::before { display: none; }
       summary::before { background: CanvasText; forced-color-adjust: none; }
       .display-option input { border-color: ButtonText; background: Canvas; forced-color-adjust: none; }
       .display-option input:checked { background: Highlight; }
@@ -2676,17 +2688,41 @@
     .launcher-menu[inert] .launcher-option { pointer-events: none; }
     .launcher-option:active { background-color: var(--soft); }
     .launcher-option:disabled { opacity: .55; cursor: default; }
+    /* Press the icon inside its droplet, leaving the shell's reversible orbit
+       animation and the full-sized touch target independent. */
+    .launcher-option { transition: background-color .18s ease, color .18s ease; }
+    .launcher-option > .launcher-icon, .launcher-mark { transition: transform .36s cubic-bezier(.2,1.35,.35,1); transform-origin: center; }
+    .launcher-option:not(:disabled):active > .launcher-icon { transform: scale(.88); transition-duration: .08s; }
+    .article-dock .launcher:active .launcher-mark { transform: scale(.91); transition-duration: .1s; }
+    .launcher-necks { position: absolute; inset: 0; pointer-events: none; }
+    .launcher-neck { position: absolute; left: 27px; top: 27px; width: var(--neck-length); height: 48px; transform-origin: 0 50%; transform: translateY(-50%) rotate(var(--neck-angle)); pointer-events: none; }
+    .launcher-neck > svg { display: block; width: 100%; height: 100%; overflow: visible; transform-origin: 0 50%; opacity: 0; pointer-events: none; }
+    @media (hover: hover) and (pointer: fine) {
+      .sheet .button.quiet:not(:disabled):hover, .word-mode .button:not(:disabled):hover { background-color: var(--action-well); }
+      .launcher-option:not(:disabled):hover { background-color: var(--soft); }
+    }
     .launcher-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .launcher-option:focus-visible, .article-dock button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
     @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-      .launcher-core, .launcher-option { background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: transparent; -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%); }
+      .launcher-core, .launcher-option { background-color: var(--glass-launcher); background-image: var(--glass-sheen); border-color: transparent; box-shadow: var(--glass-shadow-launcher); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); }
       .launcher-core::before, .launcher-option::before { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1px solid var(--glass-edge-shade); border-top-color: var(--glass-edge-light); border-left-color: var(--glass-edge-light); pointer-events: none; }
       @media (min-resolution: 2dppx) { .launcher-core::before, .launcher-option::before { border-width: .5px; } }
     }
-    @media (prefers-color-scheme: dark) { .launcher-core, .launcher-option { box-shadow: 0 3px 8px #0003, 0 8px 24px #0004; } }
+    @media (prefers-color-scheme: dark) { .launcher-core, .launcher-option { box-shadow: var(--glass-shadow-launcher); } }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
       .launcher-core, .launcher-option { background: var(--launcher-paper); border-color: var(--launcher-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
       .launcher-core::before, .launcher-option::before { display: none; }
+      .launcher-necks { display: none; }
+    }
+    @media (forced-colors: active) {
+      .launcher-core, .launcher-option, .article-dock .article-menu { background: Canvas; color: ButtonText; border-color: ButtonText; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+      .launcher-core::before, .launcher-option::before, .launcher-necks { display: none; }
+      .launcher-option:not(:disabled):hover, .launcher-option:not(:disabled):active { background: Highlight; color: HighlightText; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .launcher-option, .launcher-option > .launcher-icon, .launcher-mark { transition: none; }
+      .launcher-option:not(:disabled):active > .launcher-icon, .article-dock .launcher:active .launcher-mark { transform: none; }
+      .launcher-necks { display: none; }
     }
   `;
   shadow.append(style);
@@ -2743,6 +2779,20 @@
   const articleDock = el('div', 'article-dock');
   const launcherCore = el('div', 'launcher-core');
   launcherCore.append(launcher, articleMenu);
+  // Decorative capillary necks sit behind the five glass surfaces. They never
+  // filter the backdrop or intercept a tap; the visible gaps stay page content.
+  const launcherNecks = el('div', 'launcher-necks');
+  launcherNecks.setAttribute('aria-hidden', 'true'); launcherNecks.inert = true; launcherNecks.hidden = true;
+  for (let index = 0; index < 4; index++) {
+    const neck = el('div', 'launcher-neck');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 100 48'); svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', 'M0 10C28 10 32 14 50 14S72 10 100 10V38C72 38 68 34 50 34S28 38 0 38Z');
+    path.setAttribute('fill', 'var(--glass-launcher)');
+    svg.append(path); neck.append(svg); launcherNecks.append(neck);
+  }
   const launcherMenu = el('div', 'launcher-menu');
   launcherMenu.id = 'xenglish-launcher-menu';
   launcherMenu.setAttribute('role', 'menu');
@@ -2757,7 +2807,11 @@
     shape.setAttribute('d', path); icon.append(shape); return icon;
   }
   function launcherOptionLabel(option, label, path) {
-    option.replaceChildren(launcherIcon(path), el('span', 'launcher-option-label', label));
+    // A repeated open may reverse an in-flight glyph fade. Keep the same SVG
+    // when its meaning is unchanged instead of replacing its animation target.
+    if (option.getAttribute('aria-label') !== label || option.querySelector('path')?.getAttribute('d') !== path) {
+      option.replaceChildren(launcherIcon(path), el('span', 'launcher-option-label', label));
+    }
     option.setAttribute('aria-label', label); option.title = label;
   }
   const menuHome = button('阅读控制', () => { setLauncherMenu(false); open(null, articleMenu); }, 'launcher-option');
@@ -2800,7 +2854,7 @@
   launcherOptionLabel(menuHome, '阅读控制', 'M4 5h6a3 3 0 0 1 3 3v12a4 4 0 0 0-4-2H4z M13 8a3 3 0 0 1 3-3h4v13h-4a3 3 0 0 0-3 2');
   launcherOptionLabel(menuSettings, '设置', 'M5 4v16 M12 4v16 M19 4v16 M2 8h6 M9 16h6 M16 9h6');
   launcherOptionLabel(menuSaved, '收藏', 'M6 4h12v17l-6-4-6 4z');
-  articleDock.append(launcherCore, launcherMenu);
+  articleDock.append(launcherNecks, launcherCore, launcherMenu);
   shadow.append(articleDock);
   let launcherMenuOpen = false;
   let launcherAnimations = [];
@@ -2820,6 +2874,7 @@
     for (const animation of launcherAnimations) animation.cancel();
     launcherAnimations = [];
     launcherMenu.hidden = true;
+    launcherNecks.hidden = true;
     syncArticleEntry();
   }
   function layoutLauncherOrbit() {
@@ -2847,6 +2902,9 @@
     for (const [index, option] of [...launcherMenu.children].entries()) {
       option.style.setProperty('--orbit-x', `${3 + points[index].x}px`);
       option.style.setProperty('--orbit-y', `${3 + points[index].y}px`);
+      const neck = launcherNecks.children[index];
+      neck.style.setProperty('--neck-length', `${Math.hypot(points[index].x, points[index].y)}px`);
+      neck.style.setProperty('--neck-angle', `${Math.atan2(points[index].y, points[index].x)}rad`);
     }
   }
   function setLauncherMenu(open, { immediate = false, focus = false } = {}) {
@@ -2867,30 +2925,54 @@
       for (const animation of launcherAnimations) animation.cancel();
       launcherAnimations = [];
       launcherMenu.hidden = !open;
+      launcherNecks.hidden = true;
       if (!open) syncArticleEntry();
     } else if (changed) {
       if (!launcherAnimations.length && open) {
+        launcherNecks.hidden = false;
         const core = launcherCore.getBoundingClientRect();
         const started = document.timeline.currentTime;
         for (const [index, option] of [...launcherMenu.children].entries()) {
           const rect = option.getBoundingClientRect();
           const travelX = core.left + core.width / 2 - (rect.left + rect.width / 2);
           const travelY = core.top + core.height / 2 - (rect.top + rect.height / 2);
-          const frames = springSamples.map(({ offset }) => {
-            // Higher damping limits overshoot without clipping a spring curve.
-            // Every surface starts on this clock and reaches rest at 456 ms.
-            const damping = .8; const frequency = 10.8; const damped = .6;
-            const p = offset === 1 ? 1 : 1 - Math.exp(-damping * frequency * offset) *
-              (Math.cos(frequency * damped * offset) + damping / damped * Math.sin(frequency * damped * offset));
-            return { offset, opacity: Math.min(1, offset / .28), transform: `translate(${travelX * (1 - p)}px, ${travelY * (1 - p)}px) scale(${.62 + .38 * p})` };
+          const angle = Math.atan2(-travelY, -travelX);
+          const poses = springSamples.map(({ offset }) => {
+            // A short cohesive pull precedes separation; the drop then rounds
+            // back to a circle. All deformation is sampled once, never on scroll.
+            const time = Math.max(0, (offset - .08) / .92);
+            const damping = .78, frequency = 9.6, damped = Math.sqrt(1 - damping * damping);
+            const p = offset === 1 ? 1 : 1 - Math.exp(-damping * frequency * time) *
+              (Math.cos(frequency * damped * time) + damping / damped * Math.sin(frequency * damped * time));
+            const pull = Math.sin(Math.PI * Math.min(1, offset / .66)) ** 2;
+            const size = .45 + .55 * p;
+            return { offset, p, size, pull };
           });
+          const frames = poses.map(({ offset, p, size, pull }) => ({ offset,
+            opacity: Math.min(1, Math.max(0, (offset - .08) / .26)),
+            transform: `translate(${travelX * (1 - p)}px, ${travelY * (1 - p)}px) rotate(${angle}rad) scale(${size * (1 + .2 * pull)}, ${size * (1 - .14 * pull)}) rotate(${-angle}rad)`
+          }));
           const animation = option.animate(frames, { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
           animation.id = 'xenglish-launcher-split'; animation.startTime = started;
           launcherAnimations.push(animation);
+          // Labels emerge only once their drops have cleared the main body;
+          // they should never overlap the central close glyph during fission.
+          const iconAnimation = option.firstElementChild.animate(poses.map(({ offset }) => ({
+            offset, opacity: Math.min(1, Math.max(0, (offset - .24) / .32))
+          })), { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
+          iconAnimation.id = 'xenglish-launcher-glyph'; iconAnimation.startTime = started;
+          launcherAnimations.push(iconAnimation);
+          const neck = launcherNecks.children[index].firstElementChild;
+          const neckAnimation = neck.animate(poses.map(({ offset, p }) => ({ offset,
+            opacity: offset < .12 ? offset / .12 : Math.max(0, 1 - (offset - .3) / .2),
+            transform: `scale(${Math.max(.001, p)}, ${Math.max(.001, 1 - Math.min(1, offset / .53) ** 4)})`
+          })), { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
+          neckAnimation.id = 'xenglish-launcher-neck'; neckAnimation.startTime = started;
+          launcherAnimations.push(neckAnimation);
         }
         const coreAnimation = launcherCore.animate(springSamples.map(({ offset }) => {
-          const pressure = Math.sin(Math.PI * offset) * Math.exp(-offset * 4);
-          return { offset, transform: `scale(${1 + .065 * pressure}, ${1 - .07 * pressure})` };
+          const pressure = Math.sin(Math.PI * offset) * Math.exp(-offset * 3);
+          return { offset, transform: `scale(${1 + .12 * pressure}, ${1 - .1 * pressure})` };
         }), { duration: 456, easing: 'linear', fill: 'both' });
         coreAnimation.id = 'xenglish-launcher-core'; coreAnimation.startTime = started;
         launcherAnimations.push(coreAnimation);

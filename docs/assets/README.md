@@ -1,5 +1,7 @@
 # 预览来源
 
+0.31.0 的[浅色水滴入口](droplet-v0.31.0-light.png)、[深色入口](droplet-v0.31.0-dark.png)与[分裂过程](droplet-v0.31.0-sequence.png)来自当前真实脚本，390 × 700 px 桌面 Chromium，使用本地原创模拟正文。过程图组合了 80 / 130 / 180 / 240 / 456 ms 的实际浏览器局部截图；[原速录像](droplet-v0.31.0-motion.mp4)展示触摸长按、收回和键盘中途反向，没有变速。[来源与校验值](droplet-v0.31.0-provenance.json)包含脚本和媒体 SHA-256。`npm run preview:droplet` 可重新生成原始截图、WebM 录像及采样，输出在忽略目录 `artifacts/droplet-review/`；MP4 由原始 WebM 等速转码。没有真实 Key、个人阅读数据或外部模型请求，桌面模拟不代表 iPhone Safari 真机手势或帧率。
+
 `library-v0.23.0-light.png` 与 `library-detail-v0.23.0-dark.png` 是 0.23.0 实际脚本的收藏列表和详情，390 × 844 px、DPR 1、桌面 Chromium 153.0.8010.12，以浏览器触摸操作进入，未裁剪或另行编辑。[释义内收藏的来源标识](library-gloss-v0.23.0-light.png)展示 AI 释义语境及所属主词条。`library-v0.23.0-motion.mp4` 保留原始播放速度，展示收藏详情、原形与原文形式、返回与回想，以及总控、设置和卡内提示书签。[源码、图片和录像校验值](library-v0.23.0-provenance.json)记录来源，源码 SHA-256 为 `df9b9b5e683d8a2bd381ed634a65c8b1dae30e9bf41e12638b15376631ac48b6`。运行 `XENGLISH_CAPTURE_ENGINE=chromium npm run preview:collection` 可复现；完整 32 张截图与检查结果留在忽略目录 `artifacts/library-design-review/chromium/`，覆盖 390 × 844、320 × 568 和 320 × 480 px。
 
 以上正文、释义、收藏和笔记均为原创本地模拟数据，没有真实 Key、个人阅读记录或外部请求。列表、原形详情、普通详情及回想的模型、词典和目录请求计数均为零；卡内提示及其收藏详情经过两次主动查词，累计有两次模拟模型请求、两次模拟词典请求，目录请求为零，保存与浏览没有增加请求。计数来自本地 GM mock，不代表真实服务用量。Linux WebKit 在本环境报告背景滤镜已开启，但模糊绘制与 Chromium 不同，因此这里采用 Chromium 审阅材质；自动化仍单独检查 WebKit。图片与录像不代表 iPhone 真机的滤镜、系统选区或帧率。

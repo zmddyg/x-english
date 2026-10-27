@@ -1,6 +1,6 @@
 const { test, expect, chromium, devices } = require('@playwright/test');
 const { chromiumOptions } = require('../scripts/chromium-options');
-const { mount, launcher, dialog, close, selectText, DEFINITION, requestCount, scrollPage, enterPicking, openHome } = require('./helpers');
+const { mount, MANUAL_CONFIG, launcher, dialog, close, selectText, DEFINITION, requestCount, scrollPage, enterPicking, openHome } = require('./helpers');
 const { readPNG, meanDifference, readableGlyphPixels } = require('./glass-edge-pixels');
 
 const settle = page => dialog(page).evaluate(async panel => {
@@ -73,8 +73,13 @@ async function probeBackdrop(page, color) {
 
 async function assertRenderedUniformity(page, testInfo, colorScheme) {
   await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-  await mount(page);
+  // Probe deliberate translucency. The default became 12% in 0.24.1 and no
+  // longer transmits the >50 channel levels this clear-glass check requires.
+  // Keep the pixel and glyph thresholds; exercise the actual user preference.
+  await mount(page, { config: { ...MANUAL_CONFIG, wordCardTransparency: 35 } });
   await openWord(page);
+  const fill = await dialog(page).evaluate(panel => getComputedStyle(panel).backgroundColor);
+  expect(Number(fill.match(/[\d.]+/g).at(-1))).toBeCloseTo(.65);
   const sample = await assertLayers(page);
   const dark = await probeBackdrop(page, '#000');
   const light = await probeBackdrop(page, '#fff');
