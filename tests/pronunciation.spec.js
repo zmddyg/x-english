@@ -350,11 +350,24 @@ test('dictionary grounding keeps exact-headword senses as same-call references a
 
 
 test('closing after bounded grounding wait prevents a delayed Cambridge failure from starting a fallback GET', async ({ page }) => {
-  await setup(page, { cambridgeDelay: 1400, config: { ...MANUAL_CONFIG, showPhonetic: false } });
-  await lookup(page);
+  await setup(page, { cambridgeDelay: 1400, config: { ...MANUAL_CONFIG, showPhonetic: false }, beforeInject: async page => {
+    const now = new Date('2026-10-27T00:00:00Z');
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
+    await page.clock.pauseAt(now);
+  } });
+  await selectText(page, 'paradigm');
+  await page.getByRole('button', { name: '查询选中的 paradigm', exact: true }).tap();
+  await expect.poll(() => page.evaluate(() => window.__pronunciationMock.cambridgeRequests.length)).toBe(1);
+  // Cross the 700 ms grounding bound and finish the 25 ms AI fixture, while
+  // keeping the delayed dictionary failure pending until after dismissal.
+  await page.clock.runFor(750);
+  await expect(dialog(page).locator('.entry-definition')).toBeVisible();
   expect(await requestCount(page)).toBe(1);
   expect(await dictionaryCalls(page)).toHaveLength(0);
+  expect(await page.evaluate(() => window.__pronunciationMock.cambridgeRequests[0].completed)).toBe(false);
   await close(page);
+  await expect(dialog(page)).toBeHidden();
+  await page.clock.runFor(700);
   await expect.poll(() => page.evaluate(() => window.__pronunciationMock.cambridgeRequests[0]?.completed)).toBe(true);
   expect(await allDictionaryCalls(page)).toHaveLength(1);
   expect(await dictionaryCalls(page)).toHaveLength(0);

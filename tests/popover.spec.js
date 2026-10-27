@@ -251,6 +251,7 @@ test('settings cancel and save return to the same completed word without new req
   const traffic = () => page.evaluate(() => ({ ai: window.__gm.requests.length, dictionary: window.__gm.dictionaryRequests.length }));
   const before = await traffic();
   for (const action of ['取消', '保存并返回']) {
+    const sourceScroll = await page.evaluate(() => scrollY);
     await openSettings(page);
     await dialog(page).getByRole('button', { name: action, exact: true }).click();
     await expect(dialog(page)).toHaveClass(/word-mode/);
@@ -259,9 +260,15 @@ test('settings cancel and save return to the same completed word without new req
     await expect(dialog(page).getByText(EXAMPLE.example, { exact: true })).toBeVisible();
     await expect(dialog(page).getByText(EXAMPLE.chinese, { exact: true })).toBeVisible();
     await unlocked(page);
+    // Modal unlock has a guarded next-frame scroll repair. Settle that repair
+    // before the next programmatic scroll, which is not deliberate user input.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.evaluate(() => scrollY)).toBe(sourceScroll);
     expect(await traffic()).toEqual(before);
   }
   await scrollPage(page, 950);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await page.evaluate(() => scrollY)).toBe(950);
   await expect(launcher(page)).toBeVisible();
   await launcher(page).tap();
   await expect(dialog(page).getByRole('button', { name: '点词即查', exact: true })).toBeVisible();
