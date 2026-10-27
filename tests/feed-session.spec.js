@@ -97,7 +97,7 @@ test('original text taps still work throughout the feed when transparent hit tar
   const next = await originalPoint(page, 'tweet-b', 'coffee');
   await page.touchscreen.tap(next.x, next.y);
   await expect(dialog(page).getByRole('heading', { name: 'coffee', exact: true })).toBeVisible();
-  expect((await requests(page)).map(call => call.input.term)).toEqual(['contrition', 'coffee']);
+  await expect.poll(async () => (await requests(page)).map(call => call.input.term)).toEqual(['contrition', 'coffee']);
 });
 
 test('recycling the starting tweet retires its pending word but keeps later tweets selectable', async ({ page }) => {
