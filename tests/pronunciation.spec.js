@@ -288,7 +288,10 @@ test('reading imported favorites neither trusts backup IPA nor contacts a dictio
   await page.reload();
   await inject(page);
   await openLauncherMenu(page);
-  await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
+  const savedMenuItem = page.getByRole('menuitem', { name: '收藏', exact: true });
+  await savedMenuItem.focus();
+  await expect(savedMenuItem).toBeFocused();
+  await page.keyboard.press('Enter');
   await dialog(page).getByRole('button', { name: '查看收藏 paradigm', exact: true }).tap();
   await expect(ipa(page)).toHaveText('/ˈpærədaɪm/');
   expect(await allDictionaryCalls(page)).toHaveLength(0);
