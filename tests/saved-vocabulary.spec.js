@@ -47,7 +47,12 @@ async function mountSaved(page, entries = [], options = {}) {
 async function library(page) {
   if (await dialog(page).isVisible()) await close(page);
   await openLauncherMenu(page);
-  await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
+  // Complete the keyboard path that opened the menu, without a pointer
+  // stability wait while the reloaded page's launcher geometry settles.
+  const savedMenuItem = page.getByRole('menuitem', { name: '收藏', exact: true });
+  await savedMenuItem.focus();
+  await expect(savedMenuItem).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(dialog(page).getByRole('heading', { name: '收藏', exact: true })).toBeVisible();
 }
 

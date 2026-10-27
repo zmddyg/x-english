@@ -107,6 +107,9 @@ test('turning fast mode off restores saving pace for the next unread source', as
   await fastToggle(page).uncheck();
   await expect.poll(() => storedConfig(page)).toMatchObject({ glmFastMode: false });
   await close(page);
+  // Let the modal's guarded next-frame position restoration finish before
+  // this programmatic scroll; a paused rAF is not deliberate user input.
+  await advance(page, 16);
   await scrollPage(page, 220);
   await advance(page, 3000);
   expect(await requestCount(page)).toBe(1);

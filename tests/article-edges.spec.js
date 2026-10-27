@@ -85,5 +85,5 @@ for (const site of sites) test(`${site.name} clips picking at native edges and r
   const recovered = await wordPoint(page, site, site.word);
   await page.touchscreen.tap(recovered.x, recovered.y);
   await expect(dialog(page).getByRole('heading', { name: site.word, exact: true })).toBeVisible();
-  expect(await requestCount(page)).toBe(2);
+  await expect.poll(() => requestCount(page)).toBe(2);
 });

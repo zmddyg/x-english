@@ -33,8 +33,8 @@ async function setup(page, records = [entry()], cached = [], options = {}) {
   await expect(dialog(page).locator('.saved-library')).toBeVisible();
 }
 
-async function holdDictionary(page) {
-  await page.evaluate(() => {
+async function holdDictionary(page, response = null) {
+  await page.evaluate(response => {
     const original = GM.xmlHttpRequest;
     window.__heldDictionary = [];
     window.__releaseDictionary = [];
@@ -43,10 +43,13 @@ async function holdDictionary(page) {
       const index = window.__heldDictionary.length;
       window.__heldDictionary.push(options.url);
       return new Promise((resolve, reject) => {
-        window.__releaseDictionary[index] = () => original(options).then(resolve, reject);
+        window.__releaseDictionary[index] = () => {
+          if (!response) return original(options).then(resolve, reject);
+          options.onload?.(response); resolve(response);
+        };
       });
     };
-  });
+  }, response);
 }
 
 test('collection rows and details use trusted cached IPA and contextual POS without any network', async ({ page }) => {
@@ -240,17 +243,24 @@ test('a rejected headword save keeps the original collection entry and does not 
 });
 
 test('late dictionary completion after leaving a detail cannot change the next favorite or persist a cancelled headword', async ({ page }) => {
+  // Exercise a successful late result. The generic fixture returns 404 for
+  // "methods"; a cancelled miss correctly skips fallback and has no IPA to cache.
+  const lateMethods = { status: 200, responseText: '<div class="dictionary" data-id="cald4"><div class="entry-body__el"><div class="pos-header dpos-h"><span class="hw dhw">methods</span><span class="pos dpos">noun</span><span class="us dpron-i"><span class="ipa">ˈmeθədz</span></span></div></div></div>' };
   await setup(page, [entry('methods'), entry('paradigm')], [pronunciation('method', [variant('/ˈmeθəd/')])],
-    { beforeInject: holdDictionary });
+    { beforeInject: current => holdDictionary(current, lateMethods) });
   await row(page, 'methods').tap();
   await dialog(page).getByRole('button', { name: '补全词形与音标', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => window.__heldDictionary.length)).toBe(1);
+  expect(await page.evaluate(() => window.__heldDictionary[0])).toBe('https://dictionary.cambridge.org/dictionary/english/methods');
   await close(page);
   await openLauncherMenu(page);
   await page.getByRole('menuitem', { name: '收藏', exact: true }).tap();
   await row(page, 'paradigm').tap();
   await page.evaluate(() => window.__releaseDictionary[0]());
   await expect.poll(() => page.evaluate(key => window.__gm.store()[key].entries.some(value => value.word === 'methods'), PRONUNCIATION_KEY)).toBe(true);
+  const completed = await page.evaluate(key => window.__gm.store()[key].entries.find(value => value.word === 'methods'), PRONUNCIATION_KEY);
+  expect(completed).toMatchObject({ status: 'found', provider: 'cambridge' });
+  expect(completed.variants.some(value => value.phonetic === '/ˈmeθədz/')).toBe(true);
   await expect(dialog(page).getByRole('heading', { name: 'paradigm', exact: true })).toBeVisible();
   expect(await page.evaluate(key => window.__gm.store()[key].entries.find(value => value.term === 'methods').lemma, SAVED_KEY)).toBeUndefined();
   expect(await page.evaluate(() => window.__heldDictionary.length)).toBe(1);

@@ -95,6 +95,7 @@ for (const testid of ['twitterArticleRichTextView', 'longformRichTextComponent']
     await articleEntry(page).tap();
     await pickWord(page, 'thoughtful').tap();
     await expect(dialog(page).getByRole('heading', { name: 'thoughtful', exact: true })).toBeVisible();
+    await expect.poll(async () => (await requests(page)).map(call => call.input.term)).toEqual(['contrition', 'thoughtful']);
     expect((await requests(page))[1].input).toMatchObject({ term: 'thoughtful', tweet: 'A thoughtful article gives us plenty to discuss afterwards.' });
   });
 }
@@ -353,10 +354,10 @@ test('every visible short paragraph can be selected, including those outside the
   await articleEntry(page).tap();
   await tapArticleWord(page, '#short-5', 'Passage5');
   await expect(dialog(page).getByRole('heading', { name: 'Passage5', exact: true })).toBeVisible();
-  expect((await requests(page))[0].input).toMatchObject({ term: 'Passage5', tweet: 'Passage5 stays concise.' });
+  await expect.poll(async () => (await requests(page))[0]?.input).toMatchObject({ term: 'Passage5', tweet: 'Passage5 stays concise.' });
   await tapArticleWord(page, '#short-16', 'Passage16');
   await expect(dialog(page).getByRole('heading', { name: 'Passage16', exact: true })).toBeVisible();
-  expect((await requests(page))[1].input).toMatchObject({ term: 'Passage16', tweet: 'Passage16 stays concise.' });
+  await expect.poll(async () => (await requests(page))[1]?.input).toMatchObject({ term: 'Passage16', tweet: 'Passage16 stays concise.' });
   // The entire article need not produce offscreen transparent tap boxes.
   await expect(page.getByRole('button', { name: '选择 Passage29', exact: true })).toHaveCount(0);
 });
@@ -515,7 +516,7 @@ test('a display-contents article scope does not end picking after scrolling to i
   await expect(dialog(page)).toBeVisible();
   await tapArticleWord(page, '#p-obdurate', 'obdurate');
   await expect(dialog(page).getByRole('heading', { name: 'obdurate', exact: true })).toBeVisible();
-  expect((await requests(page))[0].input.tweet).toBe(await articleText(page, 'p-obdurate'));
+  await expect.poll(async () => (await requests(page))[0]?.input.tweet).toBe(await articleText(page, 'p-obdurate'));
 });
 
 test('sibling rich-text sections belong to the same continuous article picking session', async ({ page }) => {
@@ -531,8 +532,10 @@ test('sibling rich-text sections belong to the same continuous article picking s
   await centerArticleParagraph(page, 'section-second');
   await tapArticleWord(page, '#section-second', 'trenchant');
   await expect(dialog(page).getByRole('heading', { name: 'trenchant', exact: true })).toBeVisible();
+  // The title identifies the selection before dictionary preparation starts
+  // its model request. Wait for that request, not only the synchronous header.
+  await expect.poll(async () => (await requests(page)).map(call => call.input.term)).toEqual(['assiduous', 'trenchant']);
   const calls = await requests(page);
-  expect(calls.map(call => call.input.term)).toEqual(['assiduous', 'trenchant']);
   expect(calls[1].input.tweet).toBe(await articleText(page, 'section-second'));
 });
 
@@ -553,7 +556,7 @@ for (const change of ['remove', 'replace']) {
     await expect(dialog(page)).toHaveClass(/inline-mode/);
     await tapArticleWord(page, '#p-obdurate', 'obdurate');
     await expect(dialog(page).getByRole('heading', { name: 'obdurate', exact: true })).toBeVisible();
-    expect((await requests(page))[0].input.term).toBe('obdurate');
+    await expect.poll(async () => (await requests(page))[0]?.input.term).toBe('obdurate');
   });
 }
 
@@ -592,7 +595,7 @@ test('phrase mode can start a new paragraph range directly and stays in phrase m
   expect(await requestCount(page)).toBe(0);
   await dialog(page).getByRole('button', { name: '查看词义', exact: true }).tap();
   await expect(dialog(page).getByRole('heading', { name: 'obdurate reviewer', exact: true })).toBeVisible();
-  expect((await requests(page))[0].input).toMatchObject({ term: 'obdurate reviewer', tweet: await articleText(page, 'p-obdurate') });
+  await expect.poll(async () => (await requests(page))[0]?.input).toMatchObject({ term: 'obdurate reviewer', tweet: await articleText(page, 'p-obdurate') });
 });
 
 test('replacing the whole article body keeps its session but retires the old paragraph targets', async ({ page }) => {
@@ -604,7 +607,7 @@ test('replacing the whole article body keeps its session but retires the old par
   await expect(dialog(page)).toHaveClass(/inline-mode/);
   await tapArticleWord(page, '#p-contrition', 'contrition');
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
-  expect((await requests(page))[0].input.tweet).toBe(SENTENCE);
+  await expect.poll(async () => (await requests(page))[0]?.input.tweet).toBe(SENTENCE);
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await closeArticleWordCard(page);
   await expect(articleEntry(page)).toBeVisible();

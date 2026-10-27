@@ -2,6 +2,16 @@
 
 安装与正式源码都在根目录的 `x-english.user.js`，没有编译产物或后端。保留单文件便于 iPhone Userscripts 直接更新；本次未为前端交接进行大规模重构。
 
+## 0.31.0 水滴玻璃与分裂菜单
+
+`style.textContent` 的共享 `--glass-` 参数统一词卡、面板与圆形入口的静态高光、细边、模糊和阴影；每个真实表面继续只有一层背景滤镜。文字与原文定位不参加玻璃形变。
+
+`launcherNecks` 在 `.article-dock` 中承载四条装饰性 `.launcher-neck`，与主滴和菜单共用 `setLauncherMenu` 的可反向时间轴。黏连保持 `aria-hidden`、`inert` 和 `pointer-events: none`；仅在开合期间可见，完成关闭或减少动态效果时清理。预计算关键帧只改变 `transform` / `opacity`，不逐帧计算物理或更新模糊。增强对比度、减少透明度和强制颜色模式隐藏黏连并使用实色表面。
+
+配置、存储 key、缓存身份、请求路由与网页选词均沿用原行为；水滴装饰不产生 AI / 词典请求。针对性行为检查位于 `tests/launcher-droplet.spec.js`，桌面浏览器结果不代表 iPhone Safari 真机帧率。
+
+`tests/capture-droplet.js`（`npm run preview:droplet`）冻结当前脚本后采集阶段截图、原速触摸录像和可反向时间线，全部输出到忽略目录；仅精选不含个人数据的媒体进入 `docs/assets/`。
+
 ## 文件职责
 
 | 文件或目录 | 作用 |

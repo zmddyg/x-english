@@ -179,21 +179,10 @@ test('opening settings prevents a late definition from replacing the settings fo
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
   await dialog(page).getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
-  await expect(dialog(page).getByRole('button', { name: '重试', exact: true })).toBeVisible();
-  await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toHaveCount(0);
-  expect(await requestCount(page)).toBe(2);
-  const retry = dialog(page).getByRole('button', { name: '重试', exact: true });
-  await dialog(page).evaluate(node => Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished)));
-  // WebKit's locator auto-scroll can scroll the page past an already visible
-  // document-plane card. Verify its real hit target, then use the iPhone touch.
-  await expect.poll(() => retry.evaluate(node => {
-    const box = node.getBoundingClientRect();
-    return box.top >= 0 && box.bottom <= innerHeight &&
-      node.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node;
-  })).toBe(true);
-  const bounds = await retry.boundingBox();
-  await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  // The completed exact-context result is now cached. Returning may display it
+  // locally; it must neither replace the settings form nor send another query.
   await expect(dialog(page).getByText(DEFINITION.definition, { exact: true })).toBeVisible();
+  await expect(dialog(page).getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
   expect(await requestCount(page)).toBe(2);
 });
 

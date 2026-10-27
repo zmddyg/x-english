@@ -7,8 +7,21 @@ const failure = (code = '1305', { status = 429, after = '', message = 'PRIVATE_P
   status, responseHeaders: after ? `Retry-After: ${after}\r\n` : '', responseText: JSON.stringify({ error: { code, message } })
 });
 const tick = (page, ms = 10) => page.clock.runFor(ms);
-const reject = (page, index, response = failure()) => page.evaluate(({ index, response }) => window.__gm.respondRaw(index, response), { index, response });
-const respond = (page, index, value = DEFINITION) => page.evaluate(({ index, value }) => window.__gm.respond(index, value), { index, value });
+async function waitForAttempt(page, index) {
+  // Manual queries prepare independent dictionary evidence before their POST.
+  // Wait for the real mock attempt instead of silently responding to an index
+  // that does not exist yet; retry windows below still start at the response.
+  for (let elapsed = 0; elapsed < 700 && await requestCount(page) <= index; elapsed += 25) await tick(page, 25);
+  expect(await requestCount(page), `Inference attempt ${index} must exist before its response`).toBeGreaterThan(index);
+}
+const reject = async (page, index, response = failure()) => {
+  await waitForAttempt(page, index);
+  await page.evaluate(({ index, response }) => window.__gm.respondRaw(index, response), { index, response });
+};
+const respond = async (page, index, value = DEFINITION) => {
+  await waitForAttempt(page, index);
+  await page.evaluate(({ index, value }) => window.__gm.respond(index, value), { index, value });
+};
 async function setup(page, config = ZHIPU, beforeInject = null) {
   await mount(page, { config, autoRespond: false, beforeInject: async page => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -39,6 +52,15 @@ async function lookup(page, term = 'apology') {
   await page.getByRole('button', { name: `查询选中的 ${term}`, exact: true }).tap();
   await tick(page);
   await expect(dialog(page).getByRole('heading', { name: term, exact: true })).toBeVisible();
+  // A cached result can settle without transport. Otherwise measure timeout
+  // and retry assertions from an actual inference, not dictionary preparation.
+  for (let elapsed = 0; elapsed < 700; elapsed += 25) {
+    const ready = await page.evaluate(() => window.__fastTransport?.active > 0 ||
+      document.querySelector('#xenglish-root').shadowRoot.querySelector('.body').getAttribute('aria-busy') !== 'true');
+    if (ready) return;
+    await tick(page, 25);
+  }
+  throw new Error('Manual lookup did not finish dictionary preparation or settle locally');
 }
 
 test('busy GLM retries in 400 ms after failures, remains serial, and stops at the captured sixty-second window', async ({ page }) => {
@@ -131,6 +153,7 @@ for (const transportError of ['network', 'server']) test(`${transportError} tran
 test('changing words discards the old delayed retry and sends the new word immediately', async ({ page }) => {
   await setup(page); await lookup(page); await reject(page, 0, failure('1305', { after: '10' })); await tick(page);
   await pickWord(page, 'contrition').tap(); await tick(page);
+  await waitForAttempt(page, 1);
   expect((await requests(page)).map(request => request.input.term)).toEqual(['apology', 'contrition']);
   await respond(page, 1); await tick(page, 15000);
   expect(await requestCount(page)).toBe(2);
@@ -224,6 +247,7 @@ test('an expired waiting example stops showing loading while another inline look
   await dialog(page).getByRole('button', { name: '换个语境', exact: true }).tap(); await tick(page);
   await reject(page, 1, failure('1305', { after: '29' })); await tick(page);
   await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap(); await tick(page);
+  await waitForAttempt(page, 2);
   expect((await requests(page)).map(request => request.input.task)).toEqual(['define', 'example', 'gloss']);
   await tick(page, 31000);
   await expect(dialog(page).getByRole('alert')).toContainText('1305');

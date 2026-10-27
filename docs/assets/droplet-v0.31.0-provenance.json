@@ -1,0 +1,55 @@
+{
+  "sourceSHA256": "56f4d8fd9e5555b4bbc4ed55bf07af8a28a0da1a438b27ee1aefa169b45572d5",
+  "createdAt": "2026-10-27T03:10:01.982Z",
+  "engine": "Chromium desktop",
+  "actualIPhone": false,
+  "realAPIRequests": false,
+  "pausedFrames": {
+    "times": [
+      80,
+      130,
+      180,
+      240,
+      456
+    ],
+    "sharedAnimationLanes": 13,
+    "themes": [
+      "light",
+      "dark"
+    ]
+  },
+  "video": {
+    "file": "droplet-v0.31.0-motion.mp4",
+    "productionSpeed": true,
+    "interaction": "Actual CDP touch hold/release and touch close, documented keyboard toggle for in-flight close/reopen",
+    "requests": 0,
+    "conversion": "VP8 recording to H.264, same frame timing; no retiming"
+  },
+  "limitations": "Desktop Chromium captures and touch emulation do not establish iPhone Safari gestures or frame rate.",
+  "version": "0.31.0",
+  "captureScript": "../../tests/capture-droplet.js",
+  "command": "npm run preview:droplet",
+  "imageEdits": "Light/dark images unedited; sequence combines cropped actual browser frames with time labels.",
+  "files": [
+    {
+      "file": "droplet-v0.31.0-light.png",
+      "bytes": 55566,
+      "sha256": "207a2d5783c6e379dbfd08b63b9963924e45c478be6579cfb372607bcd3bd565"
+    },
+    {
+      "file": "droplet-v0.31.0-dark.png",
+      "bytes": 55497,
+      "sha256": "e9523a1e72a955797b0093072e8229e6cf416516330c3882af7c4ef50fdf1ea6"
+    },
+    {
+      "file": "droplet-v0.31.0-sequence.png",
+      "bytes": 221368,
+      "sha256": "d9a358d71a89d895c8fc78869bf60a0249d7c69651e93e3565eaecf35a1cae50"
+    },
+    {
+      "file": "droplet-v0.31.0-motion.mp4",
+      "bytes": 135942,
+      "sha256": "c8d569b7d9a682ef4fb15c0aed5a56b5c09e98132ead49d5f43b73fb67ff7c28"
+    }
+  ]
+}

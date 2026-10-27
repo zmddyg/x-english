@@ -17,8 +17,21 @@ const ROUTING = {
 const USAGE_KEY = 'xenglish.usage.v1';
 const CACHE_KEY = 'xenglish.cache.v1';
 const tick = (page, milliseconds = 25) => page.clock.runFor(milliseconds);
-const reject = (page, index, response) => page.evaluate(({ index, response }) => window.__gm.respondRaw(index, response), { index, response });
-const respond = (page, index, value = DEFINITION) => page.evaluate(({ index, value }) => window.__gm.respond(index, value), { index, value });
+async function waitForAttempt(page, index) {
+  // A manual define/gloss first prepares dictionary evidence. Advance those
+  // independent mocked GET timers before delivering an inference response;
+  // respondRaw silently ignores an index whose POST has not started yet.
+  for (let elapsed = 0; elapsed < 700 && await requestCount(page) <= index; elapsed += 25) await tick(page);
+  expect(await requestCount(page), `Inference attempt ${index} must exist before its response`).toBeGreaterThan(index);
+}
+const reject = async (page, index, response) => {
+  await waitForAttempt(page, index);
+  await page.evaluate(({ index, response }) => window.__gm.respondRaw(index, response), { index, response });
+};
+const respond = async (page, index, value = DEFINITION) => {
+  await waitForAttempt(page, index);
+  await page.evaluate(({ index, value }) => window.__gm.respond(index, value), { index, value });
+};
 const failure = (status, code = '', message = '', after = '') => ({
   status, responseHeaders: after ? `Retry-After: ${after}\r\n` : '',
   responseText: JSON.stringify({ error: { code, message } })
@@ -63,6 +76,16 @@ async function lookup(page, term = 'apology') {
   await page.getByRole('button', { name: `查询选中的 ${term}`, exact: true }).tap();
   await tick(page);
   await expect(dialog(page).getByRole('heading', { name: term, exact: true })).toBeVisible();
+  // Cached answers and cooling accounts may finish without a POST. Otherwise
+  // stop as soon as the real mocked transport starts, so timeout assertions
+  // below measure the transport lifetime rather than dictionary preparation.
+  for (let elapsed = 0; elapsed < 700; elapsed += 25) {
+    const ready = await page.evaluate(() => window.__routingTransport?.active > 0 ||
+      document.querySelector('#xenglish-root').shadowRoot.querySelector('.body').getAttribute('aria-busy') !== 'true');
+    if (ready) return;
+    await tick(page);
+  }
+  throw new Error('Manual lookup did not finish dictionary preparation or settle locally');
 }
 
 async function expectSerial(page) {
@@ -92,6 +115,7 @@ test('busy GLM hands the same word card to Groq without an error flash, then the
   await expect(dialog(page).locator('.word-tools')).toContainText('选词组');
   await expect(dialog(page).getByRole('checkbox')).toHaveCount(0);
   await pickWord(page, 'contrition').tap(); await tick(page);
+  await waitForAttempt(page, 2);
   expect((await requests(page)).map(call => call.url)).toEqual([GLM_ENDPOINT, GROQ_ENDPOINT, GROQ_ENDPOINT]);
   await respond(page, 2); await tick(page);
   await expect(dialog(page).getByRole('heading', { name: 'contrition', exact: true })).toBeVisible();
@@ -128,6 +152,7 @@ test('example failover retains the current definition and subsequent inline glos
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   await expect(dialog(page).locator('.example-text')).toHaveText(EXAMPLE.example);
   await dialog(page).getByRole('button', { name: '查看 Sincere 的词义提示', exact: true }).tap(); await tick(page);
+  await waitForAttempt(page, 3);
   expect((await requests(page))[3].url).toBe(GROQ_ENDPOINT);
   expect((await requests(page))[3].input.task).toBe('gloss');
   await respond(page, 3, { certainty: 'clear', chinese: '真诚的' }); await tick(page);
@@ -427,6 +452,7 @@ test('after the immediate pool is busy, enabled GLM fast mode resumes its short 
   // Recovery must clear the old locally imposed busy cooldown; the next word
   // can use this now-working service before the original 30 s delay expires.
   await pickWord(page, 'contrition').tap(); await tick(page);
+  await waitForAttempt(page, 3);
   const calls = await requests(page);
   expect(calls).toHaveLength(4);
   expect(calls[3].url).toBe(GLM_ENDPOINT);

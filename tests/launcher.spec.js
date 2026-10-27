@@ -291,20 +291,25 @@ test('the open menu suspends automatic dwell and pausing from it saves without a
 });
 
 test('a pending automatic-mode save stays locked through page rescans and menu reopening', async ({ page }) => {
-  await ready(page, { beforeInject: async currentPage => currentPage.evaluate(() => {
-    const original = window.GM.setValue;
-    window.__pendingConfigWrites = [];
-    window.GM.setValue = (key, value) => {
-      if (key !== 'xenglish.config.v1') return original(key, value);
-      return new Promise((resolve, reject) => {
-        window.__pendingConfigWrites.push(async () => {
-          try { await original(key, value); resolve(); } catch (error) { reject(error); }
+  await ready(page, { beforeInject: async currentPage => {
+    const now = new Date('2026-10-27T00:00:00Z');
+    await currentPage.clock.install({ time: new Date(now.getTime() - 60_000) });
+    await currentPage.clock.pauseAt(now);
+    await currentPage.evaluate(() => {
+      const original = window.GM.setValue;
+      window.__pendingConfigWrites = [];
+      window.GM.setValue = (key, value) => {
+        if (key !== 'xenglish.config.v1') return original(key, value);
+        return new Promise((resolve, reject) => {
+          window.__pendingConfigWrites.push(async () => {
+            try { await original(key, value); resolve(); } catch (error) { reject(error); }
+          });
         });
-      });
-    };
-  }) });
+      };
+    });
+  } });
   // This regression concerns persistence and rescan locking, not spring timing;
-  // finish all menu interactions inside the bounded storage-write timeout.
+  // control the rescan clock without expiring the held storage write under CI load.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await toggleMenu(page);
   await item(page, '恢复自动标记').tap();
@@ -314,13 +319,15 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
   await page.evaluate(() => {
     window.__pendingMenuResyncs = 0;
     const toggle = document.querySelector('#xenglish-root').shadowRoot.querySelectorAll('.launcher-option')[2];
-    new MutationObserver(() => { window.__pendingMenuResyncs++; }).observe(toggle, { childList: true });
+    new MutationObserver(() => { window.__pendingMenuResyncs++; }).observe(toggle,
+      { attributes: true, attributeFilter: ['disabled'] });
     const update = document.createElement('span');
     update.textContent = 'An unrelated page update.';
     document.body.append(update);
   });
-  // A rescan rewrites the label, but the preference remains unchanged until
-  // durable acknowledgement. The pending save stays locked through that sync.
+  // A rescan synchronizes availability without replacing unchanged glyphs.
+  // The preference and pending-save lock survive that synchronization.
+  await page.clock.runFor(180);
   await expect.poll(() => page.evaluate(() => window.__pendingMenuResyncs)).toBeGreaterThan(0);
   await expect(toggle).toHaveText('恢复自动标记');
   await expect(toggle).toBeDisabled();

@@ -12,7 +12,9 @@ async function changeProfile(page, value) {
   await openSettings(page);
   await page.getByLabel('标记偏好', { exact: true }).selectOption(value);
   await page.getByRole('button', { name: '保存并返回', exact: true }).click();
-  await expect(page.getByRole('button', { name: '返回阅读', exact: true })).toBeVisible();
+  // Settings opened from original-text picking returns to that same picker.
+  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  await expect(dialog(page).getByRole('button', { name: '检查词汇', exact: true })).toBeVisible();
   await close(page);
 }
 
