@@ -150,7 +150,9 @@ test('an anchored popup grows upward throughout expansion with positioning frame
       // may skip real-time frames, but must not weaken the anchor/height checks.
       expansion.pause();
       const duration = expansion.effect.getComputedTiming().duration;
-      for (const progress of [0, .15, .30, .50, .72, .90, 1]) {
+      // The viewport cap can be reached before 15% of a long disclosure.
+      // Sample its initial growth too, retaining every anchor/bounds assertion.
+      for (const progress of [0, .025, .05, .075, .10, .15, .30, .50, .72, .90, 1]) {
         expansion.currentTime = duration * progress;
         await frame();
         samples.push(read());
@@ -162,7 +164,7 @@ test('an anchored popup grows upward throughout expansion with positioning frame
     }
     return { initial, samples };
   });
-  expect(result.samples).toHaveLength(7);
+  expect(result.samples).toHaveLength(11);
   expect(result.samples.at(-1).height).toBeGreaterThan(result.initial.height + 30);
   expect(result.samples.some(sample => sample.height > result.initial.height + 5 && sample.height < result.samples.at(-1).height - 5)).toBe(true);
   for (const sample of [result.initial, ...result.samples]) {

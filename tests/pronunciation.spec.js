@@ -107,7 +107,10 @@ test('Cambridge supplies the exact headword and US pronunciation before the fall
     + '<span class="hw dhw">paradigm</span><span class="pos dpos">noun</span>'
     + '<span class="uk dpron-i"><span class="region dreg">uk</span><span class="ipa">ˈpær.ə.daɪm</span></span>'
     + '<span class="us dpron-i"><span class="region dreg">us</span><span class="ipa">ˈper.ə.daɪm</span></span>'
-    + '</div></div></div><script>window.__cambridgeExecuted=true</script><img src=x onerror="window.__cambridgeExecuted=true">';
+    // Supply lexical evidence too: an IPA-only entry correctly starts the
+    // independent lexical fallback and cannot assert zero fallback GETs.
+    + '</div><div class="pr dsense"><div class="def ddef_d db">a typical example or pattern of something</div></div>'
+    + '</div></div><script>window.__cambridgeExecuted=true</script><img src=x onerror="window.__cambridgeExecuted=true">';
   await setup(page, { cambridge: { paradigm: html } });
   await lookup(page);
   await expect(ipa(page)).toHaveText('/ˈper.ə.daɪm/');

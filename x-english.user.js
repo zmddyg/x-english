@@ -2219,7 +2219,7 @@
     .gloss-help-meaning, .gloss-help-chinese { margin: 0; }
     .gloss-help-chinese { margin-top: 6px; }
     .gloss-help-note { display: block; margin-top: 4px; font-size: 12px; }
-    .gloss-controls { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin: 1px -6px -4px 0; }
+    .gloss-controls { display: flex; justify-content: flex-end; align-items: center; gap: 2px; margin: 1px 0 -4px; }
     .gloss-controls > .gloss-retry { margin-right: auto; }
     .gloss-help-term { color: var(--ink); font-weight: 600; }
     .gloss-dismiss, .gloss-retry { appearance: none; -webkit-appearance: none; flex: none; font: inherit; color: var(--muted); border: 0; border-radius: 6px; background: transparent; min-height: 44px; padding: 5px; cursor: pointer; touch-action: manipulation; }

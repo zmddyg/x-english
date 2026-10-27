@@ -146,7 +146,7 @@ for (const setting of ['service', 'display']) {
 }
 
 test('Spectrum model output resembling HTML and scripts stays literal text without execution', async ({ page }) => {
-  const definition = '<img src=x onerror="window.__spectrumModelExecuted=true"> A careful choice.';
+  const definition = '<img src=x onerror="window.__spectrumModelExecuted=true"><svg class="translation-symbol" onload="window.__spectrumModelExecuted=true"></svg> A careful choice.';
   const chinese = '<script>window.__spectrumModelExecuted=true</script>审慎的选择。';
   await mountSpectrum(page, {
     responses: { define: { ...DEFINITION, definition, chinese } },
@@ -157,7 +157,17 @@ test('Spectrum model output resembling HTML and scripts stays literal text witho
   await dialog(page).getByRole('button', { name: '查看中文', exact: true }).tap();
   await advance(page);
   await expect(dialog(page)).toContainText(chinese);
-  await expect(dialog(page).locator('.body').locator('img, script, iframe, svg')).toHaveCount(0);
+  const trustedControlSVGs = [
+    '.word-tools > .translation-toggle > svg.translation-symbol',
+    '.word-tools > .translation-toggle > svg.translation-chevron',
+    '.word-tools > .word-more > svg.launcher-icon',
+    '.word-options > .sentence-entry-action > svg.launcher-icon'
+  ];
+  // The body's translation/more/sentence controls have authored SVG icons.
+  // Generated output must still contain no media or executable DOM, including
+  // an SVG that attempts to imitate a trusted control's class names.
+  await expect(dialog(page).locator('.entry-definition').locator('img, script, iframe, svg')).toHaveCount(0);
+  await expect(dialog(page).locator('.body').locator(`img, script, iframe, svg:not(${trustedControlSVGs.join(', ')})`)).toHaveCount(0);
   await expect(dialog(page).locator('.header .word-bookmark svg')).toHaveCount(1);
   expect(await page.evaluate(() => window.__spectrumModelExecuted)).toBe(false);
   expect(await requestCount(page)).toBe(1);

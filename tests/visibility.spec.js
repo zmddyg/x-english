@@ -217,5 +217,6 @@ test('unrecognized markup offers re-detection without a removed paste fallback o
   expect(await requestCount(page)).toBe(0);
   await page.getByRole('button', { name: '选择 apology', exact: true }).tap();
   await expect(dialog(page).getByRole('heading', { name: 'apology', exact: true })).toBeVisible();
-  expect(await requestCount(page)).toBe(1);
+  // The heading precedes bounded dictionary preparation and the actual POST.
+  await expect.poll(() => requestCount(page)).toBe(1);
 });

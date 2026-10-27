@@ -32,13 +32,21 @@ test('settings actions stay reachable through a long form and errors stay with t
 
 test('slow settings reads explain the wait without trapping close or reviving a dismissed panel', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await mount(page, { beforeInject: page => page.evaluate(() => {
-    const read = GM.getValue.bind(GM);
-    GM.getValue = (name, fallback) => name === 'xenglish.free-models.v1'
-      ? new Promise(resolve => { window.__releaseSettingsCatalog = () => resolve(read(name, fallback)); })
-      : read(name, fallback);
-  }) });
+  await mount(page, { beforeInject: async page => {
+    const now = new Date('2026-10-27T00:00:00Z');
+    await page.clock.install({ time: new Date(now.getTime() - 60_000) });
+    await page.clock.pauseAt(now);
+    await page.evaluate(() => {
+      const read = GM.getValue.bind(GM);
+      GM.getValue = (name, fallback) => name === 'xenglish.free-models.v1'
+        ? new Promise(resolve => { window.__releaseSettingsCatalog = () => resolve(read(name, fallback)); })
+        : read(name, fallback);
+    });
+  } });
   await openHome(page); await openSettings(page);
+  // Show the pending-read feedback while keeping the controlled read below
+  // its separate 2.5-second failure timeout, regardless of CI scheduling.
+  await page.clock.runFor(140);
   await expect(dialog(page).locator('.panel-progress')).toContainText('正在读取设置');
   await expect(dialog(page).locator('.panel-progress')).toBeVisible();
   expect(await dialog(page).locator('.body').evaluate(node => node.inert)).toBe(true);

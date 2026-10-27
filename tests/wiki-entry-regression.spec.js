@@ -65,8 +65,11 @@ test('returning from Wikipedia settings to original text still permits a differe
   await dialog(page).getByRole('button', { name: '设置', exact: true }).tap();
   await page.getByRole('checkbox', { name: '显示音标', exact: true }).uncheck();
   await dialog(page).getByRole('button', { name: '保存并返回', exact: true }).tap();
-  await dialog(page).getByRole('button', { name: '在原文选词', exact: true }).tap();
-  await expect(dialog(page)).toHaveClass(/inline-mode/);
+  // Settings return to the same cached word card while original-text picking
+  // remains active; its earlier dedicated return-to-picking button is gone.
+  await expect(dialog(page).getByRole('heading', { name: 'judicious', exact: true })).toBeVisible();
+  await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
+  expect(await requestCount(page)).toBe(1);
   await pickWord(page, 'acoustic').tap();
   await expect(dialog(page).locator('.entry-definition')).toHaveText(DEFINITION.definition);
   expect((await requests(page)).map(call => call.input.term)).toEqual(['judicious', 'acoustic']);
@@ -76,7 +79,8 @@ test('a Wikipedia page with no available prose keeps reading controls accessible
   await setup(page);
   await page.locator('main').evaluate(node => { node.hidden = true; });
   await expect(launcher(page)).toBeDisabled();
-  await expect(launcher(page)).toContainText('等待正文');
+  await expect(launcher(page)).toHaveAccessibleName('等待正文');
+  await expect(launcher(page)).toHaveAttribute('title', '等待正文 · 长按展开操作');
   expect(await requestCount(page)).toBe(0);
   await openHome(page);
   await expect(dialog(page).locator('[data-detection-count]')).toHaveText('识别到 0 条英文正文');
@@ -101,7 +105,8 @@ test('unsupported Wikipedia special pages explain the unavailable entry while ke
     beforeInject: page => page.emulateMedia({ reducedMotion: 'reduce' })
   });
   await expect(launcher(page)).toBeDisabled();
-  await expect(launcher(page)).toContainText('此页不支持');
+  await expect(launcher(page)).toHaveAccessibleName('此页不支持');
+  await expect(launcher(page)).toHaveAttribute('title', '此页不支持 · 长按展开操作');
   await openHome(page);
   await expect(dialog(page).locator('[data-wikipedia-toggle]')).toHaveText('停用维基百科试用');
   expect(await requestCount(page)).toBe(0);
