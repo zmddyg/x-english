@@ -6,6 +6,8 @@
 
 **[下载 iPhone 安装包 · 0.31.0](https://github.com/zmddyg/x-english/releases/download/v0.31.0/x-english-0.31.0.zip)** · [安装与排查](docs/usage.md) · [更新记录](CHANGELOG.md)
 
+**0.32.0 开发预览** 将菜单收近，让主体随子滴长大而缩小，用同一条液态边界完成分裂与回融，并重做曲面光照。[浅色](docs/assets/liquid-v0.32.0-light.png) · [深色](docs/assets/liquid-v0.32.0-dark.png) · [分裂过程](docs/assets/liquid-v0.32.0-sequence.png) · [原速录像](docs/assets/liquid-v0.32.0-motion.mp4) · [素材来源](docs/assets/liquid-v0.32.0-provenance.json)。这是桌面模拟预览，iPhone 真机体验仍待验证；上方安装包保持已发布的 0.31.0。
+
 **0.31.0** 统一词卡、控制页和入口的润泽玻璃材质，长按 Aa 时以水滴黏连、收颈、分离展开菜单，收起沿当前姿态回融。保留完整触控尺寸和减少动态效果等辅助功能，不增加查询请求。
 
 **0.30.1** 修复收藏原形校验：`qu` 组合中的辅音计数、`quiz / quizzes` 的双写 z，以及英式双写 l。主词卡和释义内提示的新收藏先保存，再按需用词典核对缺失的原形；旧收藏可在收藏页下方「补全」区域主动处理，不额外请求 AI。展开「词典义」也可按经过校验的原形取词条，来源行直接标明词头，沿用现有界面。

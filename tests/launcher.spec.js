@@ -81,6 +81,9 @@ test('holding opens the menu without letting its release choose reading or a men
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await expect(launcherMenu(page)).toHaveAttribute('aria-expanded', 'true');
+  // Keep holding until the fluid hub has moved away from the original point.
+  // Its release can land on the page instead of the moving home hit target.
+  await settleMenu(page);
   await page.mouse.up();
   // Safari can retarget a compatibility click to a newly revealed surface.
   // The original hold must not become a Settings click just because it moved
@@ -158,7 +161,7 @@ test('an outside touch dismisses the menu without activating the page underneath
   expect(await requestCount(page)).toBe(0);
 });
 
-test('split surfaces share a clock and settle together while only transform and opacity animate', async ({ page }) => {
+test('menu hit targets share a clock and settle together without animating page coordinates', async ({ page }) => {
   await ready(page);
   const result = await launcherMenu(page).evaluate(node => {
     node.click();
@@ -362,9 +365,10 @@ test('a pending automatic-mode save stays locked through page rescans and menu r
   expect(await requestCount(page)).toBe(0);
 });
 
-test('round menu targets form a separated arc inside a short viewport and avoid site chrome', async ({ page }) => {
+test('compact liquid-menu targets stay separated within thumb reach and avoid site chrome', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 430 });
   await ready(page);
+  const restingCore = await launcher(page).boundingBox();
   await toggleMenu(page);
   await settleMenu(page);
   const geometry = await menu(page).getByRole('menuitem').evaluateAll(nodes => nodes.map(node => {
@@ -375,15 +379,17 @@ test('round menu targets form a separated arc inside a short viewport and avoid 
       labelWidth: label.width, labelHeight: label.height };
   }));
   const core = await launcher(page).boundingBox();
+  expect(core.y).toBeLessThan(restingCore.y);
+  const touchCircles = [{ x: core.x + core.width / 2, y: core.y + core.height / 2, width: core.width }, ...geometry];
   for (const [index, shape] of geometry.entries()) {
     expect(shape.width).toBe(shape.height);
     expect(shape.radius).toBe('50%');
     expect(shape.labelWidth).toBeLessThanOrEqual(1);
     expect(shape.labelHeight).toBeLessThanOrEqual(1);
-    expect(Math.hypot(shape.x - (core.x + core.width / 2), shape.y - (core.y + core.height / 2))).toBeCloseTo(110, 0);
-    if (index) {
-      expect(shape.y).toBeLessThan(geometry[index - 1].y);
-      expect(Math.hypot(shape.x - geometry[index - 1].x, shape.y - geometry[index - 1].y)).toBeGreaterThanOrEqual(shape.width + 6);
+    expect(Math.hypot(shape.x - (core.x + core.width / 2), shape.y - (core.y + core.height / 2))).toBeLessThan(85);
+    for (const other of touchCircles.slice(0, index + 1)) {
+      expect(Math.hypot(shape.x - other.x, shape.y - other.y), 'Round touch targets need an unambiguous gap')
+        .toBeGreaterThanOrEqual((shape.width + other.width) / 2 + 4);
     }
   }
   for (const control of [launcher(page), launcherMenu(page), item(page, '阅读控制'), item(page, '设置'), item(page, '恢复自动标记'), item(page, '收藏')]) {

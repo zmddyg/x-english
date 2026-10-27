@@ -28,25 +28,32 @@ async function prepare(browser, colorScheme, width = 390, recording = false) {
   return {page,context};
 }
 async function pause(page,time) {
-  return page.evaluate(time=>{
+  await page.evaluate(time=>{
     const root=document.querySelector('#xenglish-root').shadowRoot;
     root.activeElement?.blur();
-    const animations=[...root.querySelectorAll('.launcher-core,.launcher-option,.launcher-neck > svg,.launcher-option > .launcher-icon')].flatMap(node=>node.getAnimations()).filter(a=>a.id.startsWith('xenglish-launcher'));
+    const animations=[...root.querySelectorAll('.launcher-core,.launcher-option,.launcher-option > .launcher-icon')].flatMap(node=>node.getAnimations()).filter(a=>a.id.startsWith('xenglish-launcher'));
     for(const a of animations){a.pause();a.currentTime=time;}
+  },time);
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  return page.evaluate(time=>{
+    const root=document.querySelector('#xenglish-root').shadowRoot;
+    const animations=root.querySelector('.article-dock').getAnimations({subtree:true}).filter(a=>a.id.startsWith('xenglish-launcher'));
     const box=n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom}};
-    return {time,animations:animations.map(a=>({id:a.id,currentTime:a.currentTime,startTime:a.startTime})),core:box(root.querySelector('.launcher-core')),options:[...root.querySelectorAll('.launcher-option')].map(n=>({bounds:box(n),opacity:getComputedStyle(n).opacity})),necks:[...root.querySelectorAll('.launcher-neck > svg')].map(n=>({bounds:box(n),opacity:getComputedStyle(n).opacity,transform:getComputedStyle(n).transform})),requests:window.__gm.requests.length};
+    const path=root.querySelector('.liquid-rim').getAttribute('d');
+    return {time,animations:animations.map(a=>({id:a.id,currentTime:a.currentTime,startTime:a.startTime})),core:box(root.querySelector('.launcher-core')),options:[...root.querySelectorAll('.launcher-option')].map(n=>({bounds:box(n),opacity:getComputedStyle(n).opacity})),liquid:{parts:(path.match(/M/g)||[]).length,bounds:box(root.querySelector('.launcher-liquid')),clip:getComputedStyle(root.querySelector('.launcher-liquid-glass')).clipPath},requests:window.__gm.requests.length};
   },time);
 }
 async function captureMenu(browser,theme) {
   const {page,context}=await prepare(browser,theme);
   try {
+    const anchor=await launcher(page).boundingBox();
+    const clipY=Math.max(0,anchor.y-145);
     await launcher(page).focus(); await page.keyboard.press('Shift+F10');
     await pause(page,0);
-    for(const time of [80,130,180,240,456]) {
+    for(const time of [0,180,270,310,350,620]) {
       const state=await pause(page,time);
       await page.screenshot({path:path.join(destination,`menu-${theme}-${time}.png`),scale:'css',animations:'allow'});
-      const clipY=Math.max(0,state.core.y-150);
-      await page.screenshot({path:path.join(destination,`menu-${theme}-${time}-detail.png`),scale:'css',animations:'allow',clip:{x:0,y:clipY,width:245,height:Math.min(230,700-clipY)}});
+      await page.screenshot({path:path.join(destination,`menu-${theme}-${time}-detail.png`),scale:'css',animations:'allow',clip:{x:0,y:clipY,width:180,height:Math.min(240,700-clipY)}});
       metadata.snapshots.push({name:`menu-${theme}-${time}`,theme,...state}); save();
     }
   } finally {await context.close();}
@@ -72,7 +79,7 @@ async function record(browser){
     await page.evaluate(()=>{
       const root=document.querySelector('#xenglish-root').shadowRoot;
       window.__dropletFrames=[];window.__dropletRecording=true;
-      const tick=()=>{if(!window.__dropletRecording)return;window.__dropletFrames.push({at:performance.now(),expanded:root.querySelector('.launcher').getAttribute('aria-expanded'),hidden:root.querySelector('.launcher-menu').hidden,animations:[...root.querySelectorAll('.launcher-core,.launcher-option,.launcher-neck > svg,.launcher-option > .launcher-icon')].flatMap(n=>n.getAnimations()).filter(a=>a.id.startsWith('xenglish-launcher')).map(a=>({id:a.id,time:a.currentTime,rate:a.playbackRate}))});requestAnimationFrame(tick)};
+      const tick=()=>{if(!window.__dropletRecording)return;window.__dropletFrames.push({at:performance.now(),expanded:root.querySelector('.launcher').getAttribute('aria-expanded'),hidden:root.querySelector('.launcher-menu').hidden,parts:(root.querySelector('.liquid-rim').getAttribute('d').match(/M/g)||[]).length,animations:[...root.querySelectorAll('.launcher-core,.launcher-option,.launcher-option > .launcher-icon')].flatMap(n=>n.getAnimations()).filter(a=>a.id.startsWith('xenglish-launcher')).map(a=>({id:a.id,time:a.currentTime,rate:a.playbackRate}))});requestAnimationFrame(tick)};
       requestAnimationFrame(tick);
     });
     const mark=async name=>metadata.videoEvents.push({name,at:await page.evaluate(()=>performance.now())});
@@ -84,7 +91,7 @@ async function record(browser){
     await mark('close');await launcher(page).tap(); await page.waitForTimeout(600);
     const toggle=async()=>{await launcherMenu(page).focus();await page.keyboard.press('Enter');};
     await mark('keyboard alternative open');await toggle();
-    await page.waitForTimeout(130);await mark('reverse while opening');await toggle();
+    await page.waitForTimeout(300);await mark('reverse while opening');await toggle();
     await page.waitForTimeout(35);await mark('reopen during close');await toggle();
     await page.waitForTimeout(1000);await mark('final close');await launcher(page).tap();
     await page.waitForTimeout(700);
