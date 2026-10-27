@@ -531,8 +531,10 @@ test('sibling rich-text sections belong to the same continuous article picking s
   await centerArticleParagraph(page, 'section-second');
   await tapArticleWord(page, '#section-second', 'trenchant');
   await expect(dialog(page).getByRole('heading', { name: 'trenchant', exact: true })).toBeVisible();
+  // The title identifies the selection before dictionary preparation starts
+  // its model request. Wait for that request, not only the synchronous header.
+  await expect.poll(async () => (await requests(page)).map(call => call.input.term)).toEqual(['assiduous', 'trenchant']);
   const calls = await requests(page);
-  expect(calls.map(call => call.input.term)).toEqual(['assiduous', 'trenchant']);
   expect(calls[1].input.tweet).toBe(await articleText(page, 'section-second'));
 });
 

@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { expect } = require('@playwright/test');
 
 const CONFIG_KEY = 'xenglish.config.v1';
 const DEFAULT_CONFIG = {
@@ -128,7 +129,11 @@ async function openLauncherMenu(page) {
 }
 async function openHome(page) {
   await openLauncherMenu(page);
-  await page.getByRole('menuitem', { name: '阅读控制', exact: true }).click();
+  // Complete the supported keyboard interaction that opened this menu. A
+  // pointer action introduces stability waits while reload geometry settles.
+  await expect(page.getByRole('menuitem', { name: '阅读控制', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog(page).getByRole('heading', { name: '英文助读', exact: true })).toBeVisible();
 }
 async function enterPicking(page, id = 'tweet-a') {
   const text = page.locator(`#${id} [data-testid="tweetText"]`).first();

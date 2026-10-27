@@ -15,7 +15,12 @@ concurrency:
 
 jobs:
   test:
+    name: test (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # Match package-lock.json; browsers and their system dependencies are baked
     # into the official image instead of downloaded from apt on every runner.
     container:
@@ -35,12 +40,12 @@ jobs:
       - name: Check syntax, versions and documentation links
         run: npm run check && npm run test:queue && npm run test:saved && npm run test:pronunciation && npm run test:lemma && npm run test:dictionary && npm run test:feedback && npm run test:study && npm run test:encounters
       - name: Run browser tests with simulated API responses
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/4
       - name: Save failure details
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: playwright-failure-details
+          name: playwright-failure-details-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
