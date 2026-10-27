@@ -16,6 +16,11 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    # Match package-lock.json; browsers and their system dependencies are baked
+    # into the official image instead of downloaded from apt on every runner.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --init --ipc=host
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
@@ -27,8 +32,6 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Install test browsers
-        run: npx playwright install --with-deps webkit chromium
       - name: Check syntax, versions and documentation links
         run: npm run check && npm run test:queue && npm run test:saved && npm run test:pronunciation && npm run test:lemma && npm run test:dictionary && npm run test:feedback && npm run test:study && npm run test:encounters
       - name: Run browser tests with simulated API responses
@@ -46,6 +49,9 @@ jobs:
 
   visual-review:
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --init --ipc=host
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
@@ -56,9 +62,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps webkit chromium
       - name: Install video encoder
-        run: sudo apt-get install -y ffmpeg
+        run: apt-get update && apt-get install --no-install-recommends -y ffmpeg
       - name: Capture actual-script layouts and motion
         if: ${{ !cancelled() }}
         run: npm run preview:review && npm run preview && npm run preview:iphone && npm run preview:spectrum && npm run preview:launcher && XENGLISH_CAPTURE_ENGINE=chromium npm run preview:collection

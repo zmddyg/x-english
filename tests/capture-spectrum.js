@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { webkit, devices, expect } = require('@playwright/test');
-const { MANUAL_CONFIG, mount, dialog, launcher, close, selectText, scrollPage, requestCount } = require('./helpers');
+const { MANUAL_CONFIG, mount, dialog, launcher, openHome, close, pickWord, selectText, scrollPage, requestCount } = require('./helpers');
 
 const DEFINITION = {
   certainty: 'clear', sense: 'showing careful and sensible judgment',
@@ -72,6 +72,13 @@ const DEFINITION = {
       expect(await requestCount(page)).toBe(0);
       await page.emulateMedia({ colorScheme: 'light' });
       await dialog(page).getByRole('button', { name: '启用 Spectrum 试用', exact: true }).tap();
+      // Enabling the pilot enters original-text picking. Reading controls are
+      // reached explicitly through the launcher menu, rather than shown here.
+      await expect(dialog(page)).toHaveClass(/inline-mode/);
+      await expect(pickWord(page, 'judicious')).toBeVisible();
+      expect(await requestCount(page)).toBe(0);
+      await close(page);
+      await openHome(page);
       await expect(dialog(page).getByRole('button', { name: '停用 Spectrum 试用', exact: true })).toBeVisible();
       await close(page);
       await selectText(page, 'judicious', { selector: '#prose-a' });
