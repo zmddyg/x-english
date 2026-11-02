@@ -3,7 +3,7 @@
 // @namespace    personal.x-english
 // @updateURL    https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
 // @downloadURL  https://raw.githubusercontent.com/zmddyg/x-english/main/x-english.user.js
-// @version      0.31.0
+// @version      0.32.0
 // @description  在 iPhone Safari 阅读 X、IEEE Spectrum 和英文维基百科时发现值得学的表达，也可自由选词，按语境查看词义和新例句。
 // @match        https://spectrum.ieee.org/*
 // @match        https://en.wikipedia.org/*
@@ -35,7 +35,7 @@
   function boot() {
   if (document.getElementById('xenglish-root')) return;
 
-  const VERSION = '0.31.0';
+  const VERSION = '0.32.0';
   const STORAGE_KEY = 'xenglish.config.v1';
   const SERVICES = {
     zhipu: { label: '智谱免费模型', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', model: 'glm-4.7-flash', hint: '调用限额以智谱账户为准。' },
@@ -2683,7 +2683,7 @@
     .article-dock .article-menu::after { display: none; }
     .article-dock .launcher:active, .article-dock .article-menu:active { transform: none; background: rgb(127 115 170 / 12%); }
     .launcher-menu { position: absolute; left: 0; top: 0; width: 54px; height: 54px; pointer-events: none; }
-    .launcher-option { position: absolute; left: var(--orbit-x, 3px); top: var(--orbit-y, 3px); display: grid; place-items: center; width: 48px; height: 48px; min-width: 48px; min-height: 48px; padding: 0; border-radius: 50%; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 550 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; transform-origin: center; box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; -webkit-tap-highlight-color: transparent; }
+    .launcher-option { position: absolute; left: var(--orbit-x, 5px); top: var(--orbit-y, 5px); display: grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 1px solid var(--launcher-line); background: var(--launcher-paper); color: var(--launcher-ink); font: 550 14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; cursor: pointer; pointer-events: auto; touch-action: manipulation; transform-origin: center; box-shadow: 0 3px 8px #1d17290d, 0 8px 24px #1d17291f; -webkit-tap-highlight-color: transparent; }
     .launcher-option-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .launcher-menu[inert] .launcher-option { pointer-events: none; }
     .launcher-option:active { background-color: var(--soft); }
@@ -2694,9 +2694,22 @@
     .launcher-option > .launcher-icon, .launcher-mark { transition: transform .36s cubic-bezier(.2,1.35,.35,1); transform-origin: center; }
     .launcher-option:not(:disabled):active > .launcher-icon { transform: scale(.88); transition-duration: .08s; }
     .article-dock .launcher:active .launcher-mark { transform: scale(.91); transition-duration: .1s; }
-    .launcher-necks { position: absolute; inset: 0; pointer-events: none; }
-    .launcher-neck { position: absolute; left: 27px; top: 27px; width: var(--neck-length); height: 48px; transform-origin: 0 50%; transform: translateY(-50%) rotate(var(--neck-angle)); pointer-events: none; }
-    .launcher-neck > svg { display: block; width: 100%; height: 100%; overflow: visible; transform-origin: 0 50%; opacity: 0; pointer-events: none; }
+    .article-dock[data-expanded] .launcher-core { transform: translate(var(--hub-x, 0px), var(--hub-y, 0px)); }
+    .article-dock[data-expanded] .launcher-mark { font-size: 20px; }
+    .launcher-liquid, .launcher-liquid * { position: absolute; inset: 0; pointer-events: none; }
+    .launcher-liquid { inset: auto; z-index: -1; }
+    .launcher-liquid-glass { background: linear-gradient(145deg, rgb(255 255 255 / 16%), rgb(240 247 255 / 3%) 38%, rgb(102 133 184 / 3%) 74%, rgb(255 255 255 / 10%)); -webkit-backdrop-filter: blur(7px) saturate(125%); backdrop-filter: blur(7px) saturate(125%); }
+    .launcher-liquid > svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 4px rgb(24 39 63 / 13%)); }
+    .launcher-liquid > canvas { width: 100%; height: 100%; }
+    .liquid-depth { fill: none; stroke: rgb(34 60 100 / 14%); stroke-width: 1.5; }
+    .liquid-rim { fill: none; stroke: url(#xenglish-liquid-rim); stroke-width: .7; }
+    .liquid-caustic { fill: none; stroke: url(#xenglish-liquid-caustic); stroke-width: 3.6; opacity: .7; }
+    .launcher-liquid[data-optics] .liquid-caustic { display: none; }
+    .launcher-liquid[data-optics] .liquid-depth { opacity: .5; }
+    .launcher-liquid[data-optics] .liquid-rim { opacity: .42; }
+    .article-dock[data-liquid] .launcher-option > .launcher-icon { width: 18px; height: 18px; }
+    .article-dock[data-liquid] .launcher-core, .article-dock[data-liquid] .launcher-option { background: transparent; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .article-dock[data-liquid] .launcher-core::before, .article-dock[data-liquid] .launcher-option::before { display: none; }
     @media (hover: hover) and (pointer: fine) {
       .sheet .button.quiet:not(:disabled):hover, .word-mode .button:not(:disabled):hover { background-color: var(--action-well); }
       .launcher-option:not(:disabled):hover { background-color: var(--soft); }
@@ -2709,21 +2722,309 @@
       @media (min-resolution: 2dppx) { .launcher-core::before, .launcher-option::before { border-width: .5px; } }
     }
     @media (prefers-color-scheme: dark) { .launcher-core, .launcher-option { box-shadow: var(--glass-shadow-launcher); } }
+    @media (prefers-color-scheme: dark) {
+      .launcher-liquid-glass { background: linear-gradient(145deg, rgb(229 244 255 / 10%), rgb(56 79 111 / 3%) 35%, rgb(0 8 23 / 8%) 74%, rgb(185 218 255 / 8%)); }
+      .launcher-liquid > svg { filter: drop-shadow(0 4px 5px rgb(0 0 0 / 28%)); }
+      .liquid-depth { stroke: rgb(0 6 20 / 36%); }
+      .liquid-rim { opacity: .8; }
+    }
     @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
       .launcher-core, .launcher-option { background: var(--launcher-paper); border-color: var(--launcher-ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
       .launcher-core::before, .launcher-option::before { display: none; }
-      .launcher-necks { display: none; }
+      .launcher-liquid { display: none; }
+      .article-dock[data-liquid] .launcher-core, .article-dock[data-liquid] .launcher-option { background: var(--launcher-paper); border-color: var(--launcher-ink); }
     }
     @media (forced-colors: active) {
       .launcher-core, .launcher-option, .article-dock .article-menu { background: Canvas; color: ButtonText; border-color: ButtonText; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-      .launcher-core::before, .launcher-option::before, .launcher-necks { display: none; }
+      .launcher-core::before, .launcher-option::before, .launcher-liquid { display: none; }
+      .article-dock[data-liquid] .launcher-core, .article-dock[data-liquid] .launcher-option { background: Canvas; border-color: ButtonText; color: ButtonText; }
       .launcher-option:not(:disabled):hover, .launcher-option:not(:disabled):active { background: Highlight; color: HighlightText; }
     }
     @media (prefers-reduced-motion: reduce) {
       .launcher-option, .launcher-option > .launcher-icon, .launcher-mark { transition: none; }
       .launcher-option:not(:disabled):active > .launcher-icon, .article-dock .launcher:active .launcher-mark { transform: none; }
-      .launcher-necks { display: none; }
     }
+  `;
+  style.textContent += `
+/* Shared sheet skin. Append after the existing sheet styles.
+   Keep these tokens on overlays so the liquid launcher's material stays independent.
+   motion-exit / motion-echo use the same material as their live counterparts. */
+:is(.overlay, .motion-exit),
+:is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+  --paper: #f6f8fb;
+  --ink: #1d2835;
+  --muted: #526174;
+  --line: rgb(65 88 115 / 19%);
+  --soft: rgb(75 107 141 / 7%);
+  --accent: #354f6c;
+  --accent-ink: #fff;
+  --error: #a2352d;
+  --focus: #587b9f;
+  --action-well: rgb(65 100 138 / 9%);
+  --control-surface: transparent;
+  --control-input: rgb(255 255 255 / 29%);
+  --control-button: rgb(255 255 255 / 22%);
+  --control-border: rgb(76 100 127 / 18%);
+  --group-border: rgb(76 100 127 / 11%);
+  --field-border: rgb(76 100 127 / 21%);
+  --separator: rgb(76 100 127 / 13%);
+  --control-inset: rgb(23 43 64 / 7%);
+  --switch-track: #84919f;
+  --switch-on: #526f8c;
+  --switch-thumb: #fff;
+  --mark-tint: rgb(69 105 143 / 10%);
+  --mark-hover: rgb(69 105 143 / 17%);
+  --mark-selected: rgb(69 105 143 / 22%);
+  --word-card-rgb: 248 251 255;
+  --glass-panel: rgb(248 251 255 / 86%);
+  --glass-word: rgb(var(--word-card-rgb) / 70%);
+  --glass-border: rgb(77 105 135 / 15%);
+  --glass-sheen: radial-gradient(110% 65% at 5% 0%, rgb(255 255 255 / 38%), transparent 66%), linear-gradient(145deg, rgb(255 255 255 / 7%), transparent 50%, rgb(78 113 151 / 3%));
+  --glass-edge-light: rgb(255 255 255 / 76%);
+  --glass-edge-shade: rgb(64 91 122 / 23%);
+  --glass-blur: 14px;
+  --glass-saturation: 115%;
+  --glass-word-blur: 12px;
+  --glass-word-saturation: 115%;
+  --glass-shadow-panel: 0 2px 5px rgb(21 43 68 / 5%), 0 16px 42px rgb(21 43 68 / 15%);
+  --glass-shadow-word: 0 2px 4px rgb(21 43 68 / 5%), 0 10px 28px rgb(21 43 68 / 13%);
+  --skin-control-glint: rgb(255 255 255 / 24%);
+  --skin-primary-glint: rgb(255 255 255 / 12%);
+}
+
+/* The stored preference remains the only source of the live word-card alpha.
+   Its settings preview already consumes the same RGB and alpha variables. */
+:is(.overlay, .motion-exit).word-mode {
+  --glass-word: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88));
+}
+
+@media (prefers-color-scheme: dark) {
+  :is(.overlay, .motion-exit),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+    --paper: #1d2530;
+    --ink: #eef3f9;
+    --muted: #b8c4d2;
+    --line: rgb(192 211 234 / 23%);
+    --soft: rgb(173 201 231 / 9%);
+    --accent: #c4daf1;
+    --accent-ink: #182a3d;
+    --error: #ffb4a8;
+    --focus: #9bbddd;
+    --action-well: rgb(171 204 239 / 12%);
+    --control-input: rgb(7 16 28 / 21%);
+    --control-button: rgb(220 235 251 / 5%);
+    --control-border: rgb(192 215 240 / 17%);
+    --group-border: rgb(192 215 240 / 10%);
+    --field-border: rgb(192 215 240 / 22%);
+    --separator: rgb(192 215 240 / 14%);
+    --control-inset: rgb(0 0 0 / 16%);
+    --switch-track: #637284;
+    --switch-on: #6a87a5;
+    --switch-thumb: #f5f8fc;
+    --mark-tint: rgb(161 194 231 / 17%);
+    --mark-hover: rgb(161 194 231 / 24%);
+    --mark-selected: rgb(161 194 231 / 30%);
+    --word-card-rgb: 25 34 46;
+    --glass-panel: rgb(25 34 46 / 88%);
+    --glass-word: rgb(var(--word-card-rgb) / 76%);
+    --glass-border: rgb(194 218 242 / 16%);
+    --glass-sheen: radial-gradient(110% 65% at 5% 0%, rgb(213 235 255 / 13%), transparent 66%), linear-gradient(145deg, rgb(213 235 255 / 3%), transparent 50%, rgb(61 101 146 / 3%));
+    --glass-edge-light: rgb(218 238 255 / 43%);
+    --glass-edge-shade: rgb(0 9 21 / 42%);
+    --glass-shadow-panel: 0 3px 7px rgb(0 8 18 / 16%), 0 16px 42px rgb(0 8 18 / 31%);
+    --glass-shadow-word: 0 2px 5px rgb(0 8 18 / 16%), 0 10px 30px rgb(0 8 18 / 28%);
+    --skin-control-glint: rgb(224 240 255 / 7%);
+    --skin-primary-glint: rgb(255 255 255 / 14%);
+  }
+  :is(.overlay, .motion-exit).word-mode {
+    --glass-word: rgb(var(--word-card-rgb) / var(--word-card-alpha, .88));
+  }
+}
+
+/* A single outer glass sheet; dividers and transparent groups provide hierarchy. */
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) { background: rgb(12 24 40 / 24%); }
+@media (prefers-color-scheme: dark) {
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) { background: rgb(2 8 18 / 38%); }
+}
+:is(.overlay, .motion-exit) :is(.sheet, .motion-echo) { border-radius: 24px; }
+:is(.overlay, .motion-exit):is(.word-mode, .inline-mode) :is(.sheet, .motion-echo) { border-radius: 22px; }
+:is(.overlay, .motion-exit).word-mode .body { border-radius: 0 0 21px 21px; }
+:is(.overlay, .motion-exit) .handle { background: var(--line); }
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .header {
+  border-bottom-color: var(--separator);
+}
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) h2 {
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+:is(.overlay, .motion-exit) .control-group {
+  border-color: var(--group-border);
+  border-radius: 16px;
+  background: transparent;
+}
+:is(.overlay, .motion-exit) .control-group h3 { color: var(--ink); }
+:is(.overlay, .motion-exit) .settings-actions { border-top-color: var(--separator); background: transparent; }
+
+/* A shallow highlight is painted on controls, with no extra blur owner. */
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button {
+  border-color: var(--control-border);
+  border-radius: 12px;
+  box-shadow: none;
+}
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.quiet {
+  border-color: transparent;
+  background: transparent;
+}
+:is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary {
+  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+@media (prefers-contrast: no-preference) and (forced-colors: none) {
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:not(.quiet):not(.primary):not([data-loading]) {
+    background-color: var(--control-button);
+    background-image: linear-gradient(180deg, var(--skin-control-glint), transparent 72%);
+  }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary:not([data-loading]) {
+    background-image: linear-gradient(180deg, var(--skin-primary-glint), transparent 78%);
+  }
+}
+:is(.overlay, .motion-exit) :is(input:not([type="checkbox"]):not([type="range"]), textarea, select) {
+  border-color: var(--field-border);
+  border-radius: 12px;
+  background-color: var(--control-input);
+}
+:is(.overlay, .motion-exit) :is(input:not([type="checkbox"]):not([type="range"]), textarea, select):focus {
+  border-color: var(--focus);
+}
+:is(.overlay, .motion-exit) :is(.saved-search input, .saved-toolbar select, textarea.saved-note) {
+  border-color: var(--field-border);
+}
+:is(.overlay, .motion-exit) .display-option input { border-color: var(--control-border); }
+:is(.overlay, .motion-exit) .word-pos { color: var(--accent); }
+
+/* Reading and recall stay on the outer material, including the gloss reveal. */
+:is(.overlay, .motion-exit).word-mode :is(.word-tools, .word-options, .gloss-help, .saved-encounter, .example),
+:is(.overlay, .motion-exit) :is(.saved-list, .saved-row, .saved-detail, .saved-answer, .saved-notes) {
+  background: transparent;
+  box-shadow: none;
+}
+:is(.overlay, .motion-exit).word-mode :is(.word-tools > .button, .gloss-bookmark, .gloss-dismiss, .gloss-retry),
+:is(.overlay, .motion-exit).inline-mode .inline-actions > .button { border-radius: 10px; }
+:is(.overlay, .motion-exit).word-mode :is(.word-tools > .button[aria-expanded="true"], .gloss-bookmark[aria-pressed="true"]),
+:is(.overlay, .motion-exit) .button.translation-toggle[aria-expanded="true"],
+:is(.overlay, .motion-exit) .saved-library .button[aria-pressed="true"] {
+  background-color: var(--action-well);
+  color: var(--accent);
+}
+:is(.overlay, .motion-exit) :is(.gloss-help, .example, .word-option-section, .saved-row, .saved-answer-group, .saved-notes, .saved-enrichment, .saved-backup, .saved-detail-actions) {
+  border-color: var(--separator);
+}
+:is(.overlay, .motion-exit) .saved-row-main { border-radius: 12px; }
+:is(.overlay, .motion-exit) .saved-row-main strong { font-weight: 650; letter-spacing: -.025em; }
+:is(.overlay, .motion-exit) .saved-row-main:active { background-color: var(--action-well); }
+:is(.overlay, .motion-exit) .saved-group-heading { color: var(--ink); letter-spacing: -.015em; }
+:is(.overlay, .motion-exit) .word-opacity-preview {
+  background: radial-gradient(ellipse at 8% 0%, rgb(137 178 218 / 52%), transparent 64%), radial-gradient(ellipse at 94% 92%, rgb(105 146 187 / 35%), transparent 65%), repeating-linear-gradient(0deg, transparent 0 14px, rgb(97 130 164 / 6%) 17px, rgb(97 130 164 / 15%) 20px, rgb(97 130 164 / 6%) 23px, transparent 26px 36px), var(--soft);
+}
+
+@media (min-width: 640px) {
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) :is(.sheet, .motion-echo) { border-radius: 22px; }
+}
+
+/* Last in the appended patch: accessibility preferences outrank the new material.
+   Existing switch, focus-ring, selection and reduced-motion behavior is retained. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :is(.overlay, .motion-exit),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+    --control-surface: var(--paper);
+    --control-input: var(--paper);
+    --control-button: var(--paper);
+    --control-border: var(--muted);
+    --group-border: var(--muted);
+    --field-border: var(--muted);
+    --separator: var(--muted);
+    --skin-control-glint: transparent;
+    --skin-primary-glint: transparent;
+  }
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) { --muted: var(--ink); --accent: var(--ink); }
+  :is(.overlay, .motion-exit):not([hidden]) :is(.sheet, .motion-echo),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode):not([hidden]) :is(.sheet, .motion-echo) {
+    background: var(--paper);
+    border-color: var(--muted);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: 0 4px 18px #0002;
+  }
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::before,
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::after,
+  :is(.overlay, .motion-exit) .word-opacity-sample::before { display: none; }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:not(.primary) {
+    background: var(--paper);
+    border-color: var(--muted);
+    box-shadow: none;
+  }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary { background-image: none; border-color: var(--accent); }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:not(.quiet):not(.primary):not([data-loading]),
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button.primary:not([data-loading]) { background-image: none; }
+  :is(.overlay, .motion-exit) .word-opacity-preview { background: var(--soft); }
+  :is(.overlay, .motion-exit) .word-opacity-sample { background: var(--paper); border-color: var(--muted); box-shadow: none; }
+  :is(.overlay, .motion-exit).word-mode :is(.word-tools > .button[aria-expanded="true"], .gloss-bookmark[aria-pressed="true"]),
+  :is(.overlay, .motion-exit) :is(.button.translation-toggle[aria-expanded="true"], .saved-library .button[aria-pressed="true"]) {
+    background: var(--soft);
+    text-decoration: underline;
+  }
+}
+
+@media (forced-colors: active) {
+  :is(.overlay, .motion-exit),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode) {
+    --paper: Canvas;
+    --ink: CanvasText;
+    --muted: CanvasText;
+    --line: CanvasText;
+    --soft: Canvas;
+    --accent: LinkText;
+    --accent-ink: Canvas;
+    --control-surface: Canvas;
+    --control-input: Canvas;
+    --control-button: Canvas;
+    --control-border: ButtonText;
+    --group-border: CanvasText;
+    --field-border: ButtonText;
+    --separator: CanvasText;
+    --focus: Highlight;
+    --action-well: Canvas;
+  }
+  :is(.overlay, .motion-exit):not([hidden]) :is(.sheet, .motion-echo),
+  :is(.overlay, .motion-exit):is(.word-mode, .inline-mode):not([hidden]) :is(.sheet, .motion-echo),
+  :is(.overlay, .motion-exit) :is(.word-opacity-preview, .word-opacity-sample) {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::before,
+  :is(.overlay, .motion-exit) :is(.sheet, .motion-echo)::after,
+  :is(.overlay, .motion-exit) .word-opacity-sample::before { display: none; }
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button,
+  :is(.overlay, .motion-exit):not(.word-mode):not(.inline-mode) .button:is(.quiet, .primary) {
+    background: ButtonFace;
+    background-image: none;
+    color: ButtonText;
+    border-color: ButtonText;
+    box-shadow: none;
+  }
+  :is(.overlay, .motion-exit) :is(.saved-search input, .saved-toolbar select, textarea.saved-note) { border-color: ButtonText; }
+  :is(.overlay, .motion-exit).word-mode :is(.word-tools > .button[aria-expanded="true"], .gloss-bookmark[aria-pressed="true"]),
+  :is(.overlay, .motion-exit) :is(.button.translation-toggle[aria-expanded="true"], .saved-library .button[aria-pressed="true"]) {
+    background: Canvas;
+    color: LinkText;
+    text-decoration: underline;
+  }
+}
   `;
   shadow.append(style);
   const markerLayer = el('div', 'markers');
@@ -2779,20 +3080,35 @@
   const articleDock = el('div', 'article-dock');
   const launcherCore = el('div', 'launcher-core');
   launcherCore.append(launcher, articleMenu);
-  // Decorative capillary necks sit behind the five glass surfaces. They never
-  // filter the backdrop or intercept a tap; the visible gaps stay page content.
-  const launcherNecks = el('div', 'launcher-necks');
-  launcherNecks.setAttribute('aria-hidden', 'true'); launcherNecks.inert = true; launcherNecks.hidden = true;
-  for (let index = 0; index < 4; index++) {
-    const neck = el('div', 'launcher-neck');
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 100 48'); svg.setAttribute('preserveAspectRatio', 'none');
-    svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', 'M0 10C28 10 32 14 50 14S72 10 100 10V38C72 38 68 34 50 34S28 38 0 38Z');
-    path.setAttribute('fill', 'var(--glass-launcher)');
-    svg.append(path); neck.append(svg); launcherNecks.append(neck);
+  // One continuous optical surface owns the body, buds and pinching necks.
+  // The buttons above it are independent, full-sized transparent hit targets.
+  const launcherLiquid = el('div', 'launcher-liquid');
+  launcherLiquid.setAttribute('aria-hidden', 'true'); launcherLiquid.inert = true;
+  const liquidGlass = el('div', 'launcher-liquid-glass');
+  const liquidCanvas = document.createElement('canvas');
+  const liquidSVG = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  liquidSVG.setAttribute('aria-hidden', 'true'); liquidSVG.setAttribute('focusable', 'false');
+  const liquidDefs = document.createElementNS(liquidSVG.namespaceURI, 'defs');
+  for (const [id, stops] of [
+    ['xenglish-liquid-rim', [[0, '#ffffff', .95], [.28, '#f3fcff', .68], [.52, '#5d789c', .15], [.76, '#d1e7ff', .55], [1, '#ffffff', .9]]],
+    ['xenglish-liquid-caustic', [[0, '#ffffff', .32], [.25, '#ffffff', .02], [.65, '#ffffff', 0], [.89, '#d5ebff', .28], [1, '#ffffff', .1]]]
+  ]) {
+    const gradient = document.createElementNS(liquidSVG.namespaceURI, 'linearGradient');
+    gradient.id = id; gradient.setAttribute('x1', '0'); gradient.setAttribute('y1', '0');
+    gradient.setAttribute('x2', '.8'); gradient.setAttribute('y2', '1');
+    for (const [offset, color, opacity] of stops) {
+      const stop = document.createElementNS(liquidSVG.namespaceURI, 'stop');
+      stop.setAttribute('offset', offset); stop.setAttribute('stop-color', color); stop.setAttribute('stop-opacity', opacity); gradient.append(stop);
+    }
+    liquidDefs.append(gradient);
   }
+  const liquidContours = ['depth', 'caustic', 'rim'].map(kind => {
+    const path = document.createElementNS(liquidSVG.namespaceURI, 'path');
+    path.setAttribute('class', `liquid-contour liquid-${kind}`); path.setAttribute('stroke-linejoin', 'round'); return path;
+  });
+  liquidSVG.append(liquidDefs, ...liquidContours); launcherLiquid.append(liquidGlass, liquidCanvas, liquidSVG);
+  const liquidSupported = typeof CSS !== 'undefined' && CSS.supports('clip-path', 'path("M0 0H1V1Z")');
+  articleDock.toggleAttribute('data-liquid', liquidSupported); launcherLiquid.hidden = !liquidSupported;
   const launcherMenu = el('div', 'launcher-menu');
   launcherMenu.id = 'xenglish-launcher-menu';
   launcherMenu.setAttribute('role', 'menu');
@@ -2854,13 +3170,21 @@
   launcherOptionLabel(menuHome, '阅读控制', 'M4 5h6a3 3 0 0 1 3 3v12a4 4 0 0 0-4-2H4z M13 8a3 3 0 0 1 3-3h4v13h-4a3 3 0 0 0-3 2');
   launcherOptionLabel(menuSettings, '设置', 'M5 4v16 M12 4v16 M19 4v16 M2 8h6 M9 16h6 M16 9h6');
   launcherOptionLabel(menuSaved, '收藏', 'M6 4h12v17l-6-4-6 4z');
-  articleDock.append(launcherNecks, launcherCore, launcherMenu);
+  articleDock.append(launcherLiquid, launcherCore, launcherMenu);
   shadow.append(articleDock);
   let launcherMenuOpen = false;
   let launcherAnimations = [];
+  let launcherLiquidFrame = 0, launcherLayout = null;
+  const launcherDuration = 480;
+  const liquidJoin = 3.5;
+  let liquidOptics = null;
+  let lastLiquidPaint = null;
+  const liquidDark = window.matchMedia('(prefers-color-scheme: dark)');
+  const liquidSolid = window.matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)');
   let launcherGesture = null;
   let launcherIgnoreClickUntil = 0;
   let launcherSuppressedPointer = null;
+  let launcherReleasedHold = null;
   let launcherAutoSaving = false;
   // The dock's menu owns a reversible shared timeline, separate from content
   // feedback animations. Repeated taps reverse the current pose, never reset it.
@@ -2869,43 +3193,231 @@
     launcherOptionLabel(menuAutomatic, paused ? '恢复自动标记' : '暂停自动标记', paused ? 'M8 5l11 7-11 7z' : 'M8 5v14 M16 5v14');
     menuAutomatic.disabled = launcherAutoSaving || configReadFailed || !platformEnabled();
   }
+  const liquidEase = value => { const t = Math.max(0, Math.min(1, value)); return t * t * t * (t * (t * 6 - 15) + 10); };
+  const liquidSegments = { 1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]], 6: [[0, 2]], 7: [[3, 2]],
+    8: [[2, 3]], 9: [[0, 2]], 11: [[1, 2]], 12: [[3, 1]], 13: [[0, 1]], 14: [[3, 0]] };
+  function launcherLiquidPose(fraction) {
+    const t = Math.max(0, Math.min(1, fraction));
+    const shift = liquidEase(t / .72);
+    const hub = { x: launcherLayout.hub.x * shift, y: launcherLayout.hub.y * shift };
+    let transferred = 0;
+    const drops = launcherLayout.radial.map((point, index) => {
+      const q = Math.max(0, (t - index * .025) / (1 - index * .025));
+      const mass = liquidEase(q / .58);
+      const radius = 16 * Math.cbrt(mass);
+      transferred += radius ** 3;
+      const pull = Math.sin(Math.PI * Math.min(1, q / .62)) ** 2;
+      const travel = liquidEase(q / .65) + (q > .5 ? .018 * Math.sin((q - .5) * Math.PI * 4) * Math.exp(-(q - .5) * 8) : 0);
+      // Low-viscosity drops release quickly, then shed a small, rapidly damped
+      // capillary ripple. Long stretched ellipses read as elastic adhesive.
+      const ripple = q > .42 && q < 1 ? .045 * Math.sin((q - .42) * Math.PI * 7) * Math.exp(-(q - .42) * 10) : 0;
+      const stretch = 1 + .08 * pull + ripple;
+      return { x: hub.x + point.x * travel, y: hub.y + point.y * travel,
+        rx: radius * stretch, ry: radius / Math.sqrt(stretch), angle: Math.atan2(point.y, point.x),
+        glyph: liquidEase((q - .4) / .18) };
+    });
+    // A 3-D volume approximation couples the buds to their source instead of
+    // creating four full-sized surfaces under an unchanged parent circle.
+    const radius = Math.cbrt(27 ** 3 - transferred);
+    const pressure = 1 + .04 * Math.sin(Math.PI * t) ** 2;
+    return { hub, drops, bodies: [{ ...hub, rx: radius * pressure, ry: radius / pressure, angle: 0 }, ...drops] };
+  }
+  function createLiquidOptics() {
+    // Only the small transparent dock is shaded. The real page stays behind
+    // an ordinary backdrop filter; no screenshot, DOM copy or SVG displacement.
+    try {
+      const gl = liquidCanvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+      if (!gl) return null;
+      const compile = (type, source) => {
+        const shader = gl.createShader(type); gl.shaderSource(shader, source); gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) { gl.deleteShader(shader); throw new Error('Liquid shader unavailable'); }
+        return shader;
+      };
+      const vertex = compile(gl.VERTEX_SHADER, 'attribute vec2 aPosition; void main(){gl_Position=vec4(aPosition,0.,1.);}');
+      const fragment = compile(gl.FRAGMENT_SHADER, `
+        precision highp float;
+        const float joinWidth=${liquidJoin.toFixed(1)};
+        uniform vec4 uBody[5]; uniform vec2 uRotation[5]; uniform vec2 uSize; uniform float uScale; uniform float uDark;
+        void main() {
+          vec2 point=vec2(gl_FragCoord.x/uScale,uSize.y-gl_FragCoord.y/uScale);
+          float distance=1000.; float radius=27.; vec2 gradient=vec2(0.);
+          for(int i=0;i<5;i++) {
+            vec4 body=uBody[i]; if(body.z<.08) continue;
+            vec2 delta=point-body.xy; vec2 rotation=uRotation[i];
+            vec2 local=vec2(delta.x*rotation.x+delta.y*rotation.y,-delta.x*rotation.y+delta.y*rotation.x);
+            vec2 q=local/body.zw; float lengthQ=max(.0001,length(q)); float r=min(body.z,body.w);
+            float next=(lengthQ-1.)*r;
+            vec2 slope=q/body.zw/lengthQ*r;
+            vec2 normal=vec2(slope.x*rotation.x-slope.y*rotation.y,slope.x*rotation.y+slope.y*rotation.x);
+            float blend=clamp(.5+.5*(next-distance)/joinWidth,0.,1.);
+            gradient=mix(normal,gradient,blend); radius=mix(r,radius,blend);
+            distance=mix(next,distance,blend)-joinWidth*blend*(1.-blend);
+          }
+          if(distance>1.) {gl_FragColor=vec4(0.);return;}
+          float radial=clamp(1.+distance/max(radius,1.),0.,1.);
+          vec2 direction=gradient/max(.0001,length(gradient));
+          vec3 normal=normalize(vec3(direction*radial,sqrt(max(.001,1.-radial*radial))));
+          vec3 light=normalize(vec3(-.55,-.7,1.5));
+          float specular=pow(max(0.,dot(normal,light)),100.);
+          float upper=pow(max(0.,dot(direction,normalize(vec2(-.6,-.8)))),4.)*pow(radial,14.);
+          float lower=pow(max(0.,dot(direction,normalize(vec2(.5,.86)))),10.)*pow(radial,8.);
+          float fresnel=pow(1.-normal.z,4.);
+          float white=.72*specular+.28*upper+.18*lower+.07*fresnel;
+          float shade=.065*pow(radial,3.)*max(0.,dot(direction,normalize(vec2(.65,.76))));
+          float base=mix(.008,.014,uDark);
+          float alpha=base+white+shade;
+          vec3 tint=mix(vec3(.84,.92,1.),vec3(.43,.59,.79),uDark);
+          vec3 color=base*tint+white*vec3(.98,1.,1.)+shade*vec3(.1,.18,.3);
+          float edge=clamp(.5-distance*uScale,0.,1.);
+          gl_FragColor=vec4(color,alpha)*edge;
+        }
+      `);
+      const program = gl.createProgram(); gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
+      gl.deleteShader(vertex); gl.deleteShader(fragment);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { gl.deleteProgram(program); return null; }
+      gl.useProgram(program);
+      const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+      const position = gl.getAttribLocation(program, 'aPosition'); gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+      const uniforms = Object.fromEntries(['uBody[0]', 'uRotation[0]', 'uSize', 'uScale', 'uDark'].map(name => [name, gl.getUniformLocation(program, name)]));
+      launcherLiquid.setAttribute('data-optics', '');
+      return (bodies, bounds) => {
+        if (gl.isContextLost()) return;
+        const scale = Math.min(2, devicePixelRatio || 1);
+        const width = Math.ceil(bounds.width * scale), height = Math.ceil(bounds.height * scale);
+        if (liquidCanvas.width !== width || liquidCanvas.height !== height) { liquidCanvas.width = width; liquidCanvas.height = height; }
+        gl.viewport(0, 0, width, height);
+        gl.uniform4fv(uniforms['uBody[0]'], new Float32Array(bodies.flatMap(body => [body.x - bounds.x, body.y - bounds.y, Math.max(.001, body.rx), Math.max(.001, body.ry)])));
+        gl.uniform2fv(uniforms['uRotation[0]'], new Float32Array(bodies.flatMap(body => [Math.cos(body.angle), Math.sin(body.angle)])));
+        gl.uniform2f(uniforms.uSize, bounds.width, bounds.height); gl.uniform1f(uniforms.uScale, scale); gl.uniform1f(uniforms.uDark, liquidDark.matches ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      };
+    } catch (_) { return null; }
+  }
+  function liquidContour(bodies, bounds) {
+    // A smooth union of elliptical signed distances has one outer boundary.
+    // Its necks disappear when the bodies actually separate, without fading a
+    // connecting strip. Work stays inside this small dock, never the page DOM.
+    const step = 2, columns = Math.ceil(bounds.width / step) + 1, rows = Math.ceil(bounds.height / step) + 1;
+    const values = bounds.field || (bounds.field = new Float32Array(columns * rows));
+    const active = bodies.filter(body => body.rx > .08).map(body => ({ ...body,
+      x: body.x - bounds.x, y: body.y - bounds.y, c: Math.cos(body.angle), s: Math.sin(body.angle) }));
+    for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
+      let distance = 1000;
+      for (const body of active) {
+        const dx = column * step - body.x, dy = row * step - body.y;
+        const x = (dx * body.c + dy * body.s) / body.rx, y = (-dx * body.s + dy * body.c) / body.ry;
+        const next = (Math.hypot(x, y) - 1) * Math.min(body.rx, body.ry);
+        const blend = Math.max(0, Math.min(1, .5 + .5 * (next - distance) / liquidJoin));
+        distance = next + (distance - next) * blend - liquidJoin * blend * (1 - blend);
+      }
+      values[row * columns + column] = distance;
+    }
+    const vertices = new Map(), links = new Map();
+    const add = (a, b) => { if (!links.has(a)) links.set(a, []); if (!links.has(b)) links.set(b, []); links.get(a).push(b); links.get(b).push(a); };
+    for (let row = 0; row < rows - 1; row++) for (let column = 0; column < columns - 1; column++) {
+      const index = row * columns + column;
+      const v = [values[index], values[index + 1], values[index + columns + 1], values[index + columns]];
+      const bits = v.reduce((mask, value, corner) => mask | (value < 0 ? 1 << corner : 0), 0);
+      if (!bits || bits === 15) continue;
+      const ids = [index * 2, (index + 1) * 2 + 1, (index + columns) * 2, index * 2 + 1];
+      const corners = [[column, row], [column + 1, row], [column + 1, row + 1], [column, row + 1]];
+      for (let edge = 0; edge < 4; edge++) {
+        const next = (edge + 1) % 4;
+        if ((v[edge] < 0) === (v[next] < 0) || vertices.has(ids[edge])) continue;
+        const mix = v[edge] / (v[edge] - v[next]);
+        vertices.set(ids[edge], { x: (corners[edge][0] + (corners[next][0] - corners[edge][0]) * mix) * step,
+          y: (corners[edge][1] + (corners[next][1] - corners[edge][1]) * mix) * step });
+      }
+      const inside = v.reduce((sum, value) => sum + value, 0) < 0;
+      const segments = bits === 5 ? (inside ? [[3, 2], [0, 1]] : [[3, 0], [1, 2]])
+        : bits === 10 ? (inside ? [[3, 0], [1, 2]] : [[0, 1], [2, 3]]) : liquidSegments[bits];
+      for (const [a, b] of segments) add(ids[a], ids[b]);
+    }
+    const visited = new Set(), paths = [], number = value => value.toFixed(2);
+    for (const start of links.keys()) {
+      if (visited.has(start)) continue;
+      const points = []; let previous = -1, cursor = start;
+      do {
+        visited.add(cursor); points.push(vertices.get(cursor));
+        const next = links.get(cursor).find(key => key !== previous);
+        previous = cursor; cursor = next;
+      } while (cursor !== start && cursor !== undefined && !visited.has(cursor));
+      if (points.length < 3 || cursor !== start) continue;
+      const first = points[0], last = points[points.length - 1];
+      let path = `M${number((last.x + first.x) / 2)} ${number((last.y + first.y) / 2)}`;
+      for (let i = 0; i < points.length; i++) {
+        const a = points[i], b = points[(i + 1) % points.length];
+        path += `Q${number(a.x)} ${number(a.y)} ${number((a.x + b.x) / 2)} ${number((a.y + b.y) / 2)}`;
+      }
+      paths.push(path + 'Z');
+    }
+    return paths.join('');
+  }
+  function paintLauncherLiquid(fraction) {
+    if (!liquidSupported || !launcherLayout) return;
+    if (lastLiquidPaint?.fraction === fraction && lastLiquidPaint.layout === launcherLayout &&
+        lastLiquidPaint.dark === liquidDark.matches && lastLiquidPaint.solid === liquidSolid.matches &&
+        lastLiquidPaint.scale === devicePixelRatio && lastLiquidPaint.optics === liquidOptics) return;
+    lastLiquidPaint = { fraction, layout: launcherLayout, dark: liquidDark.matches, solid: liquidSolid.matches, scale: devicePixelRatio, optics: liquidOptics };
+    const bodies = launcherLiquidPose(fraction).bodies;
+    const path = liquidContour(bodies, launcherLayout.bounds);
+    liquidGlass.style.clipPath = `path("${path}")`;
+    for (const contour of liquidContours) contour.setAttribute('d', path);
+    if (!liquidSolid.matches) liquidOptics?.(bodies, launcherLayout.bounds);
+  }
+  function stopLauncherLiquid() { cancelAnimationFrame(launcherLiquidFrame); launcherLiquidFrame = 0; }
+  function currentLauncherFraction() {
+    return launcherAnimations.length ? Math.max(0, Number(launcherAnimations.at(-1).currentTime) || 0) / launcherDuration : launcherMenuOpen ? 1 : 0;
+  }
+  function followLauncherLiquid() {
+    stopLauncherLiquid();
+    const tick = () => {
+      const clock = launcherAnimations[launcherAnimations.length - 1];
+      if (!clock) return;
+      paintLauncherLiquid(Math.max(0, Number(clock.currentTime) || 0) / launcherDuration);
+      if (clock.playState !== 'finished') launcherLiquidFrame = requestAnimationFrame(tick);
+      else launcherLiquidFrame = 0;
+    };
+    launcherLiquidFrame = requestAnimationFrame(tick);
+  }
   function finishLauncherMenu() {
+    stopLauncherLiquid(); paintLauncherLiquid(launcherMenuOpen ? 1 : 0);
     if (launcherMenuOpen) return;
     for (const animation of launcherAnimations) animation.cancel();
     launcherAnimations = [];
     launcherMenu.hidden = true;
-    launcherNecks.hidden = true;
     syncArticleEntry();
   }
   function layoutLauncherOrbit() {
     const view = viewportBounds();
-    const core = launcherCore.getBoundingClientRect();
+    const core = articleDock.getBoundingClientRect();
     const center = { x: core.left + core.width / 2, y: core.top + core.height / 2 };
-    const radius = 110, clearance = 30;
-    const up = Math.max(0, center.y - view.top - clearance);
-    const down = Math.max(0, view.bottom - center.y - clearance);
-    const start = Math.acos(Math.min(1, up / radius));
-    const end = Math.asin(Math.min(1, down / radius));
-    let points;
-    if (start <= end) {
-      points = [0, 1, 2, 3].map(index => {
-        const angle = start - index * Math.PI / 6;
-        return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
-      });
-    } else if (up + down >= 56) {
-      // Very shallow reading areas keep full-sized targets in a compact fan.
-      const upper = Math.max(-up, Math.min(-28, down - 56));
-      points = [{ x: 64, y: upper + 56 }, { x: 120, y: upper + 56 }, { x: 120, y: upper }, { x: 64, y: upper }];
+    let radial, hub;
+    if (view.bottom - view.top >= 156) {
+      radial = [60, 5, -50, -105].map(degrees => ({ x: 54 * Math.cos(degrees * Math.PI / 180), y: 54 * Math.sin(degrees * Math.PI / 180) }));
+      hub = { x: Math.max(5, view.left + 46 - center.x),
+        y: Math.max(view.top + 81, Math.min(center.y - 30, view.bottom - 75)) - center.y };
+    } else if (view.bottom - view.top >= 104) {
+      // Shallow article windows use the same drops in two full-sized rows.
+      radial = [{ x: 58, y: 28 }, { x: 114, y: 28 }, { x: 114, y: -28 }, { x: 58, y: -28 }];
+      hub = { x: 0, y: Math.max(view.top + 54, Math.min(center.y, view.bottom - 54)) - center.y };
     } else {
-      points = [60, 116, 172, 228].map(x => ({ x, y: 0 }));
+      radial = [56, 110, 164, 218].map(x => ({ x, y: 0 }));
+      hub = { x: 0, y: (view.top + view.bottom) / 2 - center.y };
     }
+    const points = radial.map(point => ({ x: point.x + hub.x, y: point.y + hub.y }));
+    articleDock.style.setProperty('--hub-x', `${hub.x}px`); articleDock.style.setProperty('--hub-y', `${hub.y}px`);
     for (const [index, option] of [...launcherMenu.children].entries()) {
-      option.style.setProperty('--orbit-x', `${3 + points[index].x}px`);
-      option.style.setProperty('--orbit-y', `${3 + points[index].y}px`);
-      const neck = launcherNecks.children[index];
-      neck.style.setProperty('--neck-length', `${Math.hypot(points[index].x, points[index].y)}px`);
-      neck.style.setProperty('--neck-angle', `${Math.atan2(points[index].y, points[index].x)}rad`);
+      option.style.setProperty('--orbit-x', `${5 + points[index].x}px`);
+      option.style.setProperty('--orbit-y', `${5 + points[index].y}px`);
     }
+    const extents = [{ x: 0, y: 0 }, hub, ...points];
+    const x = Math.floor(Math.min(...extents.map(point => point.x)) - 38), y = Math.floor(Math.min(...extents.map(point => point.y)) - 38);
+    const bounds = { x, y, width: Math.ceil(Math.max(...extents.map(point => point.x)) + 38 - x), height: Math.ceil(Math.max(...extents.map(point => point.y)) + 38 - y) };
+    launcherLayout = { radial, points, hub, bounds };
+    Object.assign(launcherLiquid.style, { left: `${27 + x}px`, top: `${27 + y}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
+    liquidSVG.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
   }
   function setLauncherMenu(open, { immediate = false, focus = false } = {}) {
     const changed = launcherMenuOpen !== open;
@@ -2921,79 +3433,60 @@
       launcherMenu.hidden = false; articleDock.hidden = false;
       if (!launcherAnimations.length || immediate) layoutLauncherOrbit();
     }
-    if (immediate || reducedMotion.matches || typeof launcherMenu.animate !== 'function') {
+    if (immediate || reducedMotion.matches || liquidSolid.matches || typeof launcherMenu.animate !== 'function') {
       for (const animation of launcherAnimations) animation.cancel();
       launcherAnimations = [];
       launcherMenu.hidden = !open;
-      launcherNecks.hidden = true;
+      stopLauncherLiquid(); paintLauncherLiquid(open ? 1 : 0);
       if (!open) syncArticleEntry();
     } else if (changed) {
       if (!launcherAnimations.length && open) {
-        launcherNecks.hidden = false;
-        const core = launcherCore.getBoundingClientRect();
         const started = document.timeline.currentTime;
+        const poses = springSamples.map(({ offset }) => ({ offset, ...launcherLiquidPose(offset) }));
         for (const [index, option] of [...launcherMenu.children].entries()) {
-          const rect = option.getBoundingClientRect();
-          const travelX = core.left + core.width / 2 - (rect.left + rect.width / 2);
-          const travelY = core.top + core.height / 2 - (rect.top + rect.height / 2);
-          const angle = Math.atan2(-travelY, -travelX);
-          const poses = springSamples.map(({ offset }) => {
-            // A short cohesive pull precedes separation; the drop then rounds
-            // back to a circle. All deformation is sampled once, never on scroll.
-            const time = Math.max(0, (offset - .08) / .92);
-            const damping = .78, frequency = 9.6, damped = Math.sqrt(1 - damping * damping);
-            const p = offset === 1 ? 1 : 1 - Math.exp(-damping * frequency * time) *
-              (Math.cos(frequency * damped * time) + damping / damped * Math.sin(frequency * damped * time));
-            const pull = Math.sin(Math.PI * Math.min(1, offset / .66)) ** 2;
-            const size = .45 + .55 * p;
-            return { offset, p, size, pull };
-          });
-          const frames = poses.map(({ offset, p, size, pull }) => ({ offset,
-            opacity: Math.min(1, Math.max(0, (offset - .08) / .26)),
-            transform: `translate(${travelX * (1 - p)}px, ${travelY * (1 - p)}px) rotate(${angle}rad) scale(${size * (1 + .2 * pull)}, ${size * (1 - .14 * pull)}) rotate(${-angle}rad)`
-          }));
-          const animation = option.animate(frames, { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
+          const target = launcherLayout.points[index];
+          const animation = option.animate(poses.map(pose => ({ offset: pose.offset,
+            transform: `translate(${pose.drops[index].x - target.x}px, ${pose.drops[index].y - target.y}px)`
+          })), { duration: launcherDuration, easing: 'linear', fill: 'both' });
           animation.id = 'xenglish-launcher-split'; animation.startTime = started;
           launcherAnimations.push(animation);
-          // Labels emerge only once their drops have cleared the main body;
-          // they should never overlap the central close glyph during fission.
-          const iconAnimation = option.firstElementChild.animate(poses.map(({ offset }) => ({
-            offset, opacity: Math.min(1, Math.max(0, (offset - .24) / .32))
-          })), { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
+          const iconAnimation = option.firstElementChild.animate(poses.map(pose => ({
+            offset: pose.offset, opacity: pose.drops[index].glyph
+          })), { duration: launcherDuration, easing: 'linear', fill: 'both' });
           iconAnimation.id = 'xenglish-launcher-glyph'; iconAnimation.startTime = started;
           launcherAnimations.push(iconAnimation);
-          const neck = launcherNecks.children[index].firstElementChild;
-          const neckAnimation = neck.animate(poses.map(({ offset, p }) => ({ offset,
-            opacity: offset < .12 ? offset / .12 : Math.max(0, 1 - (offset - .3) / .2),
-            transform: `scale(${Math.max(.001, p)}, ${Math.max(.001, 1 - Math.min(1, offset / .53) ** 4)})`
-          })), { duration: 456 - index * 18, delay: index * 18, easing: 'linear', fill: 'both' });
-          neckAnimation.id = 'xenglish-launcher-neck'; neckAnimation.startTime = started;
-          launcherAnimations.push(neckAnimation);
         }
-        const coreAnimation = launcherCore.animate(springSamples.map(({ offset }) => {
-          const pressure = Math.sin(Math.PI * offset) * Math.exp(-offset * 3);
-          return { offset, transform: `scale(${1 + .12 * pressure}, ${1 - .1 * pressure})` };
-        }), { duration: 456, easing: 'linear', fill: 'both' });
+        const coreAnimation = launcherCore.animate(poses.map(pose => ({ offset: pose.offset,
+          transform: `translate(${pose.hub.x}px, ${pose.hub.y}px)`
+        })), { duration: launcherDuration, easing: 'linear', fill: 'both' });
         coreAnimation.id = 'xenglish-launcher-core'; coreAnimation.startTime = started;
         launcherAnimations.push(coreAnimation);
+        paintLauncherLiquid(0);
       } else if (launcherAnimations.length) {
         for (const animation of launcherAnimations) {
-          // Set the sign synchronously before play(): a pending rate update on
-          // a finished animation can otherwise make WebKit seek back to zero.
           const time = animation.currentTime;
-          animation.playbackRate = open ? 1 : -1.8;
+          animation.playbackRate = open ? 1 : -1.25;
           animation.currentTime = time;
           animation.play();
         }
       }
       const tail = launcherAnimations[launcherAnimations.length - 1];
-      if (tail) tail.onfinish = finishLauncherMenu;
+      if (tail) { tail.onfinish = finishLauncherMenu; followLauncherLiquid(); }
       else if (!open) finishLauncherMenu();
     }
     if (focus) (open ? menuHome : articleMenu).focus({ preventScroll: true });
     syncArticleEntry();
     if (!open) { lastMotion = performance.now(); considerCandidate(); }
   }
+  // Initialization runs after the script has constructed its source adapters.
+  queueMicrotask(() => { layoutLauncherOrbit(); if (liquidSupported && !liquidSolid.matches) liquidOptics = createLiquidOptics(); paintLauncherLiquid(0); });
+  liquidCanvas.addEventListener('webglcontextlost', event => { event.preventDefault(); liquidOptics = null; launcherLiquid.removeAttribute('data-optics'); });
+  liquidCanvas.addEventListener('webglcontextrestored', () => { liquidOptics = createLiquidOptics(); paintLauncherLiquid(currentLauncherFraction()); });
+  liquidDark.addEventListener?.('change', () => paintLauncherLiquid(currentLauncherFraction()));
+  liquidSolid.addEventListener?.('change', () => {
+    if (!liquidSolid.matches && liquidSupported && !liquidOptics) liquidOptics = createLiquidOptics();
+    setLauncherMenu(launcherMenuOpen, { immediate: true });
+  });
   function cancelLauncherPress() {
     if (!launcherGesture) return;
     clearTimeout(launcherGesture.timer);
@@ -3001,6 +3494,7 @@
   }
   // A hold can reveal a menu item under the finger. Safari's compatibility
   // click must not turn that same release into a new menu action.
+  document.addEventListener('pointerdown', () => { launcherReleasedHold = null; }, { passive: true, capture: true });
   articleDock.addEventListener('pointerdown', event => {
     if (event.button !== 0 || event.isPrimary === false ||
         (launcherGesture && launcherGesture.id !== event.pointerId)) return;
@@ -3039,7 +3533,10 @@
       launcherSuppressedPointer = null;
     }
     if (launcherGesture?.id !== event.pointerId) return;
-    if (launcherGesture.fired) launcherIgnoreClickUntil = performance.now() + 700;
+    if (launcherGesture.fired) {
+      launcherIgnoreClickUntil = performance.now() + 700;
+      launcherReleasedHold = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    }
     cancelLauncherPress();
   }, { passive: true, capture: true });
   document.addEventListener('pointercancel', () => { cancelLauncherPress(); pressedLookup = null; }, { passive: true, capture: true });
@@ -3072,6 +3569,15 @@
   document.addEventListener('click', event => {
     if (!launcherMenuOpen || event.composedPath().includes(articleDock)) return;
     event.preventDefault(); event.stopImmediatePropagation();
+    // The fluid hub can move away while the finger remains still. Its release
+    // may therefore be retargeted to the page. Consume that one compatibility
+    // click; a fresh pointerdown clears the token and can dismiss immediately.
+    const held = launcherReleasedHold;
+    const keyboard = event.detail === 0 && !['touch', 'pen'].includes(event.pointerType);
+    if (!keyboard && held && performance.now() < launcherIgnoreClickUntil &&
+        (event.pointerId === held.id || Math.hypot(event.clientX - held.x, event.clientY - held.y) < 12)) {
+      launcherReleasedHold = null; return;
+    }
     setLauncherMenu(false);
   }, true);
   document.addEventListener('touchstart', event => {

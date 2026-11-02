@@ -1,0 +1,138 @@
+{
+  "version": "0.32.0-preview",
+  "sourceSHA256": "be74a3a91d14cf0bbc2e3d79be57ddf5a65a99e67e2e0700eb18d6a624063c6f",
+  "createdAt": "2026-10-27T05:37:59.989Z",
+  "engine": "Chromium desktop",
+  "actualIPhone": false,
+  "realAPIRequests": false,
+  "durationMilliseconds": 480,
+  "model": "Cubic virtual volume; short smooth union; low stretch with damped capillary recoil; local normal/Fresnel/specular shading without page sampling.",
+  "timesMilliseconds": [
+    0,
+    90,
+    150,
+    190,
+    230,
+    480
+  ],
+  "contourParts": [
+    {
+      "theme": "light",
+      "time": 0,
+      "parts": 1
+    },
+    {
+      "theme": "light",
+      "time": 90,
+      "parts": 1
+    },
+    {
+      "theme": "light",
+      "time": 150,
+      "parts": 1
+    },
+    {
+      "theme": "light",
+      "time": 190,
+      "parts": 3
+    },
+    {
+      "theme": "light",
+      "time": 230,
+      "parts": 5
+    },
+    {
+      "theme": "light",
+      "time": 480,
+      "parts": 5
+    },
+    {
+      "theme": "dark",
+      "time": 0,
+      "parts": 1
+    },
+    {
+      "theme": "dark",
+      "time": 90,
+      "parts": 1
+    },
+    {
+      "theme": "dark",
+      "time": 150,
+      "parts": 1
+    },
+    {
+      "theme": "dark",
+      "time": 190,
+      "parts": 3
+    },
+    {
+      "theme": "dark",
+      "time": 230,
+      "parts": 5
+    },
+    {
+      "theme": "dark",
+      "time": 480,
+      "parts": 5
+    }
+  ],
+  "recording": {
+    "source": "droplet-real-speed.webm",
+    "speed": 1,
+    "edits": "Uncut recording; MP4 re-encoding. Output close-up uses a fixed crop at original speed.",
+    "events": [
+      {
+        "name": "actual touch hold start",
+        "at": 1217.8999999985099
+      },
+      {
+        "name": "actual touch release",
+        "at": 1858.5999999977648
+      },
+      {
+        "name": "close",
+        "at": 2763.099999997765
+      },
+      {
+        "name": "keyboard alternative open",
+        "at": 3467
+      },
+      {
+        "name": "reverse while opening",
+        "at": 3677.5
+      },
+      {
+        "name": "reopen during close",
+        "at": 3741.199999999255
+      },
+      {
+        "name": "final close",
+        "at": 4757.199999999255
+      }
+    ],
+    "simulatedRequests": 0
+  },
+  "media": [
+    {
+      "file": "liquid-v0.32.0-light.png",
+      "bytes": 43218,
+      "sha256": "9666baa83fdb17afa826c089bdc79a4be8152fa3270be6a67d54645c4f7d6465"
+    },
+    {
+      "file": "liquid-v0.32.0-dark.png",
+      "bytes": 46790,
+      "sha256": "aea0faa0f3218d4805cbaf715ff08b197e145d78f747c5123ab8b2c566fe83a5"
+    },
+    {
+      "file": "liquid-v0.32.0-sequence.png",
+      "bytes": 115023,
+      "sha256": "69d0dd0d8d46585af79ce09bcefc8726c239fe480ee24f6934fc7779c3088d6c"
+    },
+    {
+      "file": "liquid-v0.32.0-motion.mp4",
+      "bytes": 108060,
+      "sha256": "4e205ca08bc1e79c5b5cc0bda4564d24c26248d57236072b6c47de2cbdda4521"
+    }
+  ]
+}
